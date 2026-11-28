@@ -7,6 +7,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.205.0] - 2026-11-28
+
+### Added
+
+- Airport: `Graph.RouteFrom(from, prev, to, opts)`, `Route` for an aircraft at `from` that arrived from `prev`: its first turn is costed like any other, and a turn back into `prev` as a U-turn (#1731).
+
+### Fixed
+
+- Traffic: a departure lines up onward from where it holds. The way from the holding point to the entry is routed on from the node the aircraft came by (`RouteFrom`), and an entry whose line-up turns 90° or more, from the aircraft's heading or at any point after, is passed over for the taxi graph's own way onto the runway, under the same rule. At TNCM 10 a departure holding on D took C's entry, which was listed with D's holding point: routed back up D and round to C, or along the runway and back down C, it pivoted on the spot, moving 5–7 m/s at a reported 0–1 kt (about 30 jump traces each line-up). It now lines up over D's fillet. New `TestLineUpOnwardTNCM10` (#1731).
+- Airport map: voice-goio v0.22.1. With `-accents`, a foreign-accent voice reads English with its espeak override (before: the native language's phonemes, garbled), and the pl and es accent models are found.
+
 ## [0.204.1] - 2026-11-28
 
 ### Fixed
