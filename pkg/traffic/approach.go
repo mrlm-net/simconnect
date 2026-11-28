@@ -160,6 +160,8 @@ type ApproachMover struct {
 	// not the schedule's lag, until on it.
 	easing  bool
 	easeKts float64
+	// dog: a vector off the final and back on (planDogLeg), nil none.
+	dog *finalDogLeg
 }
 
 // EaseFrom has the approach start at kts (what MSFS AI flew it at; 0 or
@@ -314,10 +316,14 @@ func (m *ApproachMover) Pose() ApproachPose {
 		fade := math.Max(0, math.Min(1, (m.x+aim+sideFadeFromMeters)/sideFadeMeters))
 		pos = offsetHeading(pos, m.heading+90, m.side*fade)
 	}
+	across, dogHdg, dogBank := m.dogPose(m.v)
+	if across != 0 {
+		pos = offsetHeading(pos, m.heading+90, across)
+	}
 	dRoll, dPitch, dHdg := m.balanceNow()
 	return ApproachPose{
-		Position: pos, Heading: math.Mod(m.heading+m.crabDeg()+dHdg+360, 360),
-		HeightFt: m.h, PitchDeg: m.pitch + dPitch, BankDeg: m.bankDeg() + dRoll, GroundSpeedKts: m.v / ktsToMS, VerticalFpm: m.vs,
+		Position: pos, Heading: math.Mod(m.heading+m.crabDeg()+dHdg+dogHdg+360, 360),
+		HeightFt: m.h, PitchDeg: m.pitch + dPitch, BankDeg: m.bankDeg() + dRoll + dogBank, GroundSpeedKts: m.v / ktsToMS, VerticalFpm: m.vs,
 		Distance: m.x + aim, Phase: m.phase, OnGround: m.phase >= ApproachDerotate,
 		Touchdown: m.touchX + aim, TouchdownFpm: m.touchFpm,
 	}
@@ -351,6 +357,7 @@ func (m *ApproachMover) timeToGo() time.Duration {
 		v := math.Max(m.speedAt(x+step/2), 1)
 		t += math.Min(step, -x) / v * m.aimPaceAt(x+step/2)
 	}
+	t += m.dogExtra() / math.Max(m.speedAt(m.x), 1) // its dog-leg's path still to fly
 	return time.Duration(t * float64(time.Second))
 }
 
@@ -387,7 +394,10 @@ func (m *ApproachMover) step(dt float64) {
 		} else {
 			m.v += (target - m.v) * math.Min(1, gdt/math.Max(p.SpeedTimeSeconds, 0.01))
 		}
-		onGS := -m.v * math.Tan(p.GlideSlopeDeg*math.Pi/180) / 0.3048 * 60
+		// On a dog-leg the glide path is flown along the centreline: down
+		// by the share of the path that goes along it.
+		dx, along := m.dogAdvance(m.v * gdt)
+		onGS := -m.v * along * math.Tan(p.GlideSlopeDeg*math.Pi/180) / 0.3048 * 60
 		vs := onGS
 		m.pitch = p.ApproachPitchDeg
 		if m.h <= p.FlareFt {
@@ -399,7 +409,7 @@ func (m *ApproachMover) step(dt float64) {
 		m.vs = vs / pace
 		h0, x0 := m.h, m.x
 		m.h += vs / 60 * gdt
-		m.x += m.v * gdt
+		m.x += dx
 		if m.h <= 0 {
 			// Where in the step it reached the runway: the touchdown, not the
 			// end of the step (two approaches stepped apart touch down apart).

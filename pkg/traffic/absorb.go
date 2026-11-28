@@ -914,9 +914,14 @@ func (c *ArrivalController) CircuitFixes() []airport.NavPoint {
 
 // ProcedureRoute is the rest of the arrival's STAR and approach as it
 // flies it now (with any dog-leg), up to the join point.
+// A dog-leg off an injected final is not in it: on the final it still is
+// (DogLegOnFinal), the tower's, cleared for its approach.
 func (c *ArrivalController) ProcedureRoute() []airport.LatLon {
+	c.mu.Lock()
+	plan := c.procedurePlan()
+	c.mu.Unlock()
 	var out []airport.LatLon
-	for _, p := range c.ProcedurePlan() {
+	for _, p := range plan {
 		out = append(out, p.Position)
 	}
 	return out
@@ -931,10 +936,20 @@ func mslAltitude(w types.SIMCONNECT_DATA_WAYPOINT) float64 {
 }
 
 // ProcedurePlan is ProcedureRoute with the altitude and speed of each
-// point: the vertical profile ahead, for predicting conflicts (#657).
+// point: the vertical profile ahead, for predicting conflicts (#657). On
+// its injected final: the rest of its dog-leg off it (DogLegOnFinal), to
+// where it is back on the final; none straight in.
 func (c *ArrivalController) ProcedurePlan() []RoutePoint {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if m := c.approach; m != nil && !c.flyingProc {
+		return c.dogLegPlan(m)
+	}
+	return c.procedurePlan()
+}
+
+// procedurePlan is ProcedurePlan along the procedure. c.mu held.
+func (c *ArrivalController) procedurePlan() []RoutePoint {
 	if !c.flyingProc || c.proc == nil {
 		return nil
 	}

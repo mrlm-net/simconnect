@@ -179,7 +179,11 @@ func TestDeclaredFieldMirrored(t *testing.T) {
 // DHC-6: faster out, kept as far apart; and an airliner landing first,
 // the departure a DHC-6, down to its exit speed by the landing distance
 // (#1718: an A320 rolled past XDEC's 1500 m) and off by D, not B where the
-// departure holds short (#1719, TestDeclaredFieldExit).
+// departure holds short (#1719, TestDeclaredFieldExit). An airliner
+// arriving 40 NM out after a departure, a DHC-6 or an airliner, is given
+// a gap planned up front, slowed and vectored off its final and back on
+// for it: the departure past the far end before it lands (#1728: lined
+// up, the departure blocked it and it went around; or it landed first).
 func TestDeclaredFieldTypes(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the World")
@@ -197,6 +201,12 @@ func TestDeclaredFieldTypes(t *testing.T) {
 		})
 		t.Run(way+"/jetIn", func(t *testing.T) {
 			declaredRun(t, declaredCase{mirror: mirror, arr: declaredJet})
+		})
+		t.Run(way+"/jetInAfter", func(t *testing.T) {
+			declaredRun(t, declaredCase{spawnNm: declaredFarNM, mirror: mirror, arr: declaredJet})
+		})
+		t.Run(way+"/jetBoth", func(t *testing.T) {
+			declaredRun(t, declaredCase{spawnNm: declaredFarNM, mirror: mirror, arr: declaredJet, dep: declaredJet})
 		})
 	}
 }

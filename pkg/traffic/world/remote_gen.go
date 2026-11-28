@@ -558,6 +558,20 @@ func (r *remoteArr) VectorDue() (traffic.Vector, bool) {
 	return o0, o1
 }
 
+func (r *remoteArr) DogLegOnFinal(delay time.Duration) (traffic.Absorption, traffic.Vector, error) {
+	var o0 traffic.Absorption
+	var o1 traffic.Vector
+	err := r.c.call(r.t, "DogLegOnFinal", []any{delay}, &o0, &o1)
+	return o0, o1, err
+}
+
+func (r *remoteArr) FinalVectorDue() (traffic.Vector, bool) {
+	var o0 traffic.Vector
+	var o1 bool
+	r.c.dropped(r.c.call(r.t, "FinalVectorDue", []any{}, &o0, &o1))
+	return o0, o1
+}
+
 // remoteWayOff is the director's wayOffCalls: each call a wire call.
 func (r *remoteWayOff) CheckWayOff(occ []airport.Occupied) (bool, error) {
 	var o0 bool

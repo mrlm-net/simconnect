@@ -7,6 +7,18 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.203.0] - 2026-11-28
+
+### Added
+
+- Traffic: an arrival on a straight-in final with a gap to leave for a departure off the other end of its runway first slows to its final approach speed, then gets one vector off the final and back on ("fly heading 215, for spacing", then "turn right heading 325"). The dog-leg is sized to the time (20–60°, each leg at least `MinDogLegOut`), with rounded turns at a standard bank, flown on the glide path to the side away from incoming streams, and back on the final 15 NM out at the latest. Once per approach; no orbits or holds. New: `traffic.OppositeDepartureTime`, `ArrivalController.DogLegOnFinal`, `ArrivalController.FinalVectorDue` (#1728).
+
+### Fixed
+
+- Traffic: a departure is no longer told to line up while its take-off waits for an arrival to the other end of its runway. Lined up, it blocked the arrival, which went around (XDEC: lined up on 09 with the arrival 19.7 NM out on 27). Line-up now goes through the same opposite-end and priority checks as take-off (#1728).
+- Traffic: the take-off conflict check leaves arrivals to the other end of the runway to the opposite-direction plan, so the turn after departure no longer changes on every look (135, 150, 180, 045) (#1728).
+- Traffic: arrivals get a gap planned up front for the departures off the other end of their runway, timed for each departure to be past the far end. It is kept as planned, re-planned once if a departure is late, and dropped only if it is late again. Before, the gap came and went (delay 31 s, 1 min 2 s, 0 s) and the arrival landed first (#1728).
+
 ## [0.202.0] - 2026-11-28
 
 ### Added
