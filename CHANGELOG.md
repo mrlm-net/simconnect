@@ -7,6 +7,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.204.1] - 2026-11-28
+
+### Fixed
+
+- Tests: `TestOverflightRadio` (test bed only; the World is unchanged) now gives its overflight the 2000 ft level change and the 30° turn clear of the traffic around, as a controller in the staffed, silent centre would: down, else up; right, else left; else the next overflight. Clear means no other airborne aircraft, flown straight on, within 12 NM (the TCAS range) and 1000 ft of the levels passed over the instructions' 6.5 minutes. The assertions are unchanged. The test had descended its overflight into another crossing at that level: a TCAS RA, and the next instruction refused (409), so the nightly went red on v0.203.1 (`WORLDTEST_SEED=9033864020574114708`).
+
 ## [0.204.0] - 2026-11-28
 
 ### Added
