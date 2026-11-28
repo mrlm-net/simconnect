@@ -46,6 +46,9 @@ type sequences struct {
 	// slowedFinal: when an arrival closing up on the final was told to fly
 	// its final approach speed; brokeOff: sent around early for spacing.
 	slowedFinal map[string]time.Time
+	// finalDogLeg: an arrival on an injected final given its dog-leg
+	// off it, or looked at for one (finalSpeedForGap).
+	finalDogLeg map[string]bool
 	brokeOff    map[string]bool
 	// circuitWide: VFR circuit arrivals allowed CircuitWideExtendNM;
 	// circuitFull: extended as far as they may and still early, planned
@@ -75,6 +78,9 @@ type sequences struct {
 	// when they all should have gone, set once at the change.
 	changeGone map[string]time.Time
 	changeBy   map[string]time.Time
+	// oppGaps: by runway end, the gap planned in its arrivals for the
+	// departures off its other end (oppositeGap, #1728).
+	oppGaps map[string]*oppositePlan
 	// depHeld: by runway end, the departures waiting there, held at their
 	// most for depSlotsHold (heldSlots).
 	depHeld map[string]heldCount
@@ -144,6 +150,7 @@ func (q *sequences) rejoin(icao, tail string) {
 	defer q.mu.Unlock()
 	// A new approach: slowed and broken off afresh if need be.
 	delete(q.slowedFinal, tail)
+	delete(q.finalDogLeg, tail)
 	delete(q.brokeOff, tail)
 	delete(q.slowed, tail)
 	delete(q.slowedAt, tail)
@@ -358,6 +365,10 @@ func (q *sequences) absorb(now time.Time, icao string, seq []traffic.SequenceEnt
 				lead = -1
 			}
 			q.closingUp(now, it, e, seq, e.DistanceToGoNM-lead, lead) // on the final: slower, else around early
+			continue
+		}
+		if errors.Is(err, traffic.ErrNotOnProcedure) && !e.Fixed && e.Leader == "" && e.Delay >= absorbFrom {
+			q.finalSpeedForGap(now, it, e) // a gap planned ahead of it, on its injected final
 			continue
 		}
 		if errors.Is(err, traffic.ErrNotOnProcedure) || errors.Is(err, traffic.ErrHolding) {
@@ -1132,6 +1143,7 @@ func (q *sequences) tick(now time.Time) {
 	// departures leave, the arrivals are given the spacing); by the arrival
 	// end they go against.
 	against := map[key]int{}
+	opposite := map[key][]*controlled{} // the departures counted against
 	for _, it := range items {
 		it.mu.Lock()
 		v := it.view
@@ -1145,6 +1157,7 @@ func (q *sequences) tick(now time.Time) {
 				for _, a := range nav.Names(q.cc.runwaysInUse(g, true)) {
 					if r, ok2 := runwayOf(g.Layout, a); ok && ok2 && a != v.Runway && r.Name() == own.Name() {
 						against[key{it.ICAO, a}]++
+						opposite[key{it.ICAO, a}] = append(opposite[key{it.ICAO, a}], it)
 					}
 				}
 			}
@@ -1166,7 +1179,7 @@ func (q *sequences) tick(now time.Time) {
 		s := q.sequencer(k.icao, k.rwy)
 		s.SetDepartureSlots(q.heldSlots(now, k.icao+" "+k.rwy, waiting[k]))
 		s.SetPriorities(q.cc.core.prio.all()) // emergencies: number one (emergency.go)
-		s.SetNotBefore(q.runwayChangeGap(now, k.icao+" "+k.rwy, against[k]))
+		s.SetNotBefore(maxTime(q.runwayChangeGap(now, k.icao+" "+k.rwy, against[k]), q.oppositeGap(now, k.icao+" "+k.rwy, opposite[k])))
 		if wx != nil {
 			if g, err := q.cc.graph(k.icao); err == nil {
 				if _, end, ok := g.Layout.RunwayEnd(k.rwy); ok {
@@ -1538,6 +1551,7 @@ func (q *sequences) forget(tail string) {
 	delete(q.absorbed, tail)
 	delete(q.refused, tail)
 	delete(q.slowedFinal, tail)
+	delete(q.finalDogLeg, tail)
 	delete(q.slowed, tail)
 	delete(q.slowedAt, tail)
 	delete(q.circuitWide, tail)

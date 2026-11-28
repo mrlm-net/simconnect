@@ -428,6 +428,7 @@ func (t *towers) tick(now time.Time) {
 		// Its way out clear of the arrivals' ways in (takeoff_plan.go).
 		if g, err := t.cc.graph(k.icao); err == nil {
 			c.Takeoff = t.takeoffFilter(g, c.Takeoff, &c, ours)
+			c.LineUp = t.lineUpFilter(g, c.LineUp, &c, ours)
 		}
 		t.lineUpBehind(rc, k.icao, k.rwy, list, ours)
 		t.crewDecides(k.icao, list, ours)

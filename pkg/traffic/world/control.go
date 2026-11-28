@@ -5350,6 +5350,17 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 			it.say(tx)
 		}
 	}
+	// The turn back of a dog-leg off its injected final (#1728), by whoever
+	// works it: on the final it may be the tower's already.
+	if ev.arr != nil && ev.arr.State == traffic.ArrivalApproaching && !it.gates.Load() {
+		if v, ok := it.arr.FinalVectorDue(); ok {
+			it.vectorsSaid.Add(1)
+			tx := it.vectored(v, it.cc.magVar(it.ICAO))
+			tx.Position = it.atc
+			at := it.atc
+			it.call(at, prioSpacing, func() { it.say(tx) })
+		}
+	}
 	if ev.arr != nil && ev.arr.State == traffic.ArrivalApproaching && it.atc == traffic.PosApproach && pos == traffic.PosApproach &&
 		!it.approachSaid && !it.gates.Load() && !it.firstPending.Load() && it.arr.TurningFinal() &&
 		// Not for a runway closed or no longer in use, the change to come

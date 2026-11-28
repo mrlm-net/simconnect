@@ -103,6 +103,16 @@ const OppositeArrivalNM = 12.0
 // of a long runway at a climb-out speed (2 km at 130 kt).
 const oppositePastEnd = 30 * time.Second
 
+// OppositeDepartureTime is how long a departure at its holding point that
+// lines up in lineUp holds its runway against an arrival to the other end,
+// as the runway rules count it before clearing it (the take-off said, the
+// line-up and its slack, the roll, past the far end, the default margin):
+// that arrival is to be outside OppositeArrivalNM until then. For the gap
+// planned for it in the arrivals (#1728).
+func OppositeDepartureTime(lineUp time.Duration, w Wake, s RunwaySurface) time.Duration {
+	return takeoffSaidIn + lineUp + lineUpGoSlack + RunwayOccupancyIn(w, false, s) + oppositePastEnd + 30*time.Second
+}
+
 // RunwayClearances are the controller's decisions this time.
 type RunwayClearances struct {
 	LineUp  []string `json:"lineUp,omitempty"`  // line up and wait

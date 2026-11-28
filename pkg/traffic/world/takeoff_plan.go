@@ -96,10 +96,18 @@ func (cc *controlCenter) takeoffMeetsCapped(g *airport.Graph, it *controlled, ca
 			continue
 		}
 		o.mu.Lock()
-		same := o.view.Runway == rwy
+		its := o.view.Runway
 		o.mu.Unlock()
+		// To the other end of our runway: the opposite-direction plan's
+		// (oppositeTurn), kept apart horizontally whatever their levels.
+		// Judged here too, a turn that plan found clear was held, and the
+		// next look turned it another way (XDEC: XDD1 turned 135, 150, 180
+		// and 045, lined up while XDA1 flew in to 27 and went around).
+		if sameRunwayOther(g.Layout, rwy, its) {
+			continue
+		}
 		proc := o.arr.ProcedurePlan()
-		if same && len(proc) == 0 && math.Abs(headingDiff(a.Heading, end.Heading)) < 30 {
+		if its == rwy && len(proc) == 0 && math.Abs(headingDiff(a.Heading, end.Heading)) < 30 {
 			continue // on its final to our runway end: the runway rules
 		}
 		plans[a.Tail] = heldPlan(proc, a)
@@ -181,6 +189,38 @@ func (t *towers) takeoffFilter(g *airport.Graph, tails []string, c *traffic.Runw
 			continue
 		}
 		keep = append(keep, tail)
+	}
+	return keep
+}
+
+// lineUpFilter is tails cleared to line up less those whose take-off would
+// wait for an arrival to the other end of their runway (oppositeTurn) or
+// priority traffic, said waiting in c, as takeoffFilter does: lined up it
+// would stand on that arrival's runway, which could not be cleared to land
+// and went around (XDEC: XDD1 lined up on 09 with XDA1 19.7 NM out on the
+// 27 approach, its take-off held for it). One cleared already goes on.
+func (t *towers) lineUpFilter(g *airport.Graph, tails []string, c *traffic.RunwayClearances, ours map[string]*controlled) []string {
+	var keep []string
+	for _, tail := range tails {
+		it := ours[tail]
+		if it == nil || t.departureCleared(tail) {
+			keep = append(keep, tail)
+			continue
+		}
+		why := ""
+		if who := t.cc.priorityClose(g.Layout.ICAO); who != "" {
+			why = "priority traffic " + who
+		} else if _, who := t.cc.oppositeTurn(g, it); who != "" {
+			why = who + " landing on the other end"
+		}
+		if why == "" {
+			keep = append(keep, tail)
+			continue
+		}
+		if c.Waiting == nil {
+			c.Waiting = map[string]string{}
+		}
+		c.Waiting[tail] = why
 	}
 	return keep
 }
