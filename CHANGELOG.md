@@ -7,6 +7,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.203.1] - 2026-11-28
+
+### Changed
+
+- Tests: `TestServiceVehiclesSmooth` now fails on a jump. Each fuel truck, stairs, bus and tug placement is checked with the jump trace's own rule (`JumpTraced`), on a clock that steps with the simulated frames; before, the trace was only logged. The tug was not at fault: the test slid the aircraft to its push pose in 60 frames whatever the length, at 0 kt, and the tug followed the nose wheel. The aircraft is now pushed as a departure is, by its pushback mover along the stand's standard push at its push speed (#1725).
+
 ## [0.203.0] - 2026-11-28
 
 ### Added
