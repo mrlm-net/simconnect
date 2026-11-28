@@ -137,8 +137,10 @@ type World struct {
 	// A host's connection (host.go): its messages, the in-process API.
 	qOnce sync.Once
 	q     chan engine.Message
-	hOnce sync.Once
-	h     http.Handler
+	// inFlight: the fed messages not yet handled (InFlight).
+	inFlight atomic.Int64
+	hOnce    sync.Once
+	h        http.Handler
 	// sceneEvents: who hears the scenes' events (OnSceneEvent).
 	sceneEvents atomic.Pointer[func(SceneEvent)]
 }

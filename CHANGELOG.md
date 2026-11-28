@@ -7,6 +7,16 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.204.0] - 2026-11-28
+
+### Added
+
+- World: `World.InFlight()`, the number of fed messages the World has not finished with: those waiting (`Queued`) and the one being handled now. `Queued()` is unchanged (#1732).
+
+### Fixed
+
+- Tests: a worldtest manual-clock step now waits until every message the loopback sent has been fed and handled (`InFlight`), not only until the queue is empty; the 300 µs moment stays as a backstop. Under the race detector the clock had moved on while an arrival's frame was still being handled, so `TestExitTurnSpeed` read one frame's turn twice (11°/s for 6, 2.48 m/s² lateral) and the nightly went red on v0.202.0. The motion was not at fault. New `TestStepWaitsForMessageWork` (#1732).
+
 ## [0.203.1] - 2026-11-28
 
 ### Changed

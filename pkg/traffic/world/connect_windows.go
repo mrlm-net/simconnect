@@ -36,5 +36,5 @@ func runConnection(ctx context.Context, st *state, requests <-chan string, dumpD
 	}
 	fmt.Fprintln(stdout, "✅ Connected to SimConnect")
 	defer client.Disconnect()
-	return runOn(ctx, st, client, client.Stream(), requests, dumpDir)
+	return runOn(ctx, st, client, client.Stream(), nil, requests, dumpDir)
 }
