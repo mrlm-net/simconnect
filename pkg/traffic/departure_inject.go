@@ -2265,10 +2265,18 @@ func (c *TaxiController) ClearToCross() {
 // entryPath is the taxiway from the departure hold-short onto the runway
 // centreline: to the entry's first node off the runway and along the
 // entry's path to its runway node. Nil when no entry of the runway end
-// starts at the hold-short.
+// starts at the hold-short. It leaves onward from where the aircraft holds
+// (lineUpOnward): routed on from the node it came by, no leg turning
+// lineUpMaxTurnDeg or more; an entry that does is passed over (#1731:
+// TNCM 10, C's entry held at D's holding point, routed back up D and
+// round, a 140° pivot on the spot).
 func (c *TaxiController) entryPath() []airport.LatLon {
 	g := c.req.Graph
-	hold := c.route.Nodes[len(c.route.Nodes)-1]
+	n := len(c.route.Nodes)
+	hold, from := c.route.Nodes[n-1], airport.NodeID(-1)
+	if n > 1 {
+		from = c.route.Nodes[n-2]
+	}
 	entries, err := g.RunwayEntries(c.end.Name)
 	if err != nil {
 		return nil
@@ -2281,7 +2289,7 @@ func (c *TaxiController) entryPath() []airport.LatLon {
 		if e.Node != hold {
 			opts := c.req.Options
 			opts.Via, opts.Taxiways = nil, nil // the custom route ends at the hold-short
-			r, err := g.Route(hold, e.Node, opts)
+			r, err := g.RouteFrom(hold, from, e.Node, opts)
 			if err != nil {
 				continue
 			}
@@ -2290,19 +2298,53 @@ func (c *TaxiController) entryPath() []airport.LatLon {
 		for _, id := range e.Path[1:] {
 			pts = append(pts, g.Nodes[id].Position)
 		}
+		if !c.lineUpOnward(pts) {
+			continue
+		}
 		return pts
 	}
 	// No listed entry starts here (a turn past MaxEntryAngle, e.g. a
 	// taxiway meeting the runway end square or slightly back): the taxi
 	// path itself from the hold-short onto the runway.
-	return c.entryPathByGraph(hold)
+	return c.entryPathByGraph(hold, from)
+}
+
+// lineUpMaxTurnDeg: a line-up's legs turn less than this, the first from
+// the aircraft's heading and each from the one before: the steer the
+// ground pose follows (GroundMover.place: the reference point's speed from
+// the cosine of the nose wheel's steer, none beyond 90°).
+const lineUpMaxTurnDeg = 90.0
+
+// lineUpOnward reports whether pts, from the aircraft's nose wheel where it
+// holds, turn less than lineUpMaxTurnDeg from its heading and at each
+// point after (legs a metre or more long): no turning back, on the spot or
+// further on (#1731: TNCM, C's entry reached from D along the runway and
+// back down C, 180°). True with no pose to go by.
+func (c *TaxiController) lineUpOnward(pts []airport.LatLon) bool {
+	if c.mover == nil {
+		return true
+	}
+	pose := c.mover.Pose()
+	at, hdg := NoseGear(pose.Position, pose.Heading, c.profile()), pose.Heading
+	for _, p := range pts {
+		if localDist(at, p) < 1 {
+			continue
+		}
+		b := localBearing(at, p)
+		if math.Abs(headingDiff(hdg, b)) >= lineUpMaxTurnDeg {
+			return false
+		}
+		at, hdg = p, b
+	}
+	return true
 }
 
 // entryPathByGraph is the taxi path from the hold-short node to the first
 // node on the departure runway's centreline (breadth first along the taxi
 // graph, at most EntrySearchMeters), so the line-up follows the painted
-// lead-in; nil when none is found.
-func (c *TaxiController) entryPathByGraph(hold airport.NodeID) []airport.LatLon {
+// lead-in; nil when none is found. It does not go back into from (the node
+// before the hold-short, -1 none), and leaves onward (lineUpOnward).
+func (c *TaxiController) entryPathByGraph(hold, from airport.NodeID) []airport.LatLon {
 	g := c.req.Graph
 	a, b := c.runway.Primary.Threshold, c.runway.Secondary.Threshold
 	onRunway := func(p airport.LatLon) bool {
@@ -2325,10 +2367,13 @@ func (c *TaxiController) entryPathByGraph(hold airport.NodeID) []airport.LatLon 
 				rev = append(rev, g.Nodes[n].Position)
 			}
 			slices.Reverse(rev)
-			return rev
+			if c.lineUpOnward(rev) {
+				return rev
+			}
+			continue
 		}
 		for _, e := range g.Adj[cur.node] {
-			if _, seen := prev[e.To]; seen || cur.dist+e.Length > EntrySearchMeters {
+			if _, seen := prev[e.To]; seen || cur.dist+e.Length > EntrySearchMeters || cur.node == hold && e.To == from {
 				continue
 			}
 			prev[e.To] = cur.node

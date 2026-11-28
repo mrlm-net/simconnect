@@ -158,6 +158,18 @@ func (g *Graph) Route(from, to NodeID, opts RouteOptions) (*Route, error) {
 	return g.fitOrTight(opts, func(o RouteOptions) (*Route, error) { return g.routeVia(from, -1, to, o) })
 }
 
+// RouteFrom is Route for an aircraft at node from that arrived there from
+// prev (-1 if its heading is free): its first turn costs as every other
+// turn does, a turn back into prev a U-turn (UTurnPenalty). A departure
+// holding short leaves its holding point this way, onward (#1731: TNCM D,
+// routed back towards the node it came from).
+func (g *Graph) RouteFrom(from, prev, to NodeID, opts RouteOptions) (*Route, error) {
+	if !g.valid(from) || !g.valid(to) || (prev >= 0 && !g.valid(prev)) {
+		return nil, fmt.Errorf("%w: node out of range", ErrNoRoute)
+	}
+	return g.fitOrTight(opts, func(o RouteOptions) (*Route, error) { return g.routeVia(from, prev, to, o) })
+}
+
 // routeVia is Route for an aircraft that arrived at from via prev (-1 if
 // its heading is free).
 func (g *Graph) routeVia(from, prev, to NodeID, opts RouteOptions) (*Route, error) {
