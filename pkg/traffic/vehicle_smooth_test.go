@@ -17,7 +17,8 @@ import (
 // way), without driving under their own aircraft's fuselage, and without
 // passing over another stand's parking point (where an aircraft may
 // stand). LKPR (roads at the stands' heads) and LROP (roads behind the
-// tails).
+// tails). Nor is a vehicle placed with a jump, as the jump trace counts
+// one (smoothWatch, #1725).
 
 // smoothHairpinMeters: a way turning more than smoothHairpinDeg within
 // this much of it doubles back.
@@ -124,6 +125,7 @@ var smoothVehicles = []smoothVehicle{
 	{"fuel", func(t *testing.T, l *airport.Layout, pose GroundPose, prof MotionProfile, way func(string, *GroundPath, GroundPose)) {
 		c := &tugClient{}
 		inj := NewInjector(c)
+		w := newSmoothWatch(inj, smoothJump)
 		f := NewSimObjectFuelTruck(c, inj, "FSDT_FuelTruck_7296", 9002, prof)
 		f.Layout = l
 		if f.Attach(pose) != nil || f.arrive == nil {
@@ -132,10 +134,11 @@ var smoothVehicles = []smoothVehicle{
 		way("in", f.arrive.Path(), pose)
 		f.Handle(assignedMsg(9002, 56))
 		inj.Handle(groundMsg(DefaultInjectRequestBase+1, 56, 1200, 3))
+		w.watch(56)
 		for k := 0; k < 9000 && !f.Fuelling(); k++ {
-			f.Update(pose, false, 0.1)
+			w.update(0.1, func() { f.Update(pose, false, 0.1) })
 		}
-		f.Update(pose, true, 0.1)
+		w.update(0.1, func() { f.Update(pose, true, 0.1) })
 		if f.away != nil {
 			way("home", f.away.Path(), pose)
 		}
@@ -143,6 +146,7 @@ var smoothVehicles = []smoothVehicle{
 	{"stairs", func(t *testing.T, l *airport.Layout, pose GroundPose, prof MotionProfile, way func(string, *GroundPath, GroundPose)) {
 		c := &tugClient{}
 		inj := NewInjector(c)
+		w := newSmoothWatch(inj, smoothJump)
 		s := NewSimObjectStairs(c, inj, "x", 9003, prof)
 		s.Layout = l
 		if s.Attach(pose) != nil || s.arrive == nil {
@@ -151,11 +155,12 @@ var smoothVehicles = []smoothVehicle{
 		way("in", s.arrive.Path(), pose)
 		s.Handle(assignedMsg(9003, 57))
 		inj.Handle(groundMsg(DefaultInjectRequestBase+1, 57, 1200, 3))
+		w.watch(57)
 		for k := 0; k < 9000 && s.arrive != nil; k++ {
-			s.Update(pose, false, 0.1)
+			w.update(0.1, func() { s.Update(pose, false, 0.1) })
 		}
 		for k := 0; k < 9000 && s.away == nil && !s.done; k++ {
-			s.Update(pose, true, 0.1)
+			w.update(0.1, func() { s.Update(pose, true, 0.1) })
 		}
 		if s.away != nil {
 			way("home", s.away.Path(), pose)
@@ -164,6 +169,7 @@ var smoothVehicles = []smoothVehicle{
 	{"bus", func(t *testing.T, l *airport.Layout, pose GroundPose, prof MotionProfile, way func(string, *GroundPath, GroundPose)) {
 		c := &tugClient{}
 		inj := NewInjector(c)
+		w := newSmoothWatch(inj, smoothJump)
 		b := NewSimObjectBus(c, inj, "x", 9004, 0, prof)
 		b.Layout = l
 		if b.Attach(pose) != nil || b.arrive == nil {
@@ -172,10 +178,11 @@ var smoothVehicles = []smoothVehicle{
 		way("in", b.arrive.Path(), pose)
 		b.Handle(assignedMsg(9004, 58))
 		inj.Handle(groundMsg(DefaultInjectRequestBase+1, 58, 1200, 3))
+		w.watch(58)
 		for k := 0; k < 9000 && b.arrive != nil; k++ {
-			b.Update(pose, false, 0.1)
+			w.update(0.1, func() { b.Update(pose, false, 0.1) })
 		}
-		b.Update(pose, true, 0.1)
+		w.update(0.1, func() { b.Update(pose, true, 0.1) })
 		if b.away != nil {
 			way("home", b.away.Path(), pose)
 		}
@@ -183,6 +190,7 @@ var smoothVehicles = []smoothVehicle{
 	{"tug", func(t *testing.T, l *airport.Layout, pose GroundPose, prof MotionProfile, way func(string, *GroundPath, GroundPose)) {
 		c := &tugClient{}
 		inj := NewInjector(c)
+		w := newSmoothWatch(inj, smoothJump)
 		tug := NewSimObjectTug(c, inj, DefaultTugTitle, 9001, prof)
 		tug.Layout = l
 		if tug.Attach(pose) != nil || tug.arrive == nil {
@@ -191,27 +199,37 @@ var smoothVehicles = []smoothVehicle{
 		way("in", tug.arrive.Path(), pose)
 		tug.Handle(assignedMsg(9001, 55))
 		inj.Handle(groundMsg(DefaultInjectRequestBase+1, 55, 1200, 3))
+		w.watch(55)
 		for k := 0; k < 9000 && !tug.Connected(); k++ {
-			tug.Update(pose, true, 0.1)
+			w.update(0.1, func() { tug.Update(pose, true, 0.1) })
 		}
-		// Pushed to the stand's standard push pose (else straight back
-		// 45 m), a step a frame.
-		end := GroundPose{Position: offsetHeading(pose.Position, pose.Heading+180, 45), Heading: pose.Heading}
+		// Pushed as a departure is: its pushback mover along the stand's
+		// standard push (else straight back 45 m), at its push speed. Before,
+		// the aircraft was slid there in 60 frames whatever the length, at
+		// 0 kt: up to 2 m a frame, which the jump trace logged as the tug's
+		// (#1725).
+		var push *GroundMover
 		if smoothPush != nil {
-			if e, ok := smoothPush(); ok {
-				end = e
+			push, _ = smoothPush()
+		}
+		if push == nil {
+			gear := offsetHeading(pose.Position, pose.Heading, -prof.RefAheadMeters)
+			path, err := NewSmoothPath([]airport.LatLon{gear, offsetHeading(gear, pose.Heading+180, 45)}, smoothPushProfile(prof))
+			if err != nil {
+				t.Fatal(err)
 			}
+			push = NewPushbackMover(path, smoothPushProfile(prof), pose.Heading)
 		}
 		pushed := pose
-		for k := 1; k <= 60; k++ {
-			f := float64(k) / 60
-			pushed = GroundPose{Position: airport.LatLon{Lat: pose.Position.Lat + (end.Position.Lat-pose.Position.Lat)*f, Lon: pose.Position.Lon + (end.Position.Lon-pose.Position.Lon)*f},
-				Heading: normDeg(pose.Heading + headingDiff(end.Heading, pose.Heading)*f)}
-			tug.Update(pushed, true, 0.1)
+		for k := 0; k < 9000; k++ {
+			if pushed = push.Step(0.1); pushed.Arrived {
+				break
+			}
+			w.update(0.1, func() { tug.Update(pushed, true, 0.1) })
 		}
 		var seen *GroundMover
 		for k := 0; k < 9000 && !tug.Done(); k++ {
-			tug.Update(pushed, false, 0.1)
+			w.update(0.1, func() { tug.Update(pushed, false, 0.1) })
 			if tug.away != nil && tug.away != seen && tug.homing {
 				seen = tug.away
 				way("home", tug.away.Path(), pushed)
@@ -220,9 +238,21 @@ var smoothVehicles = []smoothVehicle{
 	}},
 }
 
-// smoothPush is where the aircraft on the stand being swept ends its
-// standard push (StandardPush), for the tug's way home.
-var smoothPush func() (GroundPose, bool)
+// smoothPush is the pushback of the aircraft on the stand being swept, its
+// standard push (StandardPush) as a departure flies it; smoothJump hears
+// each placement of the vehicle the jump trace's rule calls a jump
+// (smoothWatch).
+var (
+	smoothPush func() (*GroundMover, bool)
+	smoothJump func(msg string)
+)
+
+// smoothPushProfile is an A320's pushback profile, as a departure's
+// (TaxiController.pushProfile).
+func smoothPushProfile(prof MotionProfile) MotionProfile {
+	prof.CruiseKts, prof.MinTurnKts, prof.Accel, prof.Decel = ProfileFor("A320").PushbackKts, 1, 0.15, 0.25
+	return prof
+}
 
 // TestServiceVehiclesSmooth (#1630).
 func TestServiceVehiclesSmooth(t *testing.T) {
@@ -243,15 +273,25 @@ func TestServiceVehiclesSmooth(t *testing.T) {
 				for _, i := range stands {
 					stand := l.Parking[i]
 					pose := GroundPose{Position: StandPoint(stand, 0), Heading: stand.Heading}
-					smoothPush = func() (GroundPose, bool) {
+					smoothPush = func() (*GroundMover, bool) {
 						r, ok := StandardPush(g, i, "A320")
-						if !ok {
-							return GroundPose{}, false
+						if !ok || len(r.Points) < 2 {
+							return nil, false
 						}
-						back := localDist(NoseGear(pose.Position, pose.Heading, prof), pose.Position)
-						return GroundPose{Position: offsetHeading(r.Nose, r.Facing+180, back), Heading: r.Facing}, true
+						path, err := NewSmoothPath(r.Points, smoothPushProfile(prof))
+						if err != nil {
+							return nil, false
+						}
+						return NewPushbackMover(path, smoothPushProfile(prof), stand.Heading), true
 					}
-					came, left := false, false
+					came, left, jumped := false, false, false
+					smoothJump = func(msg string) {
+						if !jumped { // the first of a stand: the rest follow from it
+							jumped = true
+							bad["jump"]++
+							t.Errorf("%s %s (%d): %s", v.kind, stand.Label(), i, msg)
+						}
+					}
 					v.run(t, l, pose, prof, func(phase string, p *GroundPath, at GroundPose) {
 						ways++
 						came, left = came || phase == "in", left || phase == "home"
