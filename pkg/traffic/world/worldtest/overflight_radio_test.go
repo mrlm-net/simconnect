@@ -185,12 +185,62 @@ func TestOverflightRadio(t *testing.T) {
 // centreCap is the default cap (OverflightTraffic.CentreCallsPerMinute).
 const centreCap = 6
 
+// Clear of traffic (clearOfTraffic): no other aircraft within
+// trafficLookNM (world's tcasRangeNM: the TCAS looks no farther) and
+// trafficLevelFt of the levels it passes, the paths projected straight on
+// every trafficStep over the instructions' flying time (3 min level
+// change, 90 s heading, 2 min direct; staffedInstructions).
+const (
+	trafficLookNM  = 12.0
+	trafficLevelFt = 1000.0
+	trafficStep    = 10 * time.Second
+)
+
+// clearOfTraffic reports whether ob, given a level change to toFt, then
+// 30° to side (1 right, -1 left), then direct about 50° back the other way,
+// stays clear of every other airborne aircraft in list.
+func clearOfTraffic(list []Object, ob Object, toFt, side float64) bool {
+	legs := []struct {
+		d   time.Duration
+		hdg float64
+	}{{3 * time.Minute, ob.Heading}, {90 * time.Second, ob.Heading + 30*side}, {2 * time.Minute, ob.Heading - 20*side}}
+	lo, hi := math.Min(ob.AltFt, toFt), math.Max(ob.AltFt, toFt)
+	speed := func(o Object) float64 {
+		if o.GroundKts > 0 {
+			return o.GroundKts
+		}
+		return 450
+	}
+	for _, x := range list {
+		if x.ATCID == ob.ATCID || x.OnGround {
+			continue
+		}
+		lat, lon, at := ob.Lat, ob.Lon, time.Duration(0)
+		for _, leg := range legs {
+			for s := time.Duration(0); s < leg.d; s += trafficStep {
+				xLat, xLon := calc.DisplaceByHeading(x.Lat, x.Lon, x.Heading, speed(x)*1852*at.Hours())
+				xAlt := x.AltFt + x.VSFpm*at.Minutes()
+				if calc.HaversineNM(lat, lon, xLat, xLon) < trafficLookNM && xAlt > lo-trafficLevelFt && xAlt < hi+trafficLevelFt {
+					return false
+				}
+				lat, lon = calc.DisplaceByHeading(lat, lon, leg.hdg, speed(ob)*1852*trafficStep.Hours())
+				at += trafficStep
+			}
+		}
+	}
+	return true
+}
+
 // staffedInstructions gives an overflight in the simulator over the west
-// sector a descent, then a heading, then a direct-to, each read back and
-// flown at once, with no jump.
+// sector a level change of 2000 ft, then a heading, then a direct-to, each
+// read back and flown at once, with no jump. As a controller would, clear
+// of the traffic around (clearOfTraffic): in silent mode the player keeps
+// the separation, and a descent into a crossing overflight's level got a
+// TCAS RA and the next instruction refused (nightly on v0.203.1,
+// WORLDTEST_SEED=9033864020574114708: BAW1244 to FL340 into GEC1606).
 func staffedInstructions(t *testing.T, h *Harness, centre airport.LatLon, over map[string]bool) {
 	t.Helper()
-	pick := func() (Object, bool) {
+	pick := func() (Object, float64, float64, bool) {
 		// By call sign: Objects is in map order, and the aircraft picked
 		// decided whether the test passed (#1662).
 		list := h.Sim.Objects()
@@ -199,19 +249,30 @@ func staffedInstructions(t *testing.T, h *Harness, centre airport.LatLon, over m
 			if !over[ob.ATCID] || ob.OnGround || ob.Lon > centre.Lon || ob.AltFt < 24000 || math.Abs(ob.VSFpm) > 200 {
 				continue
 			}
-			if calc.HaversineNM(centre.Lat, centre.Lon, ob.Lat, ob.Lon) < 35 {
-				return ob, true
+			if calc.HaversineNM(centre.Lat, centre.Lon, ob.Lat, ob.Lon) >= 35 {
+				continue
+			}
+			// Down 2000 ft, else up; right 30°, else left: the first clear
+			// of the traffic.
+			level := math.Round(ob.AltFt/1000) * 1000
+			for _, to := range []float64{level - 2000, level + 2000} {
+				for _, side := range []float64{1, -1} {
+					if clearOfTraffic(list, ob, to, side) {
+						return ob, to, side, true
+					}
+				}
 			}
 		}
-		return Object{}, false
+		return Object{}, 0, 0, false
 	}
 	var ob Object
+	var to, side float64
 	if !h.Until(30*time.Minute, func() bool {
 		var ok bool
-		ob, ok = pick()
+		ob, to, side, ok = pick()
 		return ok
 	}) {
-		t.Fatal("no overflight in the simulator over the west sector in 30 minutes")
+		t.Fatal("no overflight in the simulator over the west sector clear of traffic for a level change in 30 minutes")
 	}
 	cs := ob.ATCID
 	if _, err := h.World.InstructEnroute(world.EnrouteInstruction{Callsign: cs, AltFt: 30000}); !errors.Is(err, world.ErrNotStaffed) {
@@ -268,26 +329,30 @@ func staffedInstructions(t *testing.T, h *Harness, centre airport.LatLon, over m
 		t.Logf("%s: %q (on %s)", cs, tx.Text, tx.Frequency)
 		return tx
 	}
-	// A descent of 2000 ft.
-	to := math.Round(ob.AltFt/1000)*1000 - 2000
+	// A level change of 2000 ft (pick: a descent, else a climb).
+	word := "descend"
+	if to > ob.AltFt {
+		word = "climb"
+	}
 	tx := give(world.EnrouteInstruction{AltFt: to})
-	if !strings.Contains(tx.Text, "descend") {
-		t.Errorf("%s: %q: no descent said", cs, tx.Text)
+	if !strings.Contains(tx.Text, word) {
+		t.Errorf("%s: %q: no %s said", cs, tx.Text, word)
 	}
 	fly(3 * time.Minute)
 	if now := find(); math.Abs(now.AltFt-to) > 300 {
-		t.Errorf("%s: at %.0f ft 3 minutes after the descent to %.0f ft", cs, now.AltFt, to)
+		t.Errorf("%s: at %.0f ft 3 minutes after the %s to %.0f ft", cs, now.AltFt, word, to)
 	}
-	// A heading 30° right.
-	hdg := math.Mod(find().Heading+30, 360)
+	// A heading 30° right (side 1) or left (side -1).
+	hdg := math.Mod(find().Heading+30*side+360, 360)
 	give(world.EnrouteInstruction{Heading: true, HeadingDeg: hdg})
 	fly(90 * time.Second)
 	if now := find(); math.Abs(math.Mod(now.Heading-hdg+540, 360)-180) > 5 {
 		t.Errorf("%s: heading %.0f 90 s after heading %.0f", cs, now.Heading, hdg)
 	}
-	// Direct to a point 30 NM ahead, 10 NM left of its way.
+	// Direct to a point 30 NM ahead, 10 NM back across its way (left after
+	// a right turn, right after a left one).
 	now := find()
-	lat, lon := calc.DisplaceByHeading(now.Lat, now.Lon, now.Heading-50, 32*1852)
+	lat, lon := calc.DisplaceByHeading(now.Lat, now.Lon, now.Heading-50*side, 32*1852)
 	give(world.EnrouteInstruction{Direct: &airport.LatLon{Lat: lat, Lon: lon}})
 	fly(2 * time.Minute)
 	if x := find(); x.ATCID != "" {
