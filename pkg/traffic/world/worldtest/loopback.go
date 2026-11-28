@@ -105,6 +105,11 @@ type Loopback struct {
 	// machine. Not in a scan of names: asked as an answer is handled,
 	// not in a tick, and it reads no pose.
 	slowCall atomic.Pointer[func(call, tail string)]
+	// slowPlace, where a test sets it, runs first in a placement of an
+	// object (its tail), outside the lock: a placement on a slow machine.
+	slowPlace atomic.Pointer[func(tail string)]
+	// emitted counts the messages put on out (sentCount).
+	emitted atomic.Int64
 }
 
 // readsPlaces: a definition reads positions.
@@ -117,6 +122,17 @@ func (l *Loopback) readsPlaces(definitionID uint32) bool {
 		}
 	}
 	return false
+}
+
+// placed: definitionID places objectID (a position), and objectID's tail.
+func (l *Loopback) placed(definitionID, objectID uint32) (string, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ds, o := l.defs[definitionID], l.objects[objectID]
+	if len(ds) == 0 || o == nil {
+		return "", false
+	}
+	return o.ATCID, ds[0].typ == types.SIMCONNECT_DATATYPE_INITPOSITION || ds[0].name == "PLANE LATITUDE"
 }
 
 // slow runs slowCall.
@@ -246,6 +262,11 @@ func (l *Loopback) RequestDataOnSimObjectType(requestID uint32, definitionID uin
 }
 
 func (l *Loopback) SetDataOnSimObject(definitionID uint32, objectID uint32, flags types.SIMCONNECT_DATA_SET_FLAG, arrayCount uint32, cbUnitSize uint32, data unsafe.Pointer) error {
+	if f := l.slowPlace.Load(); f != nil {
+		if tail, ok := l.placed(definitionID, objectID); ok {
+			(*f)(tail)
+		}
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if objectID == types.SIMCONNECT_OBJECT_ID_USER {
@@ -486,11 +507,16 @@ func (l *Loopback) sendData(r *request, byType bool, entry, outOf uint32) {
 func (l *Loopback) emit(b []byte) {
 	h := (*types.SIMCONNECT_RECV)(unsafe.Pointer(&b[0]))
 	h.DwSize, h.DwVersion = types.DWORD(len(b)), 1
+	l.emitted.Add(1) // before: taken and fed at once, never counted after the harness's fed
 	select {
 	case l.out <- engine.Message{SIMCONNECT_RECV: h, Size: uint32(len(b))}:
 	default:
+		l.emitted.Add(-1)
 	}
 }
+
+// sentCount is how many messages it has put on its queue (Stream).
+func (l *Loopback) sentCount() int64 { return l.emitted.Load() }
 
 // encode is o's values for definition ds, as the simulator packs them.
 func (l *Loopback) encode(o *Object, ds []datum) []byte {

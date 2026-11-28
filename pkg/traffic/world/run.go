@@ -645,7 +645,9 @@ func msgLabel(m engine.Message) string {
 	return fmt.Sprintf("message %d", m.DwID)
 }
 
-func runOn(ctx context.Context, st *state, client engine.Client, stream <-chan engine.Message, requests <-chan string, dumpDir string) error {
+// handled (nil: not told) is called once for each message taken from
+// stream when the World has finished with it (World.InFlight).
+func runOn(ctx context.Context, st *state, client engine.Client, stream <-chan engine.Message, handled func(), requests <-chan string, dumpDir string) error {
 	st.core.resettleRunways()
 	if err := client.SubscribeToSystemEvent(evFrame, "Frame"); err != nil {
 		fmt.Fprintln(stdout, "❌ SubscribeToSystemEvent(Frame):", err)
@@ -894,10 +896,22 @@ func runOn(ctx context.Context, st *state, client engine.Client, stream <-chan e
 	// between an overflight's pose and its creation, 50 m at 490 kt).
 	camWorked, tickWorked := camTick.Track(), tick.Track()
 	var worked func()
+	// msgDone: a message taken from stream is handled when the loop comes
+	// round (a case may continue), or when it returns.
+	var msgDone func()
+	defer func() {
+		if msgDone != nil {
+			msgDone()
+		}
+	}()
 	for {
 		if worked != nil {
 			worked()
 			worked = nil
+		}
+		if msgDone != nil {
+			msgDone()
+			msgDone = nil
 		}
 		if slowWhat != "" {
 			if d := traffic.Since(slowAt); d > slowStep {
@@ -1013,6 +1027,9 @@ func runOn(ctx context.Context, st *state, client engine.Client, stream <-chan e
 
 		case msg, ok := <-stream:
 			slowAt, slowWhat = traffic.Now(), msgLabel(msg)
+			if ok {
+				msgDone = handled
+			}
 			if !ok {
 				fmt.Fprintln(stdout, "📴 Simulator disconnected")
 				for _, icao := range loader.Pending() {

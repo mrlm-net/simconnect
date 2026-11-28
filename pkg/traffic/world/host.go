@@ -42,16 +42,25 @@ func (w *World) Feed(msg engine.Message) {
 	// its handler returns, before the World reads it (#404; live, MyCrew:
 	// facility data lost, a garbage simulation rate).
 	msg = msg.Detach()
+	w.inFlight.Add(1)
 	select {
 	case q <- msg:
 	default:
+		w.inFlight.Add(-1)
 		w.st.dropped.Add(1)
 	}
 }
 
 // Queued is how many fed messages wait for the World now (Feed): 0 once
-// it has taken every one (a test stepping time waits for it).
+// it has taken every one.
 func (w *World) Queued() int { return len(w.queue()) }
+
+// InFlight is how many fed messages the World has not finished with: those
+// waiting (Queued) and the one it is handling now. 0 once it has handled
+// every one: a test stepping a manual clock waits for it, so the time does
+// not move on while a message is being handled (a frame placed with the
+// time before and after a step apart).
+func (w *World) InFlight() int { return int(w.inFlight.Load()) }
 
 func (w *World) queue() chan engine.Message {
 	w.qOnce.Do(func() {
@@ -71,7 +80,7 @@ func (w *World) RunOn(ctx context.Context, client engine.Client) error {
 	if w.opts.SimlessAI {
 		client = traffic.NewSimlessAI(client) // no simulator AI: flown in the core
 	}
-	err := runOn(ctx, w.st, client, w.queue(), w.reqs, w.opts.DumpDir)
+	err := runOn(ctx, w.st, client, w.queue(), func() { w.inFlight.Add(-1) }, w.reqs, w.opts.DumpDir)
 	if err == context.Canceled {
 		return nil
 	}

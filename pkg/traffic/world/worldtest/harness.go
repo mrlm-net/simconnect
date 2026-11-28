@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
@@ -79,6 +80,10 @@ type Harness struct {
 	// within stallAfter is a hung World, whose stacks go to stacksTo (hung).
 	stallAfter time.Duration
 	stacksTo   io.Writer
+	// fed counts the loopback's messages fed to the World: with the
+	// loopback's sent count it covers one taken off its queue and not yet
+	// fed (step).
+	fed atomic.Int64
 }
 
 // Start runs a World on a new Loopback at o.ICAO and waits until its
@@ -191,6 +196,7 @@ func Start(o Options) (*Harness, error) {
 				return
 			case m := <-h.Sim.Stream():
 				h.World.Feed(m)
+				h.fed.Add(1)
 			}
 		}
 	}()
@@ -316,19 +322,23 @@ func (h *Harness) Until(max time.Duration, cond func() bool) bool {
 // apart in traffic time, and a test ran out of its traffic time.
 // A tick's work still running after the moment for what was taken is
 // waited for too (#1645). The moment comes first: the work runs in it, and
-// only work longer than it costs the step any time.
+// only work longer than it costs the step any time. Every message sent is
+// fed and handled before the step ends, the one being handled too
+// (World.InFlight; the race detector's slow run moved the clock on during
+// an arrival's frame, "its frame took 50ms", and the exit turn read twice
+// its heading rate).
 func (h *Harness) step(d time.Duration) {
 	h.Clock.Advance(d)
 	h.Sim.Step()
 	deadline := time.Now().Add(h.stallAfter)
-	for len(h.Sim.out) != 0 || h.World.Queued() != 0 || h.Clock.TicksWaiting() != 0 {
+	for len(h.Sim.out) != 0 || h.Sim.sentCount() != h.fed.Load() || h.World.InFlight() != 0 || h.Clock.TicksWaiting() != 0 {
 		if time.Now().After(deadline) {
 			hung(h.stacksTo, "worldtest: the World did not take a frame within "+h.stallAfter.String())
 		}
 		time.Sleep(50 * time.Microsecond)
 	}
-	// The last message taken is being handled, and what it started (a
-	// controller's events) runs on: a moment for them.
+	// What the last message started (a controller's events) runs on: a
+	// moment for it.
 	time.Sleep(300 * time.Microsecond)
 	// Woken by the last of the work, no poll: a 50 µs sleep takes about
 	// half a millisecond on Windows.
