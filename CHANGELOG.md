@@ -7,6 +7,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.207.0] - 2026-11-29
+
+### Added
+
+- Hotkeys: `BindHold(name, definition, onDown, onUp)` maps an input's press and its release (push-to-talk on a key or a yoke button). Like `Bind`, it is mapped again after a reconnect, and rebinding the name (also from `SetBindings`) keeps it a hold action. The release events use IDs 0xB141–0xB180 (base + 65 onwards). `Bind` is unchanged.
+- Hotkeys: "press to bind". `Capture(candidates, done)` maps each candidate input in an input group of its own (0xB181, event 0xB182) and calls `done` with the definition of the first one pressed, ready for `Bind` or `BindHold`. The default list, `DefaultCaptureCandidates()`, is the keys A–Z, VK_F1–VK_F12 and buttons 0–31 of joysticks 0–3. Also new: `CancelCapture`, `Capturing`, `ErrNotAttached` and `ErrCapturing`. SimConnect has no "any input" mapping, so only listed inputs can be captured. How it behaves in MSFS 2024 (masking, focus, joystick numbering) still needs a live check.
+
 ## [0.206.2] - 2026-11-29
 
 ### Tests

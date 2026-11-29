@@ -126,7 +126,7 @@ Besides the manager's reserved range, several packages use fixed default IDs whe
 | `flight.UserReplay` | user aircraft replay | 0x7D00–0x7D3F = 32000–32063 (`DefaultReplayBase`, block of 64) | — | 0x7D00–0x7D3F (same block) |
 | `flight.GhostFleet` | replayed scene aircraft | — | 0x7E00–0x7EFF = 32256–32511 (`DefaultFleetBase`, `FleetIDs` 256, cycled) | — |
 | `traffic.UserPushDriver` | the user aircraft's pushback | 9600 (`DefaultUserPushBase`) | 9601 | 9602–9603 |
-| `hotkeys.Hotkeys` | key bindings | — | — | input group 0xB100 = 45312 (`DefaultIDBase`), actions 0xB101–0xB140 (`MaxActions` 64) |
+| `hotkeys.Hotkeys` | key bindings | — | — | input group 0xB100 = 45312 (`DefaultIDBase`), actions 0xB101–0xB140 (`MaxActions` 64), hold releases 0xB141–0xB180 (`BindHold`), capture group 0xB181 and event 0xB182 (`Capture`) |
 | `traffic/world.World` | the traffic engine | the helpers above at their defaults (loader, procedures, nav, injector, stands 8200 + 4 per airport), airway crawl 8600–8602 (internal), controllers 20000–21279 (10 × 128 aircraft), enroute waypoints 2009, puppet recorder 42100 | airway crawl 8610–8625, controllers 30000–31279, stands 8300 + 4 per airport, enroute creations 41000–41999, removals 2007–2008, puppets 42200–42499, jetway helpers 43200–44199 | the injector's 7900–7909 |
 | `manager` | custom system events | — | — | 999999910–999999979 (`CustomEventIDMin`–`CustomEventIDMax`) |
 | `manager` | system events | — | — | 999999987–999999998 (`FlightPlanDeactivatedEventID`–`PauseEventID`) |
