@@ -81,6 +81,33 @@ func TestGameArrivalWithoutSTAR(t *testing.T) {
 	// not left to go around into it (#1648: JBU1547, never cleared to land,
 	// round and back 0.9 NM behind JBU1536).
 	others := map[string]map[string]bool{}
+	// A go-around ends its landing clearance: the player clears it to land
+	// again on the next approach, as a tower does (seed
+	// 15973088029841133272: AAL1241 cleared behind JBU1508, round as it
+	// vacated, then round again with no clearance and cancelled).
+	aroundAt := map[string]int{}
+	arounds := func(cs string) int {
+		n := 0
+		for _, tx := range h.Heard() {
+			if tx.Callsign == cs && (tx.Intent == traffic.IntentGoAround || tx.Intent == traffic.IntentPilotGoAround) {
+				n++
+			}
+		}
+		return n
+	}
+	work := func(o world.ControlView, done map[string]bool) {
+		if done["land"] && slices.Contains(o.Actions, "land") && arounds(o.Tail) > aroundAt[o.Tail] {
+			done["land"] = false
+		}
+		for _, act := range []string{"clearance", "approach", "handoff", "land"} {
+			if !done[act] && slices.Contains(o.Actions, act) && h.World.Clear(o.ID, act) == nil {
+				done[act] = true
+				if act == "land" {
+					aroundAt[o.Tail] = arounds(o.Tail)
+				}
+			}
+		}
+	}
 	if !h.Until(40*time.Minute, func() bool {
 		for _, o := range h.World.Snapshot().Aircraft {
 			if o.Kind != "arrival" || !o.Manual || o.Tail == tail {
@@ -91,21 +118,13 @@ func TestGameArrivalWithoutSTAR(t *testing.T) {
 				done = map[string]bool{}
 				others[o.Tail] = done
 			}
-			for _, act := range []string{"clearance", "approach", "handoff", "land"} {
-				if !done[act] && slices.Contains(o.Actions, act) && h.World.Clear(o.ID, act) == nil {
-					done[act] = true
-				}
-			}
+			work(o, done)
 		}
 		v, ok := h.Aircraft(tail)
 		if !ok {
 			return false
 		}
-		for _, act := range []string{"clearance", "approach", "handoff", "land"} {
-			if !cleared[act] && slices.Contains(v.Actions, act) && h.World.Clear(v.ID, act) == nil {
-				cleared[act] = true
-			}
-		}
+		work(v, cleared)
 		flew = flew || !v.OnGround && v.State == "approaching"
 		return flew && noStarLanded(v)
 	}) {

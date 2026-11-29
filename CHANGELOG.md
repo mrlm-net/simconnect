@@ -7,6 +7,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.205.2] - 2026-11-29
+
+### Tests
+
+- TestGameArrivalWithoutSTAR: the player now clears an arrival to land again after a go-around, as a tower does. Before, the landing clearance was given once: seed 15973088029841133272 had AAL1241 go around behind JBU1508 vacating, then go around again with no clearance, and the arrival was cancelled. The test still requires the arrival to land, smoothly.
+
 ## [0.205.1] - 2026-11-29
 
 ### Fixed
