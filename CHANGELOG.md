@@ -7,6 +7,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.205.1] - 2026-11-29
+
+### Fixed
+
+- Traffic: a pushback planned in the background (`TaxiWithPushInBackground`) now holds a test's `ManualClock` until the plan is in, as tracked tick work does. Before, a test stepping the clock moved traffic time on through the plan, so a slow run (the nightly -race run) started the push minutes late and failed TestDeclaredFieldTypes/09/jetBoth and /27/jetBoth (race run 46184024460). Wall-clock behaviour is unchanged.
+
 ## [0.205.0] - 2026-11-28
 
 ### Added

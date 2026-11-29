@@ -128,6 +128,8 @@ type ManualClock struct {
 	// idle, once waited for (WorkDone), is closed as the last work under
 	// way is done.
 	idle chan struct{}
+	// held: hold's work under way.
+	held int
 }
 
 type manualTimer struct {
@@ -261,8 +263,43 @@ func (c *ManualClock) WorkDone() <-chan struct{} {
 	return c.idle
 }
 
-// working: a taken tick's work is under way. c.mu held.
+// hold has the time stand still for work run on a goroutine of its own
+// until done is called: WorkDone is not closed until then. For work the
+// traffic waits for that is no tick's (a pushback planned in the
+// background, TaxiWithPushInBackground): a test stepping the clock moved
+// on through it, and a plan that took 3 s under the race detector held
+// the push for minutes of traffic time (race run 46184024460, XDEC). The
+// work must not wait for the time to move. done may be called more than
+// once.
+func (c *ManualClock) hold() (done func()) {
+	c.mu.Lock()
+	c.held++
+	c.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			c.mu.Lock()
+			c.held--
+			c.wake()
+			c.mu.Unlock()
+		})
+	}
+}
+
+// holdTime is hold on a ManualClock; on the wall clock done does nothing.
+func holdTime() (done func()) {
+	if c, ok := src().(*ManualClock); ok {
+		return c.hold()
+	}
+	return func() {}
+}
+
+// working: a taken tick's work is under way, or work held (hold). c.mu
+// held.
 func (c *ManualClock) working() bool {
+	if c.held > 0 {
+		return true
+	}
 	for _, t := range c.timers {
 		if !t.dead && t.tracked && t.undone > len(t.ch) {
 			return true
