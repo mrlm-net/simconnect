@@ -51,6 +51,9 @@ type Options struct {
 	// AircraftTitles are the aircraft models the loopback lists (nil:
 	// DefaultAircraftTitles), set before the World asks.
 	AircraftTitles []string
+	// GroundTitles are the ground vehicle models it lists (nil:
+	// DefaultGroundTitles), set before the World asks.
+	GroundTitles []string
 }
 
 // Harness is a World running on a Loopback: no simulator.
@@ -166,7 +169,7 @@ func Start(o Options) (*Harness, error) {
 		traffic.SetTimeSource(h.Clock)
 	}
 	h.Sim = NewLoopback(l.Latitude, l.Longitude, l.Altitude/0.3048, 16384)
-	h.Sim.SetTitles(o.AircraftTitles, nil)
+	h.Sim.SetTitles(o.AircraftTitles, o.GroundTitles)
 	// The user aircraft parked on the smallest stand, not on the airport's
 	// reference point: at LKPR that lies on runway 06/24, and the tower
 	// held every departure and sent every arrival around for it.

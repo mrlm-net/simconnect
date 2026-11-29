@@ -7,6 +7,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.206.0] - 2026-11-29
+
+### Added
+
+- Traffic: `VehicleFleet.SetSize(kind, n)` resizes a fleet while it runs. When it grows, the extra vehicles are free at once. When it shrinks, those already out stay out, and the next request waits until fewer than n are out (#1723).
+- Traffic: `FuelTrucksFor(pushes)` is how many fuel vehicles departures need: the most of them pushing back within one `FuelTruckTurn` (new: `FuelServiceTime` plus `FuelDriveAllowance`, 16 minutes) (#1723).
+- worldtest: `Options.GroundTitles` sets the ground vehicle models the loopback lists (nil: `DefaultGroundTitles`) (#1723).
+
+### Changed
+
+- Traffic: a departure with time to spare on its stand now asks for its fuel vehicle just in time (new `FuelJustInTime`): when only its fuelling, the drive in and one minute remain before the vehicle must be off the wing. Before, it asked `FuelStartDelay` after it started waiting. A scheduled departure, on its stand 10 minutes before its STD, still asks at once. TestTaxiControllerFuel's expectation changed with the user's approval: its departure 20 minutes before the STD now gets the truck about 6 minutes after it starts waiting (30 s before). It is still refuelled in full, and the truck is gone before the tug (#1723).
+- World: each managed airport's fuel vehicles are now sized for its schedule: the busiest truck turn of departures still to push back, or more by its stands. The size is worked out again every 30 s, and at once when the density changes. `airport.limits` fuel trucks still override. At density 3 with up to 40 aircraft, in the first hour LKPR at 07:00Z had 12 waits for a fuel truck with 6 trucks, and TNCM at 13:00Z had 4 with 3. Now neither has any (TestFuelFleetForSchedule) (#1723).
+
 ## [0.205.2] - 2026-11-29
 
 ### Tests

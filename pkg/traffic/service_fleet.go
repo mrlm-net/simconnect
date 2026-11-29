@@ -2,7 +2,9 @@ package traffic
 
 import (
 	"math"
+	"slices"
 	"sync"
+	"time"
 )
 
 // Service vehicle fleets (#830): an airport has so many pushback tugs and
@@ -83,6 +85,18 @@ func (f *VehicleFleet) Give(kind VehicleKind, owner string) {
 	delete(f.waiting[kind], owner)
 }
 
+// SetSize makes the fleet n of kind (0: as many as wanted): more are free
+// at once; fewer, those out stay out and the next waits until one fewer
+// than n is (#1723: the fuel trucks resized for the schedule).
+func (f *VehicleFleet) SetSize(kind VehicleKind, n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.size == nil {
+		f.size = map[VehicleKind]int{}
+	}
+	f.size[kind] = n
+}
+
 // Out is how many of kind are out, and the fleet's size (0: unlimited).
 func (f *VehicleFleet) Out(kind VehicleKind) (int, int) {
 	f.mu.Lock()
@@ -108,6 +122,22 @@ const (
 	FollowMePerStands = 30.0
 	MinFollowMe       = 1
 )
+
+// FuelTrucksFor is how many fuel vehicles departures pushing back at
+// pushes need (#1723): the most of them whose pushes fall within one
+// FuelTruckTurn, each vehicle serving one departure a turn.
+func FuelTrucksFor(pushes []time.Time) int {
+	p := slices.Clone(pushes)
+	slices.SortFunc(p, func(a, b time.Time) int { return a.Compare(b) })
+	most := 0
+	for i, j := 0, 0; i < len(p); i++ {
+		for j < len(p) && p[j].Sub(p[i]) < FuelTruckTurn {
+			j++
+		}
+		most = max(most, j-i)
+	}
+	return most
+}
 
 // DefaultFleetSize is an airport's fleet for its number of stands.
 func DefaultFleetSize(stands int) map[VehicleKind]int {

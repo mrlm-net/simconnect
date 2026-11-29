@@ -35,8 +35,10 @@ func (f *fakeFuel) Clear() bool { return f.leaveAt > 0 && f.updates >= f.leaveAt
 func (f *fakeFuel) Done() bool  { return f.leaveAt > 0 && f.updates >= f.leaveAt+f.leaveAfter }
 
 // TestTaxiControllerFuel: with 20 minutes to the STD the fuel truck comes
-// FuelStartDelay after the aircraft is waiting, refuels and leaves before
-// the tug is due; with only a few minutes it does not come at all.
+// just in time, with its fuelling and FuelJustInTime left before it must
+// be off the wing (#1723: it came FuelStartDelay after the aircraft was
+// waiting before), refuels and leaves before the tug is due; with only a
+// few minutes it does not come at all.
 func TestTaxiControllerFuel(t *testing.T) {
 	fuel := &fakeFuel{arriveAfter: 60 * 60, leaveAfter: 60 * 30}
 	ctl, _, run, now := injectedDeparture(t, TaxiRequest{Fuel: fuel, PushbackAt: time.Now().Add(20 * time.Minute), HoldForClearances: true})
@@ -52,9 +54,16 @@ func TestTaxiControllerFuel(t *testing.T) {
 	if fuel.attached != 0 {
 		t.Fatalf("fuel truck sent %v after waiting began", now.Sub(start))
 	}
-	run(TaxiPushback, 60*90)
+	for i := 0; i < 60*60*15 && fuel.attached == 0; i++ {
+		run(TaxiPushback, 1)
+	}
+	sent := *now
 	if fuel.attached != 1 {
 		t.Fatalf("fuel truck attached %d times after %v", fuel.attached, now.Sub(start))
+	}
+	jit := FuelServiceTime + time.Duration(float64(FuelServiceTime)*DwellJitter) + FuelJustInTime
+	if left := ctl.fuelLeaveBy().Sub(sent); left > jit || left < jit-time.Second {
+		t.Errorf("sent with %v before it must be off the wing, want just in time: %v", left, jit)
 	}
 	// Refuelling, then off well before the tug (TugLeadTime before the STD).
 	for i := 0; i < 60*60*20 && fuel.leaveAt == 0; i++ {
@@ -67,10 +76,10 @@ func TestTaxiControllerFuel(t *testing.T) {
 	if by := ctl.gateAt.Add(-TugLeadTime); left.After(by) {
 		t.Errorf("left at %v, after the tug is due (%v)", left.Sub(start), by.Sub(start))
 	}
-	if d := left.Sub(start) - FuelStartDelay - time.Minute; d < FuelServiceTime/2 {
+	if d := left.Sub(sent) - time.Minute; d < FuelServiceTime/2 {
 		t.Errorf("refuelled for only %v", d)
 	}
-	t.Logf("sent after %v, left after %v (STD after %v)", FuelStartDelay, left.Sub(start), ctl.gateAt.Sub(start))
+	t.Logf("sent after %v, left after %v (STD after %v)", sent.Sub(start), left.Sub(start), ctl.gateAt.Sub(start))
 
 	// Cleared to push while the truck is at the wing: it leaves first.
 	fuel2 := &fakeFuel{arriveAfter: 60, leaveAfter: 60 * 20}
@@ -80,6 +89,9 @@ func TestTaxiControllerFuel(t *testing.T) {
 		}
 	}()
 	run2(TaxiAwaitingPushback, 600)
+	for i := 0; i < 60*60*15 && fuel2.attached == 0; i++ {
+		run2(TaxiPushback, 1)
+	}
 	run2(TaxiPushback, 60*60*3)
 	if !fuel2.Fuelling() {
 		t.Fatalf("not refuelling (attached %d, updates %d)", fuel2.attached, fuel2.updates)

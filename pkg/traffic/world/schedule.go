@@ -104,6 +104,11 @@ type scheduler struct {
 	haveModel map[string]bool
 	haveFor   modelsKey
 	real      map[string]*realID
+	// fuelSizedAt: the fuel vehicles last sized for the schedule (tick,
+	// schedule_fuel.go); fuelResize: the density changed, sized again at
+	// the next tick.
+	fuelSizedAt time.Time
+	fuelResize  atomic.Bool
 }
 
 // ScheduleTiming times the scheduled traffic (Options.Schedule, #741);
@@ -919,6 +924,7 @@ func (s *scheduler) tick(now time.Time) {
 	s.models = models
 	s.mu.Unlock()
 	s.mgr.Tick(now)
+	s.fuelFleetTick(now)
 	s.tiersTick(now) // virtual overflights on, near ones into the simulator
 	s.expirePending()
 	s.paceEnroute(now) // no catching up the one ahead en route
@@ -1052,6 +1058,7 @@ func registerSchedule(mux *http.ServeMux, st *state) {
 		s.mu.Lock()
 		if req.Density > 0 {
 			s.density = req.Density
+			s.fuelResize.Store(true)
 		}
 		if req.OverflightsPerHour > 0 {
 			s.overPerHour = req.OverflightsPerHour

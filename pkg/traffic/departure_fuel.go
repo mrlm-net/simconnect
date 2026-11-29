@@ -61,7 +61,12 @@ func (c *TaxiController) updateFuel(dt float64) {
 		}
 		// Only with FuelMinService left once it is there (live, OKKQT on the
 		// far S apron: sent 5.5 minutes before, 8 minutes' drive).
-		if now.Before(c.fuelWaitFrom.Add(FuelStartDelay)) || c.fuelLeaveBy().Sub(now) < FuelMinService+c.fuelDriveIn {
+		left := c.fuelLeaveBy().Sub(now)
+		if now.Before(c.fuelWaitFrom.Add(FuelStartDelay)) || left < FuelMinService+c.fuelDriveIn {
+			return
+		}
+		// With time to spare: just in time (#1723).
+		if !c.gateAt.IsZero() && left > c.fuelService(DwellJitter)+c.fuelDriveIn+FuelJustInTime {
 			return
 		}
 		if !c.take(VehicleFuel) {
@@ -77,12 +82,7 @@ func (c *TaxiController) updateFuel(dt float64) {
 		return
 	}
 	if c.fuelUntil.IsZero() && f.Fuelling() {
-		d := FuelServiceTime
-		if c.profile().SpanMeters >= widebodySpanMeters {
-			d *= 2
-		}
-		d = time.Duration(float64(d) * (1 + DwellJitter*(2*c.rng.Float64()-1)))
-		c.fuelUntil = now.Add(d)
+		c.fuelUntil = now.Add(c.fuelService(DwellJitter * (2*c.rng.Float64() - 1)))
 		if by := c.fuelLeaveBy(); by.Before(c.fuelUntil) {
 			c.fuelUntil = by
 		}
@@ -90,6 +90,16 @@ func (c *TaxiController) updateFuel(dt float64) {
 	leave := c.state != TaxiAwaitingPushback || c.pushCleared || !c.pushAt.IsZero() ||
 		!now.Before(c.fuelLeaveBy()) || !c.fuelUntil.IsZero() && !now.Before(c.fuelUntil)
 	c.fuelErr(f.Update(pose, leave, dt))
+}
+
+// fuelService is how long the aircraft is refuelled: FuelServiceTime, twice
+// for a widebody, by the factor 1+jitter.
+func (c *TaxiController) fuelService(jitter float64) time.Duration {
+	d := FuelServiceTime
+	if c.profile().SpanMeters >= widebodySpanMeters {
+		d *= 2
+	}
+	return time.Duration(float64(d) * (1 + jitter))
 }
 
 // fuelClear reports that no fuel vehicle is at the wing: none, never sent,
