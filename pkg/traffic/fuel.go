@@ -508,7 +508,8 @@ const (
 )
 
 // Refuelling times (TaxiRequest.Fuel), estimates: it starts FuelStartDelay
-// after the departure starts waiting on its stand (a schedule's departure
+// after the departure starts waiting on its stand, or later just in time
+// (FuelJustInTime) (a schedule's departure
 // starts ManagerOptions.DepartureLead before its STD) and lasts FuelServiceTime (twice for a widebody), varied by
 // DwellJitter; it must be off the wing FuelClearMargin before the tug comes
 // (TugLeadTime before the push), so it comes only with FuelMinService left
@@ -520,6 +521,22 @@ const (
 	FuelMinService   = 3 * time.Minute
 	FuelClearMargin  = time.Minute
 	FuelClearTimeout = 2 * time.Minute
+)
+
+// Fuel vehicles for the schedule (#1723). FuelTruckTurn is how long one is
+// away on a departure, for the fleet's size (FuelTrucksFor): FuelServiceTime
+// and FuelDriveAllowance for the drives in and off (worldtest at LKPR and
+// TNCM: a hydrant dispenser at a gate 3.3 minutes, a truck up to 7.6). A
+// departure with time to spare on its stand (a start stand, a night stop,
+// one parked early) asks for one just in time, no earlier than
+// FuelStartDelay after it starts waiting: with its fuelling, the drive in
+// and FuelJustInTime left before it must be off the wing. So each is done
+// by its push, the vehicles serve those pushing first, and the fleet sized
+// by the pushes is enough.
+const (
+	FuelDriveAllowance = 8 * time.Minute
+	FuelTruckTurn      = FuelServiceTime + FuelDriveAllowance
+	FuelJustInTime     = time.Minute
 )
 
 // Ground power units (#832): a GPU cart parks GPUAheadMeters ahead of the

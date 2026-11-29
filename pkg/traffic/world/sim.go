@@ -51,6 +51,38 @@ type localSim struct {
 	servicesMu sync.Mutex
 	services   map[string]*traffic.VehicleFleet
 	logf       func(string, ...any)
+	// fuelNeed: the fuel vehicles each airport's schedule needs (#1723,
+	// setFuelNeed); fuelStands: by its stands, -1 when its limits set
+	// them (then kept).
+	fuelNeed   map[string]int
+	fuelStands map[string]int
+}
+
+// setFuelNeed sizes icao's fuel vehicles for its schedule: n, or by its
+// stands when more; its limits' number stays.
+func (l *localSim) setFuelNeed(icao string, n int) {
+	l.servicesMu.Lock()
+	defer l.servicesMu.Unlock()
+	if l.fuelNeed == nil {
+		l.fuelNeed = map[string]int{}
+	}
+	if old, ok := l.fuelNeed[icao]; ok && old == n {
+		return
+	}
+	l.fuelNeed[icao] = n
+	f, ok := l.services[icao]
+	stands := l.fuelStands[icao]
+	if !ok || stands < 0 {
+		return
+	}
+	size := max(stands, n)
+	if _, was := f.Out(traffic.VehicleFuel); was == size {
+		return
+	}
+	f.SetSize(traffic.VehicleFuel, size)
+	if l.logf != nil {
+		l.logf("ground services at %s: %d fuel trucks (%d for the schedule's busiest %.0f minutes, %d by the stands)", icao, size, n, traffic.FuelTruckTurn.Minutes(), stands)
+	}
 }
 
 // servicesAt is the fleet of l's airport: its limits' sizes, else by its
@@ -72,8 +104,14 @@ func (l *localSim) servicesAt(layout *airport.Layout) *traffic.VehicleFleet {
 	if lim.Tugs > 0 {
 		size[traffic.VehicleTug] = lim.Tugs
 	}
+	if l.fuelStands == nil {
+		l.fuelStands = map[string]int{}
+	}
+	l.fuelStands[layout.ICAO] = size[traffic.VehicleFuel]
+	size[traffic.VehicleFuel] = max(size[traffic.VehicleFuel], l.fuelNeed[layout.ICAO])
 	if lim.FuelTrucks > 0 {
 		size[traffic.VehicleFuel] = lim.FuelTrucks
+		l.fuelStands[layout.ICAO] = -1
 	}
 	if lim.Stairs > 0 {
 		size[traffic.VehicleStairs] = lim.Stairs
