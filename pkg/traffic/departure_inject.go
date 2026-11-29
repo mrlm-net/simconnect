@@ -978,7 +978,8 @@ func (c *TaxiController) planPushback() {
 // goroutine every aircraft stood still that long as a departure spawned
 // (live: a 31 m jump at 153 kt on the climb-out). The plan is taken once
 // done unless planned again since (pushGen); until then the push waits
-// (pushPending). c.mu is held.
+// (pushPending), and a test's manual clock stands still (holdTime). c.mu
+// is held.
 func (c *TaxiController) planPushbackLater() {
 	if !c.pushInBackground {
 		c.planPushback()
@@ -989,7 +990,11 @@ func (c *TaxiController) planPushbackLater() {
 	p := &TaxiController{req: c.req, route: c.route, origRoute: c.origRoute, pushJunction: c.pushJunction, timing: c.timing,
 		faceOut: c.faceOut, powerOut: c.powerOut, pushFacing: c.pushFacing, havePushFacing: c.havePushFacing}
 	c.pushPending = true
+	// On a test's manual clock the time stands still until the plan is in,
+	// as for a plan taking no time (holdTime).
+	held := holdTime()
 	go func() {
+		defer held()
 		// One plan at a time across all departures: several at once (a
 		// schedule's spawns) took most of the CPU in bursts, the whole map's
 		// frames with it.
