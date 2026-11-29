@@ -113,6 +113,14 @@ type tierMetrics struct {
 	matNM, deNM float64
 	maxOver     int
 	flown       map[string]bool // overflights flown, virtually or not (the board)
+	// board reads the board again (flown, shared) when an aircraft it did
+	// not know is in the simulator: one taken in the second it was planned
+	// is never seen virtual, and was not counted in the simulator till the
+	// board of the next minute (seed 17211372601633591853: 3 of the cap 4
+	// counted, a track 97 NM out waiting "with room in the simulator").
+	// asked: the aircraft it was read again for.
+	board func()
+	asked map[string]bool
 
 	// The last two samples of each virtual track, by call sign.
 	last, prev map[string]trackSample
@@ -179,7 +187,7 @@ func newTierMetrics(run overflightRun) *tierMetrics {
 	}
 	return &tierMetrics{run: run, matNM: t.MaterialiseNM, deNM: t.Dematerialise(), maxOver: n, flown: map[string]bool{},
 		last: map[string]trackSample{}, prev: map[string]trackSample{}, everVirt: map[string]bool{}, inside: map[string]bool{},
-		entries: map[string]int{}, lateIn: map[string]time.Time{}, lateOut: map[string]time.Time{}, creates: map[string]int{}}
+		entries: map[string]int{}, lateIn: map[string]time.Time{}, lateOut: map[string]time.Time{}, creates: map[string]int{}, asked: map[string]bool{}}
 }
 
 // tierBreachFor: a track on the wrong side of a range longer than this is
@@ -271,6 +279,15 @@ func (x *tierMetrics) sample(t *testing.T, h *Harness) {
 	x.sumVirtual += len(virt)
 	x.peakVirtual = max(x.peakVirtual, len(virt))
 	// The ranges: who is on which side, and in the simulator or not.
+	again := false
+	for _, o := range objects {
+		if o.ID != UserObjectID && !o.Vehicle && !x.everVirt[o.ATCID] && !x.flown[o.ATCID] && !x.shared[o.ATCID] && !x.asked[o.ATCID] {
+			x.asked[o.ATCID], again = true, true
+		}
+	}
+	if again && x.board != nil {
+		x.board()
+	}
 	in := 0
 	where := map[string]float64{}
 	for _, o := range objects {
@@ -331,6 +348,27 @@ func (x *tierMetrics) checkAPI(t *testing.T, h *Harness, virt map[string]world.T
 	}
 	if after := read(); len(after) != len(snap) || len(snap) != len(virt) {
 		return false
+	}
+	// The map again: one taken into the simulator and one planned between
+	// the reads keep the counts (under -race, seed 17211372601633591853:
+	// the snapshot with UAE1145, the map read before it without).
+	var list []world.Traffic
+	if err := h.World.Get("/api/traffic", &list); err != nil {
+		t.Fatal(err)
+	}
+	again := map[string]bool{}
+	for _, v := range list {
+		if v.Virtual {
+			again[v.Tail] = true
+		}
+	}
+	if len(again) != len(virt) {
+		return false
+	}
+	for cs := range virt {
+		if !again[cs] {
+			return false
+		}
 	}
 	for cs, s := range snap {
 		if !s.Virtual || s.ObjectID == 0 {

@@ -7,6 +7,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.206.2] - 2026-11-29
+
+### Tests
+
+- TestOverflightTiers: the cap check now counts every overflight in the simulator, including one taken in from virtual before any sample saw it virtual. The test reads the board again as soon as it sees one. Before, it read the board once a minute, so the cap run could count 3 of the 4 in the simulator and flag a waiting track as "virtual with room in the simulator" (seed 17211372601633591853). The API check now also looks again when the map changed between its reads. No threshold changed.
+
 ## [0.206.1] - 2026-11-29
 
 ### Fixed
