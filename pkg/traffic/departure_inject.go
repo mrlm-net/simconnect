@@ -211,10 +211,12 @@ func (c *TaxiController) frameDetail(now time.Time, pos airport.LatLon) {
 	if c.detail == nil {
 		return
 	}
-	speed, turned := 0.0, false
+	// Rolling at any speed: every frame (#1735: creeping off at under
+	// 0.5 kt it stayed at a standing aircraft's rate).
+	rolling, turned := false, false
 	if c.mover != nil {
 		p := c.mover.Pose()
-		speed, turned = p.GroundSpeedKts, c.detailS.moved(p.Position, p.Heading)
+		rolling, turned = !p.Stopped, c.detailS.moved(p.Position, p.Heading)
 	}
 	// Driving in from its depot counts too: the aircraft waits still on the
 	// stand meanwhile, and at a still aircraft's rate the tug jumped along
@@ -226,7 +228,7 @@ func (c *TaxiController) frameDetail(now time.Time, pos airport.LatLon) {
 	tugDriving := c.req.Tug != nil && !c.req.Tug.Done() &&
 		(c.state == TaxiAwaitingPushback && (!c.tugAttached || !c.pushAt.IsZero() || arriving) || c.state >= TaxiPushback && c.tugAttached)
 	tugDriving = tugDriving || c.fuelDriving() || c.stairsDriving()
-	moving := c.state == TaxiPushback || speed > 0.5 || turned || tugDriving
+	moving := c.state == TaxiPushback || rolling || turned || tugDriving
 	full := c.state >= TaxiLiningUp || tugDriving
 	if n, changed := c.detailS.want(c.detail, now, pos, moving, full); changed {
 		if client := c.fleet.clientOrNil(); client != nil {
@@ -439,6 +441,11 @@ func (c *TaxiController) onDepartureFrame(m taxiMonitor) {
 		c.holdPushForTraffic(now)
 	}
 	pose, err := c.advance()
+	// Started to roll on a standing aircraft's frame: every frame from the
+	// next one on, not the standing rate's gap later (#1735).
+	if !pose.Stopped && c.detailS.interval > 0 {
+		c.frameDetail(now, pose.Position)
+	}
 	// The tug on the nose wheel where the aircraft is now: placed from the
 	// frame before, it trailed by a frame's travel, and slid on the wheel
 	// as the push braked (live, 2026-11-07).

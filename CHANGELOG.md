@@ -7,6 +7,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.206.1] - 2026-11-29
+
+### Fixed
+
+- Traffic: an aircraft that starts to roll from a standstill is driven every frame from its first step. Before, it stayed at a standing aircraft's rate (every 30th frame) until it had moved, and that first step took the whole gap since the last one: up to a second's travel placed in one frame (0.26 m at a written 1 kt at TNCM, 2.1 m/s faster than the speed shown). A step from rest now covers at most 0.1 s, and any speed above 0 counts as rolling, not only above 0.5 kt. This covers departures (taxi and line-up) and arrivals. (#1735)
+- worldtest: the loopback keeps the VELOCITY BODY Z written with each placement (test-bed only; CI skips the new test, which needs TNCM data). The 1.6 m/s gap seen while pushing back was not the motion: a push is written at Airspeed 0 with its speed in VELOCITY BODY Z. New TestGroundSpeedMatchesMotion covers the push, taxi and line-up on both TNCM runways and at LKPR with 4 types. (#1735)
+
 ## [0.206.0] - 2026-11-29
 
 ### Added

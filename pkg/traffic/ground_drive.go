@@ -131,8 +131,25 @@ func (d *groundDrive) advance() (GroundPose, error) {
 			d.mover.SetTrafficStop(at)
 		}
 	}
-	pose := d.mover.Step(dt)
+	pose := d.mover.Step(fromRestStep(d.mover, dt))
 	return pose, d.injector.Place(d.object, pose)
+}
+
+// fromRestStepSeconds: a step from a standstill moves on at most this long
+// (#1735). Standing, the aircraft is driven every StillInterval+1 frames
+// (Detail), and its first step as it started to roll took the whole gap
+// since the last (up to MaxFrameStepSeconds): one placement carried a
+// second's travel, 0.26 m in a frame at a written 1 kt (TNCM). Rolling, it
+// is driven every frame from the next one on (its frame detail).
+const fromRestStepSeconds = 0.1
+
+// fromRestStep is dt for mover's step: at most fromRestStepSeconds from a
+// standstill.
+func fromRestStep(m *GroundMover, dt float64) float64 {
+	if m.v == 0 {
+		return math.Min(dt, fromRestStepSeconds)
+	}
+	return dt
 }
 
 // frameStep is how far to move on this frame, from now: the simulator's own

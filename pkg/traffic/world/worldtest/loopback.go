@@ -32,7 +32,12 @@ type Object struct {
 	Heading          float64 // degrees true
 	Pitch, Bank      float64 // degrees, SimConnect's sign (positive nose down, left wing down)
 	GroundKts, VSFpm float64
-	OnGround         bool
+	// bodyZMS is the VELOCITY BODY Z last written (m/s): travelling
+	// backwards (a push) the World places it at Airspeed 0 and writes minus
+	// its speed here with every placement, 0 once it stops or turns forward
+	// (traffic wheels.go).
+	bodyZMS  float64
+	OnGround bool
 	// COM1 is the active COM1 frequency, MHz (the user aircraft).
 	COM1 float64
 	// EnginesRunning: its engines run (GENERAL ENG COMBUSTION).
@@ -315,6 +320,7 @@ func (l *Loopback) SetDataOnSimObject(definitionID uint32, objectID uint32, flag
 		case "PLANE HEADING DEGREES TRUE":
 			o.Heading = deg(v, d.unit)
 		case "VELOCITY BODY Z":
+			o.bodyZMS = v
 			l.bodyZ(o.ID, v)
 		}
 	}
