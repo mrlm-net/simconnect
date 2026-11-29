@@ -344,7 +344,9 @@ func (c *ArrivalController) frameDetail(pose GroundPose) {
 		return
 	}
 	full := c.state <= ArrivalVacating || c.followMeDriving()
-	if n, changed := c.detailS.want(c.detail, c.now(), pose.Position, pose.GroundSpeedKts > 0.5 || c.detailS.moved(pose.Position, pose.Heading), full); changed {
+	// Rolling at any speed: every frame (#1735: creeping off at under
+	// 0.5 kt it stayed at a standing aircraft's rate).
+	if n, changed := c.detailS.want(c.detail, c.now(), pose.Position, !pose.Stopped || c.detailS.moved(pose.Position, pose.Heading), full); changed {
 		if client := c.fleet.clientOrNil(); client != nil {
 			c.monitorStopped = false
 			c.note("monitor detail", c.requestMonitor(client, types.SIMCONNECT_PERIOD_SIM_FRAME, n))
