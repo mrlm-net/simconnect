@@ -252,6 +252,9 @@ func runOverflights(t *testing.T, root, icao string, hours int, run overflightRu
 			}
 		}
 	}
+	if m.tiers != nil {
+		m.tiers.board = board
+	}
 	for now := start; now.Before(end); now = h.Clock.Now() {
 		if m.tiers != nil {
 			// Second by second: where each virtual track is when it is
