@@ -251,6 +251,9 @@ type controlled struct {
 	// emergencyLevel: its emergency (mayday, panpan; "" none) and the code
 	// it squawked before 7700, given back when cancelled (emergency.go).
 	emergencyLevel, preEmergencySquawk string
+	// identUntil: its transponder's identification pulse shows on the
+	// radar until then (squawk ident, transponder.go).
+	identUntil time.Time
 	// manualSet: its manual control set by its own toggle, which a staffed
 	// station's does not override (staffed.go).
 	manualSet bool
@@ -432,10 +435,15 @@ type ControlView struct {
 	Kind      string `json:"kind"`
 	// Rules: the flight rules it flies under, "IFR" or "VFR" (a circuit
 	// arrival).
-	Rules  string `json:"rules"`
-	ICAO   string `json:"icao"` // its airport
-	Tail   string `json:"tail"`
-	Squawk string `json:"squawk,omitempty"` // a departure's SSR code
+	Rules string `json:"rules"`
+	ICAO  string `json:"icao"` // its airport
+	Tail  string `json:"tail"`
+	// Squawk: its SSR code, a departure's from the spawn, anyone's as the
+	// controller told it ("squawk 4521", transponder.go).
+	Squawk string `json:"squawk,omitempty"`
+	// Ident: its identification pulse (SPI) shows now, for identPulse
+	// after "squawk ident".
+	Ident bool `json:"ident,omitempty"`
 	// Tug: its pushback tug while it drives (from its depot or home), with
 	// the way still ahead.
 	Tug  *tugView `json:"tug,omitempty"`
@@ -2481,6 +2489,7 @@ func (cc *controlCenter) views() []ControlView {
 	for _, it := range cc.items {
 		it.mu.Lock()
 		v, id, fixes, o := it.view, it.objectID, it.fixes, it.observed
+		v.Ident = cc.clock.Now().Before(it.identUntil)
 		it.mu.Unlock()
 		v.ObjectID = id
 		v.ActionParams = actionParams(v.Actions)
@@ -2918,7 +2927,10 @@ func registerControl(mux *http.ServeMux, st *state) {
 			}
 			node = n
 		}
-		t := it.qualified(r.PathValue("action"), it.phrase(r.PathValue("action"), node), r)
+		t, ok := it.instructionSaid(r.PathValue("action"), r.URL.Query()) // transponder.go
+		if !ok {
+			t = it.qualified(r.PathValue("action"), it.phrase(r.PathValue("action"), node), r)
+		}
 		if t.Intent == "" {
 			writeJSON(w, ClearancePhrase{})
 			return
@@ -3026,6 +3038,15 @@ func registerControl(mux *http.ServeMux, st *state) {
 			return
 		}
 		// Heading (?heading=magnetic, #1414): a departure handed over.
+		// ?present=1: continue present heading, the one it flies.
+		if r.PathValue("action") == "heading" && it.dep != nil && r.URL.Query().Get("present") == "1" {
+			if err := it.presentHeading(); err != nil {
+				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if r.PathValue("action") == "heading" && it.dep != nil {
 			hdg, err := strconv.ParseFloat(r.URL.Query().Get("heading"), 64)
 			if err != nil || hdg < 1 || hdg > 360 {
@@ -3169,6 +3190,27 @@ func registerControl(mux *http.ServeMux, st *state) {
 		// Network play (#511): only the position working it clears it.
 		if as := positionOf(r); !mayClear(as, it) {
 			http.Error(w, it.Tail+" is not on your frequency ("+as+")", http.StatusForbidden)
+			return
+		}
+		// The transponder and direct to a fix by name (transponder.go):
+		// ?code= for squawk, ?fix= for direct (a departure handed over; an
+		// arrival's is /api/approach/…/direct {"fix":…}). Not a taxi or
+		// runway clearance: the aircraft is not taken over for them.
+		if a := r.PathValue("action"); a == "squawk" || a == "ident" || a == "direct" && it.dep != nil && r.URL.Query().Has("fix") {
+			var err error
+			switch a {
+			case "squawk":
+				err = it.squawk(r.URL.Query().Get("code"))
+			case "ident":
+				err = it.ident()
+			default:
+				err = it.directToFix(r.URL.Query().Get("fix"))
+			}
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		// No limit given is not a limit behind it (#1308): "not ahead on the

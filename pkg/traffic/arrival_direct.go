@@ -1,8 +1,10 @@
 package traffic
 
 import (
+	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
 	"github.com/mrlm-net/simconnect/pkg/calc"
@@ -51,6 +53,43 @@ func (c *ArrivalController) DirectTo(p airport.LatLon) (fix string, v Vector, er
 	}
 	v, err = c.flyToPoint(pos, p, k, final)
 	return "", v, err
+}
+
+// ErrFixNotAhead: no fix of that name ahead on the arrival's route, before
+// its final.
+var ErrFixNotAhead = errors.New("traffic: no such fix ahead on its route")
+
+// DirectToFix sends an arrival flying its procedure direct to the named fix
+// ahead on its route, said by the controller ("proceed direct OKLUK"), then
+// on along the route from there; nothing ahead climbs. The fix is the
+// route's own (its STAR and approach): ErrFixNotAhead for a name not ahead
+// of it before the final, ErrNotOnProcedure on the final or in a circuit,
+// ErrHolding in the hold. fix is the name as the route spells it.
+func (c *ArrivalController) DirectToFix(name string) (fix string, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.flyingProc || c.proc == nil || c.req.Circuit != nil || len(c.corners) < 3 {
+		return "", ErrNotOnProcedure
+	}
+	if c.holding != nil {
+		return "", ErrHolding
+	}
+	pos := c.last.Position
+	final := len(c.corners) - 2 // align and join: the final, kept
+	k := c.cornerAhead()
+	if pos == (airport.LatLon{}) || k >= final {
+		return "", ErrNotOnProcedure
+	}
+	for j := k; j < final; j++ {
+		if n := c.cornerName(j); n != "" && strings.EqualFold(n, name) {
+			if err := c.reroute(pos, append([]types.SIMCONNECT_DATA_WAYPOINT(nil), c.corners[j:]...), append([]string(nil), c.cornerNames[j:]...)); err != nil {
+				return "", err
+			}
+			c.note("direct to "+n, nil)
+			return n, nil
+		}
+	}
+	return "", fmt.Errorf("%w: %s", ErrFixNotAhead, strings.ToUpper(name))
 }
 
 // headingLegNM is how far a heading is flown with nothing further said: long

@@ -369,7 +369,14 @@ func (it *controlled) climbTo(ft, throughFt float64, expedite bool) error {
 }
 
 // headingTo has a departure handed over fly a magnetic heading (#1414).
-func (it *controlled) headingTo(magnetic float64) error {
+func (it *controlled) headingTo(magnetic float64) error { return it.steer(magnetic, false) }
+
+// presentHeading has a departure handed over continue the heading it flies
+// now, off its route ("continue present heading").
+func (it *controlled) presentHeading() error { return it.steer(0, true) }
+
+// steer: headingTo a magnetic heading, or present, the one it flies.
+func (it *controlled) steer(magnetic float64, present bool) error {
 	it.mu.Lock()
 	pos, alt, kts, hdg, id, done := it.view.Position, it.heightFt, it.view.GroundSpeed, it.view.Heading, it.objectID, it.dep != nil && it.view.State == traffic.TaxiComplete.String()
 	it.mu.Unlock()
@@ -385,14 +392,22 @@ func (it *controlled) headingTo(magnetic float64) error {
 		}
 	}
 	mv := it.cc.magVar(it.ICAO)
+	trueDeg := magnetic - mv
+	if present {
+		trueDeg = hdg
+	}
 	var v traffic.Vector
-	if err := it.cc.do(unlessRA(&it.tcasRA, func() (err error) { v, err = it.dep.FlyHeading(pos, alt, kts, hdg, magnetic-mv); return err })); err != nil {
+	if err := it.cc.do(unlessRA(&it.tcasRA, func() (err error) { v, err = it.dep.FlyHeading(pos, alt, kts, hdg, trueDeg); return err })); err != nil {
 		return err
 	}
 	said := traffic.Vectored(it.Tail, v, mv)
+	told := "heading " + traffic.HeadingSaid(v.HeadingDeg, mv)
+	if present {
+		said = traffic.PresentHeading(traffic.PosDeparture, it.Tail, traffic.HeadingSaid(v.HeadingDeg, mv))
+		told = "present heading " + traffic.HeadingSaid(v.HeadingDeg, mv)
+	}
 	said.Position = traffic.PosDeparture
 	it.say(said)
-	told := "heading " + traffic.HeadingSaid(v.HeadingDeg, mv)
 	it.mu.Lock()
 	it.view.Instruction, it.view.InstructionAt = told, nil
 	it.mu.Unlock()

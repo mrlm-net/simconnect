@@ -350,6 +350,12 @@ func (r *remoteArr) DirectTo(p airport.LatLon) (string, traffic.Vector, error) {
 	return o0, o1, err
 }
 
+func (r *remoteArr) DirectToFix(name string) (string, error) {
+	var o0 string
+	err := r.c.call(r.t, "DirectToFix", []any{name}, &o0)
+	return o0, err
+}
+
 func (r *remoteArr) FlyHeading(trueDeg float64) (traffic.Vector, error) {
 	var o0 traffic.Vector
 	err := r.c.call(r.t, "FlyHeading", []any{trueDeg}, &o0)
