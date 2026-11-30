@@ -7,6 +7,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.207.1] - 2026-11-30
+
+### Fixed
+
+- Pushback: the B737 MAX 8 and MAX 9 tug now sits on the nose wheel of the B738's measured gear, the E175 and E195 tug on the E190's, and the CRJ900 tug on the CRJ700's. Before, it went by the motion profile's guess, about 1.5 m off on their siblings. Only the tug changes; the aircraft's ground motion is the same (#495).
+- Pushback: a requested tug that would reach past a light aircraft's main gear is swapped for the type's own tug, the way a robot asked for on a big aircraft already is. This covers `FSDT_Pushback_03`, the TPX tugs and the MyCrew Tug on singles, twins, business jets, the King Air, the PC-12 and the Saab 340. No tug picked automatically changes (#495).
+
+### Tests
+
+- Pushback: `TestTugFitsEveryType`, `TestTugAlternativesFitEveryType` and `TestTugAskedSwapAndGearAlias` push every type traffic flies with its tug, and with each tug a request may ask for, round a 90° corner both ways. They check the hook or cradle on the real nose wheel, the tug short of the main gear, a stick tug's bar pivot ahead of the wheel, and that no robot goes on an aircraft over 16 m. The robot tugs' gap to the nose wheel stays recorded as a known misfit until a live side shot.
+
 ## [0.207.0] - 2026-11-29
 
 ### Added

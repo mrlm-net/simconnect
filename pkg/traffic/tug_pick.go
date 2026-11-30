@@ -108,9 +108,11 @@ func tugTitleForType(model string) (string, bool) {
 // size: turboprops and pistons TugLowTitle, jets wider than
 // TugWideMinSpanM DefaultTugTitle, other jets TugNarrowTitle. A tug never
 // used (ModelNever) gives way to TugLowTitle, TugNarrowTitle, then
-// DefaultTugTitle.
+// DefaultTugTitle. A tug asked that would reach past the main gear
+// (tugFitsModel: the TPX tugs and DefaultTugTitle on light aircraft) gets
+// the pick as if none was asked, as a robot asked for a big aircraft does.
 func TugTitleForModel(asked, model string, spanM float64) string {
-	if asked != "" && !(TugIsRobot(asked) && (spanM <= 0 || spanM > TugSmallMaxSpanM)) {
+	if asked != "" && !(TugIsRobot(asked) && (spanM <= 0 || spanM > TugSmallMaxSpanM)) && tugFitsModel(asked, model) {
 		return asked
 	}
 	if spanM > 0 && spanM <= TugSmallMaxSpanM {
