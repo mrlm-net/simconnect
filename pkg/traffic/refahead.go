@@ -42,7 +42,7 @@ func gearFor(model string) (gearGeom, bool) {
 	return g, ok
 }
 
-// fitTug puts a SimObjectTug on the real nose gear of model (gearFor): its
+// fitTug puts a SimObjectTug on the real nose gear of model (tugGearFor): its
 // copy of the aircraft's motion profile, used for the nose gear and its way
 // round the aircraft, gets the model's wheelbase and reference point, the
 // tail where the profile had it. With the profiles' 1 m the tug sat up to
@@ -54,7 +54,7 @@ func fitTug(t PushbackTug, model string) {
 	if !ok {
 		return
 	}
-	g, ok := gearFor(model)
+	g, ok := tugGearFor(model)
 	if !ok {
 		return
 	}
