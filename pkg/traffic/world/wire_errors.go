@@ -17,7 +17,7 @@ var wireSentinels = []error{
 	traffic.ErrAlreadyCleared, traffic.ErrAlreadyStarted, traffic.ErrBadTaxiRequest,
 	traffic.ErrCreationFailed, traffic.ErrEmptyWaypoints, traffic.ErrEntryTooShort,
 	traffic.ErrEstablished, traffic.ErrExitFixed, traffic.ErrExitTooClose,
-	traffic.ErrExitTooTight, traffic.ErrGroundUnknown, traffic.ErrHolding,
+	traffic.ErrExitTooTight, traffic.ErrFixNotAhead, traffic.ErrGroundUnknown, traffic.ErrHolding,
 	traffic.ErrInjectorFull, traffic.ErrNoIDs, traffic.ErrNoPushFacing, traffic.ErrNoPushPose,
 	traffic.ErrNoRunway, traffic.ErrNoShortcut, traffic.ErrNoStand,
 	traffic.ErrNoTouchdown, traffic.ErrNotApplicable, traffic.ErrNotConnected,

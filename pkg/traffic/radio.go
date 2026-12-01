@@ -110,6 +110,14 @@ const (
 	// ready for departure, or hold short with the number to depart before
 	// it (CAP 413 4.19, 4.20).
 	IntentDepartureOrder Intent = "departure_order"
+	// SSR instructions (Doc 4444 12.4.3): a new code, and the identification
+	// pulse (SPI) the radar shows for a while.
+	IntentSquawk      Intent = "squawk"       // squawk (code)
+	IntentSquawkIdent Intent = "squawk_ident" // squawk ident (FAA: ident)
+	// IntentPresentHeading: continue present heading (Doc 4444 12.4.1.3;
+	// FAA: fly present heading, JO 7110.65 5-6-2), its heading as flown in
+	// ParamHeading for the record.
+	IntentPresentHeading Intent = "present_heading"
 )
 
 // Phraseology is the wording a transmission is said in: ICAO (Doc 4444,
@@ -337,6 +345,10 @@ func phraseFAA(cs string, in Intent, p map[string]string) (string, bool) {
 			s += ", altimeter " + p[ParamAltimeter] // 2-7-2
 		}
 		return s, true
+	case IntentSquawkIdent:
+		return cs + ", ident", true // 5-3-3
+	case IntentPresentHeading:
+		return cs + ", fly present heading", true // 5-6-2
 	case IntentIdentified:
 		s := cs + ", radar contact" // 5-3-7
 		if lvl := faaLevel(p[ParamLevel]); lvl != "" {
@@ -630,6 +642,12 @@ func phrase(cs string, in Intent, p map[string]string) string {
 		return s
 	case IntentDirectTo:
 		return fmt.Sprintf("%s, cleared direct to %s", cs, p[ParamFix]) // CAP 413 6.8
+	case IntentSquawk:
+		return fmt.Sprintf("%s, squawk %s", cs, p[ParamSquawk]) // 12.4.3
+	case IntentSquawkIdent:
+		return cs + ", squawk ident" // 12.4.3
+	case IntentPresentHeading:
+		return cs + ", continue present heading" // 12.4.1.3
 	case IntentVector:
 		if p[ParamFix] != "" {
 			return fmt.Sprintf("%s, resume own navigation direct %s", cs, p[ParamFix]) // 12.4.1.4 b
@@ -962,6 +980,25 @@ func ClearedDirectTo(pos Position, cs, fix string) Transmission {
 // "CSA1, unable direct due traffic, continue on the departure".
 func UnableDirect(pos Position, cs string) Transmission {
 	return Say(Transmission{Position: pos, Callsign: cs, Intent: IntentUnableDirect})
+}
+
+// Squawk gives an aircraft a new SSR code (Doc 4444 12.4.3): "CSA1,
+// squawk 4521".
+func Squawk(pos Position, cs, code string) Transmission {
+	return Say(Transmission{Position: pos, Callsign: cs, Intent: IntentSquawk, Params: map[string]string{ParamSquawk: code}})
+}
+
+// SquawkIdent asks the crew for the identification pulse (Doc 4444 12.4.3):
+// "CSA1, squawk ident" (FAA: "CSA1, ident").
+func SquawkIdent(pos Position, cs string) Transmission {
+	return Say(Transmission{Position: pos, Callsign: cs, Intent: IntentSquawkIdent})
+}
+
+// PresentHeading has an aircraft hold the heading it flies (Doc 4444
+// 12.4.1.3): "CSA1, continue present heading". heading is that heading as
+// said ("247", HeadingSaid), kept in ParamHeading; it is not said.
+func PresentHeading(pos Position, cs, heading string) Transmission {
+	return Say(Transmission{Position: pos, Callsign: cs, Intent: IntentPresentHeading, Params: map[string]string{ParamHeading: heading}})
 }
 
 // Identified answers a departure's check-in: identified (FAA: radar

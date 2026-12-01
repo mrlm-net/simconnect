@@ -145,6 +145,9 @@ Taxiway and procedure designators are spoken with the phonetic alphabet (A1 "Alp
 | Heading | "Turn left (or right) heading (three digits) [reason]", "fly heading (three digits)", "continue present heading" (12.4.1.3). Reasons: "due traffic", "for spacing", "for delay", "for downwind (or base, or final)" (12.4.1.5 note). | "Turn left/right heading (degrees)", "fly heading (degrees)", "vector for spacing" (5-6-2). |
 | Speed | "Maintain (number) knots [or greater (or or less)] [until (significant point)]"; "increase (or reduce) speed to (number) knots"; "increase (or reduce) speed by (number) knots"; "resume normal speed"; "no [ATC] speed restrictions" (12.4.1.6). CAP 413 6.24: "BIGJET 347, for spacing reduce speed to 210 knots", readback "210 knots, BIGJET 347". | "Increase/reduce speed: to (specified speed in knots) ... or (number of knots) knots": "Reduce speed to two five zero", "Reduce speed twenty knots" (5-7-2). Without "to" the number is a change, not a target. |
 | Readback | Heading and speed instructions are read back (4.5.7.5.1 c). | Read back vectors and altitudes in the order given (AIM 4-4-7). |
+| Transponder | "Squawk (code)", "squawk ident" (12.4.3). SSR codes are read back (4.5.7.5.1); the engine's crew also answers "Squawk ident". A code is four octal digits; 7500, 7600 and 7700 are the crew's, never given (`validSquawk`). The ident pulse shows 18 s (Mode S SPI, Annex 10 Vol IV; `identPulse`). | "Squawk (code)", "ident" (5-3-3). |
+| Direct | "Cleared direct to (fix)" (CAP 413 6.8), to a fix of the aircraft's own route ahead, by name (`ArrivalController.DirectToFix`, `TaxiController.DirectTo`); a name not ahead on its route is refused (`ErrFixNotAhead`). | |
+| Present heading | "Continue present heading" (12.4.1.3), read back "Continue present heading"; the aircraft holds the heading it flies, off its route. | "Fly present heading" (5-6-2). |
 
 ## 8. Arrival
 

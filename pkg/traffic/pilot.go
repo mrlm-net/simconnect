@@ -392,6 +392,12 @@ func Readback(t Transmission) (Transmission, bool) {
 		}
 	case IntentDirectTo:
 		s = "Cleared direct to " + p[ParamFix]
+	case IntentSquawk:
+		s = "Squawk " + p[ParamSquawk] // an SSR code is read back (Doc 4444 4.5.7.5.1)
+	case IntentSquawkIdent:
+		s = "Squawk ident"
+	case IntentPresentHeading:
+		s = "Continue present heading"
 	case IntentVector:
 		switch {
 		case p[ParamFix] != "":
@@ -648,6 +654,7 @@ var readbackKeys = map[Intent][]string{
 	IntentDescendVia:         {ParamLevel},
 	IntentVisual:             {ParamRunway},
 	IntentHeading:            {ParamHeading},
+	IntentSquawk:             {ParamSquawk},
 	IntentContact:            {ParamFreq},
 }
 

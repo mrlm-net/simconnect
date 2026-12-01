@@ -7,6 +7,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.208.0] - 2026-12-01
+
+### Added
+
+- Traffic: the controller's transponder instructions. `POST /api/control/{id}/squawk?code=4521` gives any of ours a new SSR code, said ("squawk 4521") and read back; `ControlView.squawk` reports it from then on. Four octal digits, never 7500, 7600 or 7700, and not while it squawks its emergency. `POST /api/control/{id}/ident` is "squawk ident" (FAA "ident"): `ControlView.ident` is true for 18 s, the Mode S identification pulse, in the air only
+- Traffic: direct to a fix by name. An arrival on its STAR: `/api/approach/{icao}/{callsign}/direct` with `{"fix":"PR512"}` (`ArrivalController.DirectToFix`); a departure handed over: `/api/control/{id}/direct?fix=GOLOP`. Only a fix of its own route ahead of it; any other name is refused with `traffic.ErrFixNotAhead`
+- Traffic: "continue present heading" (FAA "fly present heading"): `/api/approach/{icao}/{callsign}/heading` with `{"present":true}`, `/api/control/{id}/heading?present=1` for a departure handed over; the heading it flies now, as any heading
+- `traffic.Squawk`, `traffic.SquawkIdent`, `traffic.PresentHeading`: the transmissions, with their readbacks (an SSR code must be read back right)
+
 ## [0.207.1] - 2026-11-30
 
 ### Fixed

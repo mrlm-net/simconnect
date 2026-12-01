@@ -85,6 +85,10 @@ type spacing struct {
 	// heading: the magnetic heading of action "heading", 1 to 360.
 	heading   float64
 	throughFt float64
+	// present: action "heading" is "continue present heading", the one it
+	// flies; fix: action "direct" is to this fix of its route, by name.
+	present bool
+	fix     string
 }
 
 // approachSpace has callsign lose delay within withinNM, before it meets
@@ -277,6 +281,25 @@ func (q *sequences) approachDo(icao, callsign, action string, at *airport.LatLon
 			it.call(traffic.PosApproach, prioApproach, func() { it.say(tx) })
 		}
 	case "direct":
+		if sp.fix != "" {
+			// To a fix of its route ahead, by name ("proceed direct OKLUK").
+			var fix string
+			if err := send(func() (err error) { fix, err = it.arr.DirectToFix(sp.fix); return err }); err != nil {
+				return err
+			}
+			it.say(traffic.ClearedDirectTo(traffic.PosApproach, callsign, fix))
+			told = "direct " + fix
+			it.mu.Lock()
+			for _, f := range it.fixes {
+				if f.Ident == fix {
+					p := f.LatLon
+					toldAt = &p
+				}
+			}
+			it.mu.Unlock()
+			q.cc.log.printf("%-6s approach: direct %s", callsign, fix)
+			break
+		}
 		if at != nil {
 			// To a point picked on the map: a fix near it, else a vector.
 			var fix string
@@ -300,6 +323,28 @@ func (q *sequences) approachDo(icao, callsign, action string, at *airport.LatLon
 		it.say(traffic.DirectToFinal(callsign, q.numberToSay(q.cc.clock.Now(), callsign, e.Number)))
 		told = "direct to the final"
 	case "heading":
+		if sp.present {
+			// Continue present heading: the one it flies, off its route.
+			hdg, ok, id := 0.0, false, it.object()
+			for _, a := range q.cc.world.Aircraft() {
+				if a.ObjectID == id && id != 0 {
+					hdg, ok = a.Heading, true
+				}
+			}
+			if !ok {
+				return errors.New("present heading: not in the air yet")
+			}
+			mv := q.cc.magVar(icao)
+			var v traffic.Vector
+			if err := send(func() (err error) { v, err = it.arr.FlyHeading(hdg); return err }); err != nil {
+				return err
+			}
+			said := traffic.HeadingSaid(v.HeadingDeg, mv)
+			it.say(traffic.PresentHeading(traffic.PosApproach, callsign, said))
+			told = "present heading " + said
+			q.cc.log.printf("%-6s approach: %s", callsign, told)
+			break
+		}
 		if sp.heading < 1 || sp.heading > 360 {
 			return errors.New("heading needs a magnetic heading, 1 to 360")
 		}
@@ -397,12 +442,17 @@ func registerApproach(mux *http.ServeMux, st *state) {
 			// descend, speed: told to hurry; a descent only through ThroughFt (#1331).
 			Expedite  bool
 			ThroughFt float64
+			// heading: continue present heading; direct: to this fix of its
+			// route ahead, by name.
+			Present bool
+			Fix     string
 		}
 		if json.NewDecoder(r.Body).Decode(&body) == nil && body.Lat != nil && body.Lon != nil {
 			at = &airport.LatLon{Lat: *body.Lat, Lon: *body.Lon}
 		}
 		err := q.approachDo(strings.ToUpper(r.PathValue("icao")), r.PathValue("callsign"), r.PathValue("action"), at, body.Kts, body.Ft,
-			spacing{expedite: body.Expedite || body.ThroughFt > 0, throughFt: body.ThroughFt, heading: body.Heading})
+			spacing{expedite: body.Expedite || body.ThroughFt > 0, throughFt: body.ThroughFt, heading: body.Heading,
+				present: body.Present, fix: strings.ToUpper(strings.TrimSpace(body.Fix))})
 		switch {
 		case errors.Is(err, traffic.ErrNotSequenced):
 			http.Error(w, err.Error(), http.StatusNotFound)
