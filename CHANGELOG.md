@@ -7,6 +7,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.209.0] - 2026-12-02
+
+### Added
+
+- Traffic: parked aircraft on the stands that no flight of ours flies, so a host that draws its own world can fill its aprons. `world.Options.Parked` (off by default: MSFS draws nothing for them) parks them when an airport's stand allocator is made; `GET /api/parked` serves them, the reference point placed as a departure standing there is. `traffic.ParkedAt` draws them per airport and operating day from seeded per-stand streams: the share by stand use (gate, remote, cargo, GA, military) scaled by the local hour, airlines by the schedule's weighting (a stand's own airlines, cargo ramps cargo airlines, GA ramps light or business aircraft), types that fit the stand and runway; none overlap or stand in another's push way, and each stand size keeps a reserve free. `DataDir/parked.json` (`ParkedTuning`, per-airport overrides) and `GET`/`POST /api/parked/tuning` tune them
+- `StandAllocator.Park`, `Unpark`, `Parked`, `Yielded`, `FreeOrParked`: a parked aircraft holds its stand like a reservation; `Assign` never gives its stand to a flight while another fits, and only as the last resort tows one off (`Yielded`, logged)
+
 ## [0.208.0] - 2026-12-01
 
 ### Added

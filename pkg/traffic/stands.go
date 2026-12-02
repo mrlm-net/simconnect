@@ -36,6 +36,9 @@ type Occupant struct {
 	// OffBlock is when the reserved aircraft is due off the stand (zero:
 	// not known).
 	OffBlock time.Time `json:"offBlock,omitempty"`
+	// Parked: a parked aircraft no flight of ours flies stands there
+	// (StandAllocator.Park); Owner is its ParkedAircraft.Owner.
+	Parked bool `json:"parked,omitempty"`
 }
 
 // StandRequirements describe the aircraft a stand is wanted for.
@@ -104,6 +107,11 @@ type StandAllocator struct {
 	mu       sync.Mutex
 	reserved map[int]Occupant
 	detected map[int]Occupant
+	// parked: the parked aircraft (Park), by stand. They hold their
+	// stands as a reservation does, and give one up to a flight of ours
+	// only when no other stand fits it (Assign).
+	parked   map[int]ParkedAircraft
+	yielded  []ParkedAircraft     // given up for a flight of ours (Yielded)
 	partial  map[uint32][]scanned // per scan request, until its last entry
 	lastScan map[uint32][]scanned
 	routes   map[string][]airport.NodeID
@@ -161,7 +169,7 @@ func NewStandAllocator(client engine.Client, g *airport.Graph, opts ...StandOpti
 	a := &StandAllocator{
 		client: client, g: g,
 		defBase: DefaultStandDefinitionBase, reqBase: DefaultStandRequestBase,
-		reserved: map[int]Occupant{}, detected: map[int]Occupant{},
+		reserved: map[int]Occupant{}, detected: map[int]Occupant{}, parked: map[int]ParkedAircraft{},
 		partial: map[uint32][]scanned{}, lastScan: map[uint32][]scanned{},
 		routes: map[string][]airport.NodeID{},
 		spread: StandSpread,
@@ -204,15 +212,23 @@ func (a *StandAllocator) occupant(stand int) (Occupant, bool) {
 		return o, true
 	case reserved:
 		return o, true
+	case detected:
+		return d, true
 	}
-	return d, detected
+	if p, ok := a.parked[stand]; ok {
+		return Occupant{Owner: p.Owner(), HalfSpan: p.HalfSpan, Parked: true}, true
+	}
+	return Occupant{}, false
 }
 
 // Occupancy is a snapshot of every held stand, by parking index.
 func (a *StandAllocator) Occupancy() map[int]Occupant {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	out := make(map[int]Occupant, len(a.reserved)+len(a.detected))
+	out := make(map[int]Occupant, len(a.reserved)+len(a.detected)+len(a.parked))
+	for i := range a.parked {
+		out[i], _ = a.occupant(i)
+	}
 	for i := range a.detected {
 		out[i], _ = a.occupant(i)
 	}
@@ -230,21 +246,43 @@ func (a *StandAllocator) Free(stand int, halfSpan float64) bool {
 	return a.blockedBy(stand, halfSpan, "") == ""
 }
 
+// FreeOrParked reports whether an aircraft of halfSpan meters can be given
+// the stand by Assign: free (Free), or kept only by parked aircraft, which
+// give it up for a flight of ours when nothing else fits.
+func (a *StandAllocator) FreeOrParked(stand int, halfSpan float64) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.blockedByAny(stand, halfSpan, "", false) == ""
+}
+
 // blockedBy names what keeps an aircraft of halfSpan off the stand ("" if
 // nothing): its occupant, or an aircraft on an overlapping stand, whose
 // wings come too near or which stands in one of the two aircraft's pushback
 // way (one stand drawn twice, nose to tail, #1676). A reservation by owner
 // itself does not block.
 func (a *StandAllocator) blockedBy(stand int, halfSpan float64, owner string) string {
+	return a.blockedByAny(stand, halfSpan, owner, true)
+}
+
+// blockedByAny is blockedBy, the parked aircraft left out unless parked
+// (to find the stands they would give up, Assign).
+func (a *StandAllocator) blockedByAny(stand int, halfSpan float64, owner string, parked bool) string {
 	if halfSpan <= 0 {
 		halfSpan = DefaultHalfSpanMeters
 	}
 	l := a.g.Layout
-	if o, ok := a.occupant(stand); ok && (owner == "" || o.Owner != owner) {
+	occ := func(i int) (Occupant, bool) {
+		o, ok := a.occupant(i)
+		if ok && o.Parked && !parked {
+			return Occupant{}, false
+		}
+		return o, ok
+	}
+	if o, ok := occ(stand); ok && (owner == "" || o.Owner != owner) {
 		return fmt.Sprintf("%s holds %s", o.describe(), l.Parking[stand].Label())
 	}
 	for _, c := range l.ParkingConflicts(stand) {
-		o, ok := a.occupant(c)
+		o, ok := occ(c)
 		if !ok || (owner != "" && o.Owner == owner) {
 			continue
 		}
@@ -270,6 +308,8 @@ func onPushWay(p, q airport.Parking, half float64) bool {
 
 func (o Occupant) describe() string {
 	switch {
+	case o.Parked:
+		return "a parked aircraft"
 	case o.Owner != "":
 		return o.Owner
 	case o.ObjectID != 0:
@@ -396,7 +436,164 @@ func (a *StandAllocator) Assign(req StandRequirements) (int, error) {
 			}
 		}
 	}
+	// No stand free: one a parked aircraft gives up (towed off, Yielded),
+	// in the same order, rather than no stand at all. A flight of ours is
+	// never put on a parked aircraft.
+	if s, ok := a.assignYielding(req, half, fit, order, extra); ok {
+		return s, nil
+	}
 	return -1, ErrNoStand
+}
+
+// assignYielding is Assign's last resort: the first stand in its order
+// that only parked aircraft keep the flight off, those aircraft removed
+// (Yielded reports them). false when parked aircraft alone are not what
+// is in the way anywhere.
+func (a *StandAllocator) assignYielding(req StandRequirements, half float64, fit func(int) int, order func(int) int, extra func(int) float64) (int, bool) {
+	l := a.g.Layout
+	a.mu.Lock()
+	if len(a.parked) == 0 {
+		a.mu.Unlock()
+		return -1, false
+	}
+	// The suitable stands that only parked aircraft keep us off.
+	var cands []int
+	for _, i := range l.SuitableStands(half, req.Types...) {
+		if slices.Contains(req.Avoid, i) || a.blockedByAny(i, half, req.Owner, true) == "" || a.blockedByAny(i, half, req.Owner, false) != "" {
+			continue
+		}
+		p := l.Parking[i]
+		if req.Airline != "" && len(p.Airlines) > 0 && !p.ServesAirline(req.Airline) {
+			continue
+		}
+		cands = append(cands, i)
+	}
+	a.mu.Unlock()
+	if len(cands) == 0 {
+		return -1, false
+	}
+	for _, other := range []bool{false, true} {
+		var group []int
+		for _, i := range cands {
+			if (fit(i) == areaOther) == other {
+				group = append(group, i)
+			}
+		}
+		if len(group) == 0 {
+			continue
+		}
+		ranked := a.rank(group, req.Runway, req.OffBlock, extra)
+		slices.SortStableFunc(ranked, func(i, j int) int { return order(i) - order(j) })
+		for _, i := range ranked {
+			a.mu.Lock()
+			gone := a.parkedInWay(i, half)
+			for _, p := range gone {
+				delete(a.parked, p.Stand)
+			}
+			why := a.blockedBy(i, half, req.Owner)
+			if why != "" {
+				for _, p := range gone { // something else is in the way after all
+					a.parked[p.Stand] = p
+				}
+				a.mu.Unlock()
+				continue
+			}
+			a.reserved[i] = Occupant{Owner: req.Owner, HalfSpan: half}
+			a.yielded = append(a.yielded, gone...)
+			a.mu.Unlock()
+			a.SetOffBlock(req.Owner, req.OffBlock)
+			return i, true
+		}
+	}
+	return -1, false
+}
+
+// parkedInWay are the parked aircraft that keep an aircraft of half off
+// stand: on it, or on an overlapping stand in the way (blockedBy's rule).
+// a.mu is held.
+func (a *StandAllocator) parkedInWay(stand int, half float64) []ParkedAircraft {
+	l := a.g.Layout
+	var out []ParkedAircraft
+	if p, ok := a.parked[stand]; ok {
+		out = append(out, p)
+	}
+	for _, c := range l.ParkingConflicts(stand) {
+		p, ok := a.parked[c]
+		if !ok {
+			continue
+		}
+		if half+p.HalfSpan+StandWingtipClearanceMeters > localDist(l.Parking[stand].Position, l.Parking[c].Position) ||
+			onPushWay(l.Parking[stand], l.Parking[c], half) || onPushWay(l.Parking[c], l.Parking[stand], p.HalfSpan) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Park puts the parked aircraft on their stands, each where nothing holds
+// it or is in its way (a flight of ours, another parked aircraft, an
+// aircraft standing there), and returns those placed. Parking a stand
+// again replaces its aircraft.
+func (a *StandAllocator) Park(list []ParkedAircraft) []ParkedAircraft {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out []ParkedAircraft
+	for _, p := range list {
+		if !a.valid(p.Stand) {
+			continue
+		}
+		old, had := a.parked[p.Stand]
+		delete(a.parked, p.Stand)
+		if a.blockedBy(p.Stand, p.HalfSpan, "") != "" {
+			if had {
+				a.parked[p.Stand] = old
+			}
+			continue
+		}
+		a.parked[p.Stand] = p
+		out = append(out, p)
+	}
+	return out
+}
+
+// Unpark takes the parked aircraft off stand and returns it (false if
+// none stands there): towed away, or turned into a departure of ours
+// (its Registration, Type and Airline), which then occupies the stand.
+func (a *StandAllocator) Unpark(stand int) (ParkedAircraft, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p, ok := a.parked[stand]
+	delete(a.parked, stand)
+	return p, ok
+}
+
+// UnparkAll takes every parked aircraft off its stand.
+func (a *StandAllocator) UnparkAll() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.parked = map[int]ParkedAircraft{}
+}
+
+// Parked lists the parked aircraft, by stand.
+func (a *StandAllocator) Parked() []ParkedAircraft {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]ParkedAircraft, 0, len(a.parked))
+	for _, p := range a.parked {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Stand < out[j].Stand })
+	return out
+}
+
+// Yielded returns, and forgets, the parked aircraft taken off their stands
+// for a flight of ours since the last call (Assign's last resort).
+func (a *StandAllocator) Yielded() []ParkedAircraft {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := a.yielded
+	a.yielded = nil
+	return out
 }
 
 // remoteness ranks a stand for NoJetway and Overnight: 0 an airliner

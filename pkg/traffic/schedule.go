@@ -489,39 +489,16 @@ func fleetForStand(cfg ScheduleConfig, radiusM float64) map[string]float64 {
 
 // flight draws one departure from (or arrival at) focus at time at.
 func (g *scheduler) flight(focus ScheduleAirport, shares map[string]float64, at time.Time, arrival bool) (Flight, bool) {
-	prefix := focus.region()
 	airlines := append(append([]Airline(nil), g.cfg.Airlines...), focus.Carriers...)
-	var weights []float64
-	// ONE RULE FOR PRESENCE, both lists. A configured base is the config saying the
-	// airline owns the place and keeps the full eightfold; otherwise how much of the
-	// parking the airline holds decides, so the field's own carrier leads its own
-	// field and a visitor with one stand stays a visitor.
+	// ONE RULE FOR PRESENCE, both lists (airlineWeights). A configured base is the
+	// config saying the airline owns the place and keeps the full eightfold;
+	// otherwise how much of the parking the airline holds decides, so the field's
+	// own carrier leads its own field and a visitor with one stand stays a visitor.
 	//
 	// A STAND ALSO SAYS IT FLIES HERE AT ALL, which is why presence is tested before
 	// the region filter: the scenery assigning a gate to an airline is better evidence
 	// than a region list written once for every airport.
-	for _, a := range g.cfg.Airlines {
-		w := a.Weight
-		switch {
-		case focus.basedHere(a):
-			w *= 8 // its base, as the config declares it
-		case shares[a.ICAO] > 0:
-			w *= homeWeight(shares[a.ICAO])
-		case !contains(a.Regions, prefix) && !contains(a.Regions, "*"):
-			w = 0
-		}
-		if !g.fitsRunway(a, focus.RunwayM) {
-			w = 0
-		}
-		weights = append(weights, w)
-	}
-	for _, a := range focus.Carriers {
-		w := a.Weight * homeWeight(shares[a.ICAO])
-		if !g.fitsRunway(a, focus.RunwayM) {
-			w = 0
-		}
-		weights = append(weights, w)
-	}
+	weights := g.airlineWeights(focus, shares)
 	for tries := 0; tries < 8; tries++ {
 		ai := pick(g.rng, weights)
 		if ai < 0 {

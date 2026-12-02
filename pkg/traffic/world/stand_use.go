@@ -60,13 +60,14 @@ func standFits(l *airport.Layout, model, use string) bool {
 }
 
 // standFreeFor reports whether one of the stands standFits finds is free
-// now (traffic.StandAllocator.Free).
+// now, or held only by parked aircraft, which give one up for a flight of
+// ours (traffic.StandAllocator.FreeOrParked).
 func standFreeFor(alloc *traffic.StandAllocator, l *airport.Layout, model, use string) bool {
 	m, _, _ := strings.Cut(model, liverySep)
 	half := traffic.StandHalfSpan(m)
 	for _, kinds := range standPreferences(use) {
 		for _, i := range l.SuitableStands(half, kinds...) {
-			if alloc.Free(i, half) {
+			if alloc.FreeOrParked(i, half) {
 				return true
 			}
 		}

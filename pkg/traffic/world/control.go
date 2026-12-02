@@ -842,17 +842,25 @@ func (cc *controlCenter) do(f func() error) error {
 	}
 }
 
-// allocator returns the stand allocator of g's airport, creating it.
+// allocator returns the stand allocator of g's airport, creating it, its
+// parked aircraft on the stands (park) before any flight is given one.
 func (cc *controlCenter) allocator(g *airport.Graph) *traffic.StandAllocator {
 	cc.mu.Lock()
-	defer cc.mu.Unlock()
 	if a := cc.stands[g.Layout.ICAO]; a != nil {
+		cc.mu.Unlock()
 		return a
 	}
 	k := uint32(len(cc.stands))
 	a := traffic.NewStandAllocator(cc.client, g, traffic.StandWithIDs(standDefBase+k*standIDBlock, standReqBase+k*standIDBlock))
 	cc.stands[g.Layout.ICAO] = a
-	cc.world.Allocate(g.Layout.ICAO, a) // fed from the picture's scans
+	cc.mu.Unlock()
+	// Outside cc.mu: parking asks the jetway list, under the jetways' own
+	// lock. A flight given a stand meanwhile only keeps a parked aircraft
+	// off it.
+	cc.park(g, a)
+	if cc.world != nil {
+		cc.world.Allocate(g.Layout.ICAO, a) // fed from the picture's scans
+	}
 	// Every stand's taxi-in from each runway end worked out now, in the
 	// background: an arrival's stand pick then never runs the searches on
 	// the connection's goroutine (docs/traffic-smoothness.md).
@@ -1270,6 +1278,7 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 			return nil, err
 		}
 		r.Stand = s
+		cc.logYielded(g, alloc, r.Tail)
 	} else if err := alloc.Occupy(r.Stand, r.Tail, prof.SpanMeters/2); err != nil {
 		return nil, err
 	}
