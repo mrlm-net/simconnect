@@ -72,6 +72,13 @@ type Options struct {
 	// approach to the final, departures on their SID, en-route traffic — is
 	// flown in the core instead (traffic.SimlessAI). Never with MSFS.
 	SimlessAI bool
+	// Parked: aircraft parked on the stands that no flight of ours flies
+	// (traffic.ParkedAt), for a host that draws them itself from
+	// GET /api/parked: no simulator object is made, the stands they stand
+	// on are held from our flights. Off (MSFS draws nothing there, so a
+	// held stand would only look empty); DataDir/parked.json's "enabled"
+	// overrides it.
+	Parked bool
 	// IDBase moves the library helpers the World creates off their default
 	// SimConnect IDs, for a host using the same helpers on its connection:
 	// airport loader at IDBase (definitions) and +100 (requests), procedure
@@ -179,6 +186,7 @@ func New(o Options) *World {
 	st.providers = loadProviders(filepath.Join(o.DataDir, "model-providers.json"), o.ModelProviders)
 	st.standRules = loadStandRules(filepath.Join(o.DataDir, "stand-rules.json"))
 	st.tuning = loadTuning(filepath.Join(o.DataDir, "schedule-tuning.json"), baseTiming(o.Schedule))
+	st.core.parked = loadParked(filepath.Join(o.DataDir, "parked.json"))
 	st.doorOffsets = loadDoorOffsets(filepath.Join(o.DataDir, "jetway-door-offsets.json"))
 	gateLessons.load(filepath.Join(o.DataDir, "jetway-gates.json"))
 	gatePlaces.load(filepath.Join(o.DataDir, "jetway-places.json"))

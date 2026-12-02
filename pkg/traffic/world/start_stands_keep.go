@@ -45,7 +45,7 @@ func keepsStandsFor(alloc *traffic.StandAllocator, l *airport.Layout, needs []st
 		best := -1
 		for _, i := range l.SuitableStands(n.half) {
 			p := l.Parking[i]
-			if used[i] || (len(p.Airlines) > 0 && n.airline != "" && !p.ServesAirline(n.airline)) || !alloc.Free(i, n.half) {
+			if used[i] || (len(p.Airlines) > 0 && n.airline != "" && !p.ServesAirline(n.airline)) || !alloc.FreeOrParked(i, n.half) {
 				continue
 			}
 			if best < 0 || p.Radius < l.Parking[best].Radius {

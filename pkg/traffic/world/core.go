@@ -72,6 +72,9 @@ type core struct {
 	// codes (ScheduleSettings.Ties, #1678); nil none.
 	ties atomic.Pointer[map[string]traffic.AirportTie]
 
+	// parked: the parked aircraft's local tuning (parked.go).
+	parked *parkedStore
+
 	// runwaysClosed: runways closed by the host (closures.go), made once.
 	runwaysClosed *closures
 	closedOnce    sync.Once

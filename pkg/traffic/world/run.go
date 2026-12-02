@@ -1400,6 +1400,7 @@ func (w *World) Register(mux *http.ServeMux) {
 	registerVehicleRadio(mux, w)   // the vehicles on the radio or quiet (vehicles.go)
 	registerModelRules(mux, w)     // models never used (model_rules.go)
 	registerStandRules(mux, w)     // stops moved per stand (stand_rules.go)
+	registerParked(mux, st)        // aircraft parked on the stands (parked.go)
 	registerModelProviders(mux, w) // models by provider (providers.go)
 	registerJetways(mux, w)        // jetways for our traffic (jetways.go)
 	registerCorridor(mux, st)
