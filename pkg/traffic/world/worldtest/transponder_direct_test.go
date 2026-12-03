@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mrlm-net/simconnect/pkg/calc"
 	"github.com/mrlm-net/simconnect/pkg/traffic/world"
 )
 
@@ -153,11 +154,21 @@ func TestStaffedDepartureDirectFixPresentHeading(t *testing.T) {
 		t.Errorf("direct %s not said", fix.Ident)
 	}
 	// Its route ahead goes straight there: the fix is its next point (the
-	// first, or the second after where it is).
+	// first, or the second after where it is), or, where it turns more than
+	// 15° at the fix, the start of the fly-by arc round it (EnrouteStart's
+	// roundCorners: nightly race 46729217737 drew a 0.28 NM arc at BALTU),
+	// short of the fix on the track from where it is to the fix.
 	v, _ := h.Aircraft(dep.Tail)
 	next := false
+	toFix := calc.BearingDegrees(v.Position.Lat, v.Position.Lon, fix.Lat, fix.Lon)
 	for i := 0; i < len(v.AirRoute) && i < 2; i++ {
-		next = next || math.Abs(v.AirRoute[i].Lat-fix.Lat) < 1e-6 && math.Abs(v.AirRoute[i].Lon-fix.Lon) < 1e-6
+		p := v.AirRoute[i]
+		next = next || math.Abs(p.Lat-fix.Lat) < 1e-6 && math.Abs(p.Lon-fix.Lon) < 1e-6
+		toP := calc.BearingDegrees(v.Position.Lat, v.Position.Lon, p.Lat, p.Lon)
+		arc := calc.HaversineNM(p.Lat, p.Lon, fix.Lat, fix.Lon) < 1 &&
+			calc.HaversineNM(v.Position.Lat, v.Position.Lon, p.Lat, p.Lon) < calc.HaversineNM(v.Position.Lat, v.Position.Lon, fix.Lat, fix.Lon) &&
+			math.Abs(math.Mod(toP-toFix+540, 360)-180) < 2
+		next = next || arc
 	}
 	if !next {
 		t.Errorf("its route after direct %s: %v", fix.Ident, v.AirRoute)
