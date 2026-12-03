@@ -74,8 +74,12 @@ A transmission (`traffic.Transmission`) has everything a voice needs: the text, 
   - `Controller`: the transmission, with the same intent, params and phraseology (runway, taxi route, wind, the traffic to line up behind, FAA wording at US airports);
   - `Readback`: the crew's readback, or nil when there is none.
 
+  The query qualifiers the POST takes word it the same way: an amended departure clearance (`?runway=&sid=&level=`), a departure's heading with its turn (`?heading=270&turn=left`) and climb (`?level=&expedite=&through=`).
+
   A clearance given with `Clear` is said on the radio as the automatic controllers' are, readback included (`GET /api/radio`).
 - An arrival's `ControlView.Sequence` is its place in its airport's landing sequence: number, leader, spacing, minimum. It is the same entry `/api/sequence` gives.
+- `GET /api/sequence?icao=LKPR&kind=departure` is each runway's departure order as the tower works it (`traffic.RunwayClearances.Departures`): lined up first, then the holding points first come first (a faster one on the same route first), each a `DepartureSlot` with its `number`, `phase`, `behind` (the one before it, or for the first the last to roll), `gapSec` and `gapFor` (`wake`, `same route`, `catch-up`, or the minimum), `leftSec` for the first, and `waiting`. `taxiing` lists ours still taxiing to that runway, the nearest first, not in the order yet.
+- An arrival's `airFixes` are the fixes a direct by name takes now (`ArrivalController.FixesAhead`): none a heading vector has left behind, and the final's own (IF, FAF) while ahead of it.
 - `PlaceUser(icao, stand)` (`POST /api/user/place`) puts the user aircraft on a stand, where and as an aircraft parks there: a scenario's start. It refuses while the aircraft flies, moves (over 1 kt) or runs an engine, and when one of ours holds the stand or an aircraft is in the way; each refusal is its own error (`ErrUserAirborne`, `ErrUserMoving`, `ErrUserEngines`, `ErrStandOccupied`).
 - `Register(mux)`: serve that API on the host's own server (the airport map does).
 
@@ -86,6 +90,7 @@ A host can time traffic around its own flight: an arrival a few minutes before t
 - `SetSchedule(ScheduleSettings{Enabled: true, Airports: []string{"LKPR"}, Generator: &off})` runs the scheduled airports with no generated timetable: only the flights added.
 - `AddFlights([]traffic.Flight{...})` (`POST /api/flights`) adds flights. Each needs a call sign, an origin and destination (one of them a scheduled airport), the STD and STA in traffic time (`GET /api/schedule`'s `now`), and an airline or type (default A320). The manager spawns them as it spawns the timetable's: a departure on its stand `DepartureLead` before its STD, an arrival `ArrivalLead` before its STA to fly the STAR and approach.
 - An arrival added later than `ArrivalLead` minus `ArrivalLate` before its STA (15 min with the defaults) is refused with 422, not cancelled later. `GET /api/flights` lists the manager's flights with their status.
+- With the schedule off nothing would fly a flight added, so `POST /api/flights` answers 409 ("the schedule is off"); `?queue=1` takes them all the same, for when it is turned on. `{"enabled":true,"generator":false}` flies only the flights added. A call sign already on the timetable as the same kind of flight (a departure, an arrival), flying, or twice in one list is refused with 409 ("CSA902 is already scheduled"); before, the manager kept the first and dropped the second. An arrival and a departure may share a call sign.
 - `Options.Schedule` (`ScheduleTiming`) sets the horizon, the leads and the late limits; zero values keep the defaults (2 h; 10, 25 and 8 min; 15 and 10 min).
 
 ## Real-world traffic
@@ -221,7 +226,7 @@ The World keeps one `nav.RunwaySelector` per airport ([Keeping the runway in use
 - every other arrival not yet on the final gets the new runway's STAR from the same entry fix and its approach, sequenced afresh. It joins at the entry fix while that is ahead of it, never sent back out against the arrivals coming in on the same STAR; one out of position near the field is vectored in behind the new flow;
 - arrivals to the new end are planned to land only after the departures still going from its other end have gone, plus a margin. Departures still at the old end's holding point once that deadline has passed are re-cleared to the new runway.
 
-**A supervisor's choice.** `UseRunway(icao, end)` (`POST /api/runway-use {"icao": "LKPR", "runway": "24"}`) makes a runway end the one in use for departures and arrivals, whatever the wind; `""` gives it back to the wind. It changes as any runway change does, planned, at the next gap. A scenario's `runway` action with `use` does the same.
+**A supervisor's choice.** `UseRunway(icao, end)` (`POST /api/runway-use {"icao": "LKPR", "runway": "24"}`) makes a runway end the one in use for departures and arrivals, whatever the wind; `""` gives it back to the wind. It changes as any runway change does, planned, at the next gap. A runway closed (`CloseRunway`, either end) is refused with 409 and its reason ("runway 06/24 at LKPR is closed"), an end the airport has not with 404, and nothing changes (`SetRunwayInUse`, `ErrRunwayClosed`, `ErrNoSuchRunway`). A scenario's `runway` action with `use` does the same.
 
 **Held for a while.** `HoldRunway(icao, runway, held)` stops all clearances on a runway for a few minutes without changing the runway in use: no line-up, take-off or landing (ours on a short final go around), as when closed, but no runway change follows. It is meant for a short stop, such as the rescue vehicles on the runway after an emergency landing ([Emergencies & Scenarios](traffic-emergencies.md)). A scenario's `runway` action with kind `hold` sets it.
 
@@ -233,7 +238,7 @@ The World keeps one `nav.RunwaySelector` per airport ([Keeping the runway in use
 
 - **Emergencies:** `Priority(tail, on)` and `PriorityFor(tail, kind)` give an aircraft priority (the user aircraft with `tail` ""), and `POST /api/emergency` has one of ours declare one. See [Emergencies & Scenarios](traffic-emergencies.md).
 - **Scenarios:** `StartScenario(sc, hooks)` plays a scripted situation around the traffic. See [Emergencies & Scenarios](traffic-emergencies.md#scenarios).
-- **Staffed stations:** `SetStaffed(list)` hands chosen ATC stations to a human controller. See [ATC Game & Staffed Stations](atc-game.md). With approach staffed, the player may give an arrival still en route, before its STAR entry, a speed, a heading or a level (`POST /api/approach/{icao}/{callsign}/{speed|heading|descend}`); it flies them on its en-route waypoints and is handed over at the entry as before.
+- **Staffed stations:** `SetStaffed(list)` hands chosen ATC stations to a human controller. See [ATC Game & Staffed Stations](atc-game.md). With approach staffed, the player may give an arrival still en route, before its STAR entry, a speed, a heading or a level (`POST /api/approach/{icao}/{callsign}/{speed|heading|descend|climb}`); it flies them on its en-route waypoints and is handed over at the entry as before.
 
 ## Stands and stand rules
 

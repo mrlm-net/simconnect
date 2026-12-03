@@ -1,7 +1,10 @@
 package world
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
@@ -80,5 +83,40 @@ func TestAlternate(t *testing.T) {
 	q := &sequences{s: &scheduler{st: st}}
 	if got := q.alternate("LKPR", airport.LatLon{Lat: 50.10, Lon: 14.26}); got != "LKKV" {
 		t.Errorf("alternate %q, want LKKV", got)
+	}
+}
+
+// The runway in use made a closed runway, or one the airport has not, is
+// refused with its reason and nothing changes (VECTOR.PRO ask #94: 06 was
+// taken and echoed with 06/24 closed, while the field used 12); an open
+// one is taken, "" gives it back to the wind.
+func TestRunwayUseRefusesClosed(t *testing.T) {
+	w := New(Options{DataDir: t.TempDir()})
+	w.st.cache.Put(lkprLayout(t))
+	mux := http.NewServeMux()
+	registerClosures(mux, w)
+	post := func(path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(body)))
+		return rec
+	}
+	if rec := post("/api/closures", `{"icao":"LKPR","runway":"24","closed":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("close 24: %d", rec.Code)
+	}
+	rec := post("/api/runway-use", `{"icao":"LKPR","runway":"06"}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "runway 06/24 at LKPR is closed") {
+		t.Errorf("06 with 24 closed: %d %s", rec.Code, rec.Body)
+	}
+	if u := w.st.core.usedRunway("LKPR"); u != "" {
+		t.Errorf("refused, yet %q is the runway in use", u)
+	}
+	if rec := post("/api/runway-use", `{"icao":"LKPR","runway":"07"}`); rec.Code != http.StatusNotFound {
+		t.Errorf("07: %d %s", rec.Code, rec.Body)
+	}
+	if rec := post("/api/runway-use", `{"icao":"LKPR","runway":"30"}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"30"`) {
+		t.Errorf("30: %d %s", rec.Code, rec.Body)
+	}
+	if rec := post("/api/runway-use", `{"icao":"LKPR","runway":""}`); rec.Code != http.StatusOK || w.st.core.usedRunway("LKPR") != "" {
+		t.Errorf("back to the wind: %d %s", rec.Code, rec.Body)
 	}
 }

@@ -667,13 +667,23 @@ func noClimb(chain []types.SIMCONNECT_DATA_WAYPOINT, fromFt float64) {
 // aircraft is, or on a go-around's climb the level it climbs to. c.mu held.
 func (c *ArrivalController) climbCap() float64 {
 	alt := c.altitudeNow()
+	top := alt
 	if c.goAroundFt > 0 && alt > 0 {
 		if alt < c.goAroundFt-goAroundLevelMarginFt {
-			return c.goAroundFt
+			top = c.goAroundFt
+		} else {
+			c.goAroundFt = 0 // reached: as any other
 		}
-		c.goAroundFt = 0 // reached: as any other
 	}
-	return alt
+	// A controller's climb (ClimbTo), on the way up: the level cleared to.
+	if c.climbFt > 0 && alt > 0 {
+		if alt < c.climbFt-goAroundLevelMarginFt {
+			top = math.Max(top, c.climbFt)
+		} else {
+			c.climbFt = 0
+		}
+	}
+	return top
 }
 
 // goAroundLevelMarginFt: a go-around this close below its level has reached it.
@@ -1138,7 +1148,7 @@ func (c *ArrivalController) DescendTo(altFt float64) error {
 func (c *ArrivalController) DescendExpedited(fromFt, altFt, throughFt, kts float64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.flyingProc || c.proc == nil || len(c.proc.Waypoints) < 3 {
+	if !c.flyingProc || c.proc == nil || len(c.proc.Waypoints) < 2 {
 		return ErrNotOnProcedure
 	}
 	if c.holding != nil {
@@ -1147,8 +1157,18 @@ func (c *ArrivalController) DescendExpedited(fromFt, altFt, throughFt, kts float
 	wps := c.proc.Waypoints
 	final := len(wps) - 2
 	next := c.procWaypoint(wps[:final])
-	if next >= final || c.last.Position == (airport.LatLon{}) {
+	if c.last.Position == (airport.LatLon{}) {
 		return ErrNotOnProcedure
+	}
+	if next >= final {
+		// Only the final ahead, still short of it (#97): to the level, then
+		// down to the final.
+		if err := c.levelBeforeFinal(fromFt, altFt, throughFt, kts); err != nil {
+			return err
+		}
+		c.climbFt = 0
+		c.note(fmt.Sprintf("descend to %.0f ft", altFt), nil)
+		return nil
 	}
 	lower := func(chain []types.SIMCONNECT_DATA_WAYPOINT, end int) []types.SIMCONNECT_DATA_WAYPOINT {
 		out := append([]types.SIMCONNECT_DATA_WAYPOINT(nil), chain...)
@@ -1174,6 +1194,7 @@ func (c *ArrivalController) DescendExpedited(fromFt, altFt, throughFt, kts float
 			c.corners = append(append([]types.SIMCONNECT_DATA_WAYPOINT(nil), c.corners[:k]...), lower(c.corners[k:], len(c.corners)-2-k)...)
 		}
 	}
+	c.climbFt = 0 // a climb told before: down now
 	c.note(fmt.Sprintf("descend to %.0f ft", altFt), nil)
 	return nil
 }

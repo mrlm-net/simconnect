@@ -34,6 +34,9 @@ type towers struct {
 	given   map[string]bool                      // clearances given: "tail action"
 	waiting map[string]string                    // why each waits, as last logged
 	last    map[string][]runwayUserView          // the users, for the API
+	// deps: each runway's departure order as last decided, by "ICAO
+	// runway" (traffic.RunwayClearances.Departures, its waits as given).
+	deps map[string][]traffic.DepartureSlot
 	// behind: departures cleared to line up behind a landing aircraft
 	// (#509), by call sign: that aircraft, and the departure's runway.
 	behind map[string]behindClearance
@@ -389,6 +392,7 @@ func (t *towers) tick(now time.Time) {
 		if _, used := users[key{icao, rwy}]; !used {
 			delete(t.last, name)
 			delete(t.users, name)
+			delete(t.deps, name)
 		}
 	}
 	t.mu.Unlock()
@@ -452,8 +456,18 @@ func (t *towers) tick(now time.Time) {
 		for _, u := range list {
 			view = append(view, runwayUserView{Callsign: u.Callsign, Phase: phaseNames[u.Phase], Waiting: c.Waiting[u.Callsign], departure: !u.Arrival && !u.Crossing})
 		}
+		// The departure order, each one's wait as finally decided (the
+		// filters above may hold one the controller cleared).
+		deps := slices.Clone(c.Departures)
+		for i := range deps {
+			deps[i].Waiting = c.Waiting[deps[i].Callsign]
+		}
 		t.mu.Lock()
 		t.last[k.icao+" "+k.rwy] = view
+		if t.deps == nil {
+			t.deps = map[string][]traffic.DepartureSlot{}
+		}
+		t.deps[k.icao+" "+k.rwy] = deps
 		t.mu.Unlock()
 	}
 	t.rollThrough(now, items, layout) // the take-off offered rolling through (#1568)
@@ -1043,6 +1057,20 @@ func (t *towers) departuresAhead(icao, end, tail string) int {
 		}
 	}
 	return n
+}
+
+// departureOrders are icao's runways' departure orders as last decided,
+// by runway name ("06/24").
+func (t *towers) departureOrders(icao string) map[string][]traffic.DepartureSlot {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := map[string][]traffic.DepartureSlot{}
+	for k, list := range t.deps {
+		if i, rwy, _ := strings.Cut(k, " "); i == icao && len(list) > 0 {
+			out[rwy] = slices.Clone(list)
+		}
+	}
+	return out
 }
 
 // landCleared: tail is cleared to land.

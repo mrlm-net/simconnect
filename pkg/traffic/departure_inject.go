@@ -2569,11 +2569,28 @@ const vectorEndNM = 5.0
 // true heading off its climb route (#1414). Told nothing else it rejoins the
 // route after headingLegNM, past the point nearest where it then is.
 func (c *TaxiController) FlyHeading(pos airport.LatLon, altFt, kts, heading, trueDeg float64) (Vector, error) {
+	return c.FlyHeadingTurn(pos, altFt, kts, heading, trueDeg, "")
+}
+
+// FlyHeadingTurn is FlyHeading turning the way it is told: turn TurnLeft or
+// TurnRight ("turn right heading 090"), the long way round if that is the
+// way (its points laid on a standard turn, turnArc); "" the shorter turn.
+// ErrTurn for any other turn.
+func (c *TaxiController) FlyHeadingTurn(pos airport.LatLon, altFt, kts, heading, trueDeg float64, turn string) (Vector, error) {
+	turn, err := ParseTurn(turn)
+	if err != nil {
+		return Vector{}, err
+	}
 	plan := c.ClimbPlan(pos)
 	if len(plan) == 0 {
 		return Vector{}, errors.New("traffic: heading: not handed over to MSFS AI")
 	}
-	lat, lon := calc.DisplaceByHeading(pos.Lat, pos.Lon, trueDeg, headingLegNM*1852)
+	arc := turnArc(pos, heading, trueDeg, turn, turnArcRadiusM(kts, TurnBankDeg))
+	from := pos
+	if len(arc) > 0 {
+		from = arc[len(arc)-1]
+	}
+	lat, lon := calc.DisplaceByHeading(from.Lat, from.Lon, trueDeg, headingLegNM*1852)
 	p := airport.LatLon{Lat: lat, Lon: lon}
 	at, best := 0, math.Inf(1)
 	for i, q := range plan {
@@ -2581,14 +2598,28 @@ func (c *TaxiController) FlyHeading(pos airport.LatLon, altFt, kts, heading, tru
 			at, best = i, d
 		}
 	}
-	route := []RoutePoint{{Position: pos, AltFt: altFt, Kts: kts}, {Position: p, AltFt: plan[at].AltFt, Kts: plan[at].Kts}}
+	route := []RoutePoint{{Position: pos, AltFt: altFt, Kts: kts}}
+	// Round the turn climbing on toward the leg's level, at climbOnFPM:
+	// no level-off in the turn.
+	alt, prev := altFt, pos
+	for _, a := range arc {
+		if kts > 0 && plan[at].AltFt > alt {
+			alt = math.Min(plan[at].AltFt, alt+climbOnFPM*calc.HaversineNM(prev.Lat, prev.Lon, a.Lat, a.Lon)/kts*60)
+		}
+		route = append(route, RoutePoint{Position: a, AltFt: alt, Kts: kts})
+		prev = a
+	}
+	route = append(route, RoutePoint{Position: p, AltFt: plan[at].AltFt, Kts: plan[at].Kts})
 	if err := c.Reroute(append(route, plan[at+1:]...)); err != nil {
 		return Vector{}, err
 	}
 	c.mu.Lock()
 	c.vectorTo = &p
 	c.mu.Unlock()
-	return Vector{HeadingDeg: trueDeg, Turn: TurnTo(heading, trueDeg)}, nil
+	if turn == "" {
+		turn = TurnTo(heading, trueDeg)
+	}
+	return Vector{HeadingDeg: trueDeg, Turn: turn}, nil
 }
 
 // ClimbTo clears a departure handed to MSFS AI to climb to ft (feet MSL),

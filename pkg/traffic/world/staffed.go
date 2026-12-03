@@ -244,83 +244,130 @@ func (it *controlled) giveClearance() error {
 // same fix, as a runway change picks it), a.LevelFt the initial climb. The
 // clearance then says what was applied.
 func (it *controlled) amendClearance(a ClearanceAmend) error {
+	m, err := it.planAmend(a)
+	if err != nil {
+		return err
+	}
+	cc := it.cc
+	if m.replan {
+		if err := cc.do(func() error { return it.dep.ChangeRunway(m.runway, "", m.pts) }); err != nil {
+			if errors.Is(err, traffic.ErrRunwayTooShort) || errors.Is(err, airport.ErrRunwayEndUse) {
+				it.unableRunway(m.runway, err) // heard, and the host told
+			}
+			return err
+		}
+		it.mu.Lock()
+		it.view.Runway, it.view.Procedure = m.runway, m.sid
+		it.keepSpot()
+		it.procSaid, it.fixes = m.procSaid, m.fixes
+		it.climbSaid, it.clearedFt = m.sidClimbSaid, m.sidClearedFt
+		it.setRoute()
+		it.mu.Unlock()
+		cc.log.printf("%-6s clearance amended: runway %s, SID %s", it.Tail, m.runway, orNone(m.sid))
+	}
+	if a.LevelFt > 0 {
+		if !it.dep.LimitClimb(a.LevelFt) {
+			return errors.New("handed over already: no initial climb to amend")
+		}
+		it.mu.Lock()
+		it.afterDepFt, it.climbSaid, it.clearedFt = a.LevelFt, m.dc.Level, a.LevelFt // tower keeps it, not one of its own
+		it.mu.Unlock()
+		cc.log.printf("%-6s clearance amended: initial climb %s", it.Tail, m.dc.Level)
+	}
+	it.mu.Lock()
+	if it.clearanceDue != nil {
+		it.clearanceDue = &m.dc
+	}
+	it.mu.Unlock()
+	return nil
+}
+
+// amendment is a departure clearance amended (planAmend), not applied yet.
+type amendment struct {
+	// dc is the clearance as it is then said.
+	dc traffic.DepartureClearance
+	// replan: another runway or SID, flown on pts; runway, sid, procSaid
+	// and fixes are then the new ones, sidClimbSaid and sidClearedFt the
+	// new SID's initial climb.
+	replan                bool
+	runway, sid, procSaid string
+	pts                   []airport.NavPoint
+	fixes                 []airFix
+	sidClimbSaid          string
+	sidClearedFt          float64
+}
+
+// planAmend is the departure clearance not given yet amended by a, as
+// amendClearance would apply it and say it, nothing changed: what the
+// phrase route words (GET /api/control/{id}/clearance/phrase?runway=…, #93
+// VECTOR.PRO) and what amendClearance applies.
+func (it *controlled) planAmend(a ClearanceAmend) (amendment, error) {
 	cc := it.cc
 	it.mu.Lock()
 	due := it.clearanceDue
 	rwy, oldSID := it.view.Runway, it.view.Procedure
 	it.mu.Unlock()
 	if due == nil {
-		return errors.New("no clearance asked for")
+		return amendment{}, errors.New("no clearance asked for")
 	}
-	dc := *due
-	if a.Runway == "" {
-		a.Runway = rwy
+	m := amendment{dc: *due, runway: a.Runway}
+	if m.runway == "" {
+		m.runway = rwy
 	}
-	if a.Runway != rwy || (a.SID != "" && !strings.EqualFold(a.SID, oldSID)) {
+	if m.runway != rwy || (a.SID != "" && !strings.EqualFold(a.SID, oldSID)) {
 		if cc.procedures == nil {
-			return errors.New("procedures not available")
+			return amendment{}, errors.New("procedures not available")
 		}
 		p, ok := cc.procedures(it.graph.Layout.ICAO)
 		if !ok {
-			return fmt.Errorf("procedures of %s not loaded (yet)", it.graph.Layout.ICAO)
+			return amendment{}, fmt.Errorf("procedures of %s not loaded (yet)", it.graph.Layout.ICAO)
 		}
 		name := a.SID
 		if name == "" {
-			if s := sameFix(p.SIDsFor(a.Runway), oldSID); s != nil {
+			if s := sameFix(p.SIDsFor(m.runway), oldSID); s != nil {
 				name = s.Name
 			}
 		}
-		var pts []airport.NavPoint
-		sid := ""
-		if a.SID != "" || len(p.SIDsFor(a.Runway)) > 0 {
-			got, n, _, err := cc.procedureFor(it.graph, SpawnRequest{Kind: "departure", Runway: a.Runway, ProcName: name})
+		if a.SID != "" || len(p.SIDsFor(m.runway)) > 0 {
+			got, n, _, err := cc.procedureFor(it.graph, SpawnRequest{Kind: "departure", Runway: m.runway, ProcName: name})
 			if err != nil {
-				return err
+				return amendment{}, err
 			}
-			pts, sid = got, n
+			m.pts, m.sid = got, n
 		}
-		if err := cc.do(func() error { return it.dep.ChangeRunway(a.Runway, "", pts) }); err != nil {
-			if errors.Is(err, traffic.ErrRunwayTooShort) || errors.Is(err, airport.ErrRunwayEndUse) {
-				it.unableRunway(a.Runway, err) // heard, and the host told
-			}
-			return err
-		}
-		lim := cc.limitsOf(it.graph)
-		it.mu.Lock()
-		it.view.Runway, it.view.Procedure = a.Runway, sid
-		it.keepSpot()
-		it.procSaid, it.fixes = "", nil
-		if sid != "" {
-			it.procSaid = procedureSaid(sid, nil)
-			for _, p := range pts {
+		m.replan = true
+		if m.sid != "" {
+			m.procSaid = procedureSaid(m.sid, nil)
+			for _, p := range m.pts {
 				if p.Ident != "" {
-					it.fixes = append(it.fixes, airFix{Ident: p.Ident, LatLon: p.Position})
+					m.fixes = append(m.fixes, airFix{Ident: p.Ident, LatLon: p.Position})
 				}
 			}
 		}
-		it.climbSaid, it.clearedFt = initialClimbSaid(lim, sid), lim.InitialClimbFor(sid)
-		it.setRoute()
-		dc.Runway, dc.SID, dc.Level = a.Runway, it.procSaid, it.climbSaid
-		it.mu.Unlock()
-		cc.log.printf("%-6s clearance amended: runway %s, SID %s", it.Tail, a.Runway, orNone(sid))
+		lim := cc.limitsOf(it.graph)
+		m.sidClimbSaid, m.sidClearedFt = initialClimbSaid(lim, m.sid), lim.InitialClimbFor(m.sid)
+		m.dc.Runway, m.dc.SID, m.dc.Level = m.runway, m.procSaid, m.sidClimbSaid
 	}
 	if a.LevelFt > 0 {
-		if !it.dep.LimitClimb(a.LevelFt) {
-			return errors.New("handed over already: no initial climb to amend")
-		}
-		said := traffic.LevelSaidAbove(a.LevelFt, cc.taOf(it.ICAO))
-		it.mu.Lock()
-		it.afterDepFt, it.climbSaid, it.clearedFt = a.LevelFt, said, a.LevelFt // tower keeps it, not one of its own
-		dc.Level = said
-		it.mu.Unlock()
-		cc.log.printf("%-6s clearance amended: initial climb %s", it.Tail, said)
+		m.dc.Level = traffic.LevelSaidAbove(a.LevelFt, cc.taOf(it.ICAO))
 	}
+	return m, nil
+}
+
+// amendedSaid is the departure clearance amended by a as it would be said,
+// nothing applied (planAmend); an empty transmission with none due.
+func (it *controlled) amendedSaid(a ClearanceAmend) (traffic.Transmission, error) {
 	it.mu.Lock()
-	if it.clearanceDue != nil {
-		it.clearanceDue = &dc
-	}
+	due := it.clearanceDue != nil
 	it.mu.Unlock()
-	return nil
+	if !due {
+		return traffic.Transmission{}, nil
+	}
+	m, err := it.planAmend(a)
+	if err != nil {
+		return traffic.Transmission{}, err
+	}
+	return traffic.ClearedDeparture(it.Tail, m.dc), nil
 }
 
 // climbTo clears a departure handed over on to ft (the player's "climb",
@@ -369,14 +416,21 @@ func (it *controlled) climbTo(ft, throughFt float64, expedite bool) error {
 }
 
 // headingTo has a departure handed over fly a magnetic heading (#1414).
-func (it *controlled) headingTo(magnetic float64) error { return it.steer(magnetic, false) }
+func (it *controlled) headingTo(magnetic float64) error { return it.steer(magnetic, "", false) }
+
+// headingTurn is headingTo turning the way it is told, traffic.TurnLeft or
+// traffic.TurnRight ("turn left heading 270"); "" the shorter turn.
+func (it *controlled) headingTurn(magnetic float64, turn string) error {
+	return it.steer(magnetic, turn, false)
+}
 
 // presentHeading has a departure handed over continue the heading it flies
 // now, off its route ("continue present heading").
-func (it *controlled) presentHeading() error { return it.steer(0, true) }
+func (it *controlled) presentHeading() error { return it.steer(0, "", true) }
 
-// steer: headingTo a magnetic heading, or present, the one it flies.
-func (it *controlled) steer(magnetic float64, present bool) error {
+// steer: headingTo a magnetic heading turning turn, or present, the one it
+// flies.
+func (it *controlled) steer(magnetic float64, turn string, present bool) error {
 	it.mu.Lock()
 	pos, alt, kts, hdg, id, done := it.view.Position, it.heightFt, it.view.GroundSpeed, it.view.Heading, it.objectID, it.dep != nil && it.view.State == traffic.TaxiComplete.String()
 	it.mu.Unlock()
@@ -397,11 +451,14 @@ func (it *controlled) steer(magnetic float64, present bool) error {
 		trueDeg = hdg
 	}
 	var v traffic.Vector
-	if err := it.cc.do(unlessRA(&it.tcasRA, func() (err error) { v, err = it.dep.FlyHeading(pos, alt, kts, hdg, trueDeg); return err })); err != nil {
+	if err := it.cc.do(unlessRA(&it.tcasRA, func() (err error) { v, err = it.dep.FlyHeadingTurn(pos, alt, kts, hdg, trueDeg, turn); return err })); err != nil {
 		return err
 	}
 	said := traffic.Vectored(it.Tail, v, mv)
 	told := "heading " + traffic.HeadingSaid(v.HeadingDeg, mv)
+	if turn != "" {
+		told = "turn " + turn + " " + told
+	}
 	if present {
 		said = traffic.PresentHeading(traffic.PosDeparture, it.Tail, traffic.HeadingSaid(v.HeadingDeg, mv))
 		told = "present heading " + traffic.HeadingSaid(v.HeadingDeg, mv)

@@ -1213,7 +1213,9 @@ func registerSchedule(mux *http.ServeMux, st *state) {
 	// a callsign, origin and destination (one of them a scheduled airport),
 	// the STD and STA in traffic time (GET /api/schedule's now), and an
 	// airline or type; the manager spawns them as it does the timetable's.
-	// Answers the flights taken; 422 when one cannot be.
+	// Answers the flights taken; 422 when one cannot be; 409 when the
+	// schedule is off (?queue=1 takes them for when it is on) or a call sign
+	// is already scheduled or flying.
 	mux.HandleFunc("POST /api/flights", func(w http.ResponseWriter, r *http.Request) {
 		s := sched(w)
 		if s == nil {
@@ -1225,6 +1227,25 @@ func registerSchedule(mux *http.ServeMux, st *state) {
 			return
 		}
 		managed, now := s.mgr.Airports(), s.cc.clock.Now()
+		// Nothing would fly them while the manager is off (a session flying
+		// its own spawner, /api/schedule {enabled:false}): refused, unless
+		// the caller queues them before it turns it on (?queue=1) (#95
+		// VECTOR.PRO: taken, listed as scheduled, and never flown).
+		if !s.mgr.Enabled() && r.URL.Query().Get("queue") != "1" {
+			http.Error(w, "the schedule is off: nothing would fly these flights (POST /api/schedule {\"enabled\":true, \"generator\":false} flies only the flights added; ?queue=1 takes them for later)", http.StatusConflict)
+			return
+		}
+		// A call sign already on the timetable as the same kind of flight
+		// (the manager's key: a departure, an arrival), or twice so in this
+		// list, is refused: the manager kept the first and dropped the
+		// second, answered 200 all the same (#95). An arrival and a
+		// departure may share one, as a through flight does.
+		taken := map[string]bool{}
+		for _, mf := range s.mgr.Flights() {
+			if mf.Status != traffic.FlightDone && mf.Status != traffic.FlightCancelled {
+				taken[mf.Key()] = true
+			}
+		}
 		for i := range flights {
 			f := &flights[i]
 			f.Callsign, f.Origin, f.Destination = strings.ToUpper(f.Callsign), strings.ToUpper(f.Origin), strings.ToUpper(f.Destination)
@@ -1241,6 +1262,26 @@ func registerSchedule(mux *http.ServeMux, st *state) {
 			case slices.Contains(managed, f.Origin) && f.STD.IsZero(), slices.Contains(managed, f.Destination) && f.STA.IsZero():
 				http.Error(w, f.Callsign+": an STD from a scheduled airport and an STA to one are needed", http.StatusUnprocessableEntity)
 				return
+			}
+			var keys []string
+			if slices.Contains(managed, f.Origin) {
+				keys = append(keys, traffic.ManagedFlight{Flight: *f, Kind: "departure"}.Key())
+			}
+			if slices.Contains(managed, f.Destination) {
+				keys = append(keys, traffic.ManagedFlight{Flight: *f, Kind: "arrival"}.Key())
+			}
+			for _, k := range keys {
+				if taken[k] {
+					http.Error(w, fmt.Sprintf("%s is already scheduled (%s)", f.Callsign, k), http.StatusConflict)
+					return
+				}
+			}
+			if s.cc != nil && s.cc.byTail(f.Callsign) != nil {
+				http.Error(w, f.Callsign+" is already flying", http.StatusConflict)
+				return
+			}
+			for _, k := range keys {
+				taken[k] = true
 			}
 			if f.Type == "" {
 				f.Type = "A320"

@@ -47,6 +47,7 @@ type departureCtl interface {
 	TurnAfterDeparture(t traffic.DepartureTurn) bool
 	DirectTo(pos airport.LatLon, altFt, kts float64, fix airport.LatLon) error
 	FlyHeading(pos airport.LatLon, altFt, kts, heading, trueDeg float64) (traffic.Vector, error)
+	FlyHeadingTurn(pos airport.LatLon, altFt, kts, heading, trueDeg float64, turn string) (traffic.Vector, error)
 	AssignSpeed(pos airport.LatLon, altFt, kts float64) error
 	Expedite(on bool)
 	Handle(msg engine.Message) bool
@@ -78,9 +79,12 @@ type arrivalCtl interface {
 	DirectToJoin() error
 	DescendTo(altFt float64) error
 	DescendExpedited(fromFt, altFt, throughFt, kts float64) error
+	ClimbExpedited(fromFt, altFt, throughFt, kts float64) error
 	DirectTo(p airport.LatLon) (string, traffic.Vector, error)
 	DirectToFix(name string) (string, error)
 	FlyHeading(trueDeg float64) (traffic.Vector, error)
+	FlyHeadingTurn(trueDeg float64, turn string) (traffic.Vector, error)
+	FixesAhead() []string
 	JoinFinal(p airport.LatLon) (float64, traffic.Vector, error)
 	AssignSpeed(kts float64) (float64, error)
 	BaseDue() bool

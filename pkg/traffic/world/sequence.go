@@ -1275,8 +1275,80 @@ type sequenceView struct {
 	Arrive     []traffic.SequenceEntry    `json:"sequence"`
 }
 
+// departureSequenceView is a runway's departure order
+// (GET /api/sequence?icao=&kind=departure, VECTOR.PRO ask #96): Departures
+// as the runway works them (lined up, then at the holding points, each
+// numbered, behind whom, the interval and why); Taxiing, ours still taxiing
+// to it, the nearest first: not in the order yet.
+type departureSequenceView struct {
+	Runway     string                  `json:"runway"`
+	Departures []traffic.DepartureSlot `json:"departures"`
+	Taxiing    []taxiingDeparture      `json:"taxiing,omitempty"`
+}
+
+// taxiingDeparture is one of ours taxiing to its runway: End the runway end,
+// RemainingM its taxi still to go.
+type taxiingDeparture struct {
+	Callsign   string  `json:"callsign"`
+	End        string  `json:"end"`
+	RemainingM float64 `json:"remainingM"`
+}
+
+// departureSequences are icao's departure orders, by runway.
+func departureSequences(st *state, icao string) []departureSequenceView {
+	st.mu.Lock()
+	t, cc := st.towers, st.control
+	st.mu.Unlock()
+	by := map[string]*departureSequenceView{}
+	if t != nil {
+		for rwy, list := range t.departureOrders(icao) {
+			by[rwy] = &departureSequenceView{Runway: rwy, Departures: list}
+		}
+	}
+	if cc != nil {
+		var l *airport.Layout
+		if g, err := cc.graph(icao); err == nil && g != nil {
+			l = g.Layout
+		}
+		for _, it := range cc.snapshotItems() {
+			if it.dep == nil || it.ICAO != icao {
+				continue
+			}
+			it.mu.Lock()
+			v := it.view
+			it.mu.Unlock()
+			if v.State != traffic.TaxiTaxiing.String() || v.Runway == "" {
+				continue
+			}
+			rwy := v.Runway
+			if l != nil {
+				if rr, ok := runwayOf(l, v.Runway); ok {
+					rwy = rr.Name()
+				}
+			}
+			if by[rwy] == nil {
+				by[rwy] = &departureSequenceView{Runway: rwy, Departures: []traffic.DepartureSlot{}}
+			}
+			by[rwy].Taxiing = append(by[rwy].Taxiing, taxiingDeparture{Callsign: v.Tail, End: v.Runway, RemainingM: math.Round(v.TaxiRemainingM)})
+		}
+	}
+	out := []departureSequenceView{}
+	for _, v := range by {
+		sort.SliceStable(v.Taxiing, func(i, j int) bool { return v.Taxiing[i].RemainingM < v.Taxiing[j].RemainingM })
+		out = append(out, *v)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Runway < out[j].Runway })
+	return out
+}
+
 func registerSequence(mux *http.ServeMux, st *state) {
 	mux.HandleFunc("GET /api/sequence", func(w http.ResponseWriter, r *http.Request) {
+		// ?kind=departure: the departure order (#96 VECTOR.PRO); the
+		// landing sequence otherwise, as ever.
+		if strings.EqualFold(r.URL.Query().Get("kind"), "departure") {
+			writeJSON(w, departureSequences(st, strings.ToUpper(r.URL.Query().Get("icao"))))
+			return
+		}
 		st.mu.Lock()
 		q := st.sequences
 		st.mu.Unlock()

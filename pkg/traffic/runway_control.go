@@ -151,6 +151,11 @@ type RunwayClearances struct {
 	NoDelay map[string]float64 `json:"noDelay,omitempty"`
 	// NextArrival is the next arrival to land ("" none).
 	NextArrival string `json:"nextArrival,omitempty"`
+	// Departures is the order the runway takes its departures in: lined up
+	// first, then those at the holding points as they are worked (first
+	// come, a faster one on the same route first), each with the one it
+	// follows and the interval it needs behind it (VECTOR.PRO ask #96).
+	Departures []DepartureSlot `json:"departures,omitempty"`
 	// Why each departure or crossing still waits.
 	Waiting map[string]string `json:"waiting,omitempty"`
 }
@@ -853,6 +858,7 @@ func (r *RunwayController) Decide(now time.Time, users []RunwayUser) RunwayClear
 			}
 		}
 	}
+	out.Departures = r.departureOrder(now, ourLinedUp, holding, out.Waiting)
 	// Cleared with the next arrival close behind: told so, to roll at once.
 	if nextArrName != "" && !nextArrUser.Other && nextArrUser.Established && nextArrUser.DistanceNM <= r.opts.NoDelayNM {
 		for _, cs := range out.Takeoff {
