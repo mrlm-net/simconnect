@@ -379,6 +379,12 @@ func (r *remoteArr) FlyHeadingTurn(trueDeg float64, turn string) (traffic.Vector
 	return o0, err
 }
 
+func (r *remoteArr) FixesAhead() []string {
+	var o0 []string
+	r.c.dropped(r.c.call(r.t, "FixesAhead", []any{}, &o0))
+	return o0
+}
+
 func (r *remoteArr) JoinFinal(p airport.LatLon) (float64, traffic.Vector, error) {
 	var o0 float64
 	var o1 traffic.Vector

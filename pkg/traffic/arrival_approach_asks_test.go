@@ -3,6 +3,7 @@ package traffic
 import (
 	"errors"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
@@ -319,4 +320,39 @@ func TestArrivalDirectToFinalFix(t *testing.T) {
 	if _, err := ctl.DirectToFix("RW24"); !errors.Is(err, ErrFixNotAhead) {
 		t.Errorf("RW24: %v, want ErrFixNotAhead", err)
 	}
+}
+
+// The fixes a direct by name takes (VECTOR.PRO ask #97, EDDM: MAGAT still
+// listed after a heading vector, refused "no such fix ahead"): after a
+// heading, each one listed is taken (or refused only for its turn onto the
+// final), and the fix the vector skipped is no longer listed.
+func TestArrivalFixesAheadAfterVector(t *testing.T) {
+	vectored := func() *ArrivalController {
+		ctl, _ := lkprArrivalAt(t, "24", nil, 9000, math.NaN())
+		if _, err := ctl.FlyHeadingTurn(math.Mod(ctl.last.Heading+40, 360), ""); err != nil {
+			t.Fatal(err)
+		}
+		return ctl
+	}
+	ctl, _ := lkprArrivalAt(t, "24", nil, 9000, math.NaN())
+	before := ctl.FixesAhead()
+	after := vectored().FixesAhead()
+	if len(before) == 0 || len(after) == 0 {
+		t.Fatalf("fixes ahead: before %v, after %v", before, after)
+	}
+	dropped := 0
+	for _, n := range before {
+		if !slices.Contains(after, n) {
+			dropped++
+		}
+	}
+	if dropped == 0 {
+		t.Errorf("the vector skipped no fix: before %v, after %v", before, after)
+	}
+	for _, n := range after {
+		if _, err := vectored().DirectToFix(n); err != nil && !errors.Is(err, ErrFinalTurn) {
+			t.Errorf("listed %s after the vector, refused: %v", n, err)
+		}
+	}
+	t.Logf("before %v, after the vector %v", before, after)
 }

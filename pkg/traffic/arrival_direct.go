@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
@@ -71,7 +72,7 @@ var ErrFixNotAhead = errors.New("traffic: no such fix ahead on its route")
 func (c *ArrivalController) DirectToFix(name string) (fix string, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.flyingProc || c.proc == nil || c.req.Circuit != nil || len(c.corners) < 3 {
+	if !c.flyingProc || c.proc == nil || c.req.Circuit != nil || len(c.corners) < 2 {
 		return "", ErrNotOnProcedure
 	}
 	if c.holding != nil {
@@ -79,8 +80,8 @@ func (c *ArrivalController) DirectToFix(name string) (fix string, err error) {
 	}
 	pos := c.last.Position
 	final := len(c.corners) - 2 // align and join: the final, kept
-	k := c.cornerAhead()
-	if pos == (airport.LatLon{}) || k >= final {
+	k, before := c.beforeFinal(pos, c.cornerAhead())
+	if pos == (airport.LatLon{}) || !before {
 		return "", ErrNotOnProcedure
 	}
 	for j := k; j < final; j++ {
@@ -194,6 +195,55 @@ func (c *ArrivalController) directToFinalFix(pos airport.LatLon, name string) (s
 	return ident, true, nil
 }
 
+// FixesAhead are the named fixes a direct by name (DirectToFix) takes now:
+// those of its route ahead before the final, then the final's own ahead of
+// it outside the join point (VECTOR.PRO ask #97: a fix left behind by a
+// heading vector stayed listed in ControlView.airFixes and was refused).
+// Nil when it is not flying its procedure (in a hold, in a circuit, not
+// yet handed over): a host shows what it shows otherwise.
+func (c *ArrivalController) FixesAhead() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.flyingProc || c.proc == nil || c.req.Circuit != nil || c.holding != nil || len(c.corners) < 2 || c.plan == nil {
+		return nil
+	}
+	pos := c.last.Position
+	if pos == (airport.LatLon{}) {
+		return nil
+	}
+	out := []string{}
+	final := len(c.corners) - 2
+	k, before := c.beforeFinal(pos, c.cornerAhead())
+	if !before {
+		return out
+	}
+	for j := k; j < final; j++ {
+		if n := c.cornerName(j); n != "" {
+			out = append(out, n)
+		}
+	}
+	// The final's fixes still ahead of it (directToFinalFix's).
+	t := c.plan.End.LandingThreshold()
+	fLat, fLon := calc.DisplaceByHeading(t.Lat, t.Lon, math.Mod(c.plan.End.Heading+180, 360), 30*1852)
+	along := func(p airport.LatLon) float64 {
+		return calc.AlongTrackMeters(t.Lat, t.Lon, fLat, fLon, p.Lat, p.Lon) / 1852
+	}
+	join := c.corners[len(c.corners)-1]
+	joinNM, posNM := along(airport.LatLon{Lat: join.Latitude, Lon: join.Longitude}), along(pos)
+	for _, n := range c.req.Procedure {
+		if n.Ident == "" || n.Kind == "R" || slices.Contains(out, n.Ident) {
+			continue
+		}
+		if math.Abs(calc.CrossTrackMeters(t.Lat, t.Lon, fLat, fLon, n.Position.Lat, n.Position.Lon))/1852 > finalFixOffNM {
+			continue
+		}
+		if nm := along(n.Position); nm >= joinNM+0.5 && nm < posNM-0.5 {
+			out = append(out, n.Ident)
+		}
+	}
+	return out
+}
+
 // headingLegNM is how far a heading is flown with nothing further said: long
 // enough to be vectored off it first, and then back on its route.
 const headingLegNM = 30.0
@@ -217,7 +267,7 @@ func (c *ArrivalController) FlyHeadingTurn(trueDeg float64, turn string) (Vector
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.flyingProc || c.proc == nil || c.req.Circuit != nil || len(c.corners) < 3 {
+	if !c.flyingProc || c.proc == nil || c.req.Circuit != nil || len(c.corners) < 2 {
 		return Vector{}, ErrNotOnProcedure
 	}
 	if c.holding != nil {
@@ -225,8 +275,8 @@ func (c *ArrivalController) FlyHeadingTurn(trueDeg float64, turn string) (Vector
 	}
 	pos := c.last.Position
 	final := len(c.corners) - 2
-	k := c.cornerAhead()
-	if pos == (airport.LatLon{}) || k >= final {
+	k, before := c.beforeFinal(pos, c.cornerAhead())
+	if pos == (airport.LatLon{}) || !before {
 		return Vector{}, ErrNotOnProcedure
 	}
 	kts := c.last.GroundSpeed
@@ -376,7 +426,7 @@ func (c *ArrivalController) JoinFinal(p airport.LatLon) (nm float64, v Vector, e
 func (c *ArrivalController) AssignSpeed(kts float64) (float64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.flyingProc || c.proc == nil || c.req.Circuit != nil || len(c.corners) < 3 {
+	if !c.flyingProc || c.proc == nil || c.req.Circuit != nil || len(c.corners) < 2 {
 		return 0, ErrNotOnProcedure
 	}
 	if c.holding != nil {
@@ -384,8 +434,8 @@ func (c *ArrivalController) AssignSpeed(kts float64) (float64, error) {
 	}
 	pos := c.last.Position
 	final := len(c.corners) - 2
-	k := c.cornerAhead()
-	if pos == (airport.LatLon{}) || k >= final {
+	k, before := c.beforeFinal(pos, c.cornerAhead())
+	if pos == (airport.LatLon{}) || !before {
 		return 0, ErrNotOnProcedure
 	}
 	minKts := MinProcedureSpeedKts
@@ -399,6 +449,9 @@ func (c *ArrivalController) AssignSpeed(kts float64) (float64, error) {
 	plain := append([]types.SIMCONNECT_DATA_WAYPOINT(nil), c.corners[k:]...)
 	for i := range plain[:final-k] {
 		plain[i].KtsSpeed = set
+	}
+	if k == final {
+		plain[0].KtsSpeed = set // only the final ahead: the speed on the way to it (#97)
 	}
 	vectors, vectored := c.vectors, c.vectored
 	if err := c.reroute(pos, plain, append([]string(nil), c.cornerNames[k:]...)); err != nil {

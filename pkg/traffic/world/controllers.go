@@ -84,6 +84,7 @@ type arrivalCtl interface {
 	DirectToFix(name string) (string, error)
 	FlyHeading(trueDeg float64) (traffic.Vector, error)
 	FlyHeadingTurn(trueDeg float64, turn string) (traffic.Vector, error)
+	FixesAhead() []string
 	JoinFinal(p airport.LatLon) (float64, traffic.Vector, error)
 	AssignSpeed(kts float64) (float64, error)
 	BaseDue() bool

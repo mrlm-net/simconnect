@@ -1148,7 +1148,7 @@ func (c *ArrivalController) DescendTo(altFt float64) error {
 func (c *ArrivalController) DescendExpedited(fromFt, altFt, throughFt, kts float64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.flyingProc || c.proc == nil || len(c.proc.Waypoints) < 3 {
+	if !c.flyingProc || c.proc == nil || len(c.proc.Waypoints) < 2 {
 		return ErrNotOnProcedure
 	}
 	if c.holding != nil {
@@ -1157,8 +1157,18 @@ func (c *ArrivalController) DescendExpedited(fromFt, altFt, throughFt, kts float
 	wps := c.proc.Waypoints
 	final := len(wps) - 2
 	next := c.procWaypoint(wps[:final])
-	if next >= final || c.last.Position == (airport.LatLon{}) {
+	if c.last.Position == (airport.LatLon{}) {
 		return ErrNotOnProcedure
+	}
+	if next >= final {
+		// Only the final ahead, still short of it (#97): to the level, then
+		// down to the final.
+		if err := c.levelBeforeFinal(fromFt, altFt, throughFt, kts); err != nil {
+			return err
+		}
+		c.climbFt = 0
+		c.note(fmt.Sprintf("descend to %.0f ft", altFt), nil)
+		return nil
 	}
 	lower := func(chain []types.SIMCONNECT_DATA_WAYPOINT, end int) []types.SIMCONNECT_DATA_WAYPOINT {
 		out := append([]types.SIMCONNECT_DATA_WAYPOINT(nil), chain...)

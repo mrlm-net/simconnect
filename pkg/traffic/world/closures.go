@@ -2,6 +2,8 @@ package world
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"slices"
@@ -93,6 +95,40 @@ func (w *World) UseRunway(icao, end string) {
 	}
 }
 
+// ErrRunwayClosed: a runway made the runway in use (SetRunwayInUse) is
+// closed; ErrNoSuchRunway: the airport has no such runway end.
+var (
+	ErrRunwayClosed = errors.New("runway closed")
+	ErrNoSuchRunway = errors.New("no such runway")
+)
+
+// SetRunwayInUse is UseRunway refusing what the airport could not use:
+// ErrNoSuchRunway for an end its layout (when loaded) has not, ErrRunwayClosed
+// for one closed (CloseRunway), nothing changed (VECTOR.PRO ask #94: a closed
+// end was kept and answered, while the field used another). "" gives the
+// runway in use back to the wind.
+func (w *World) SetRunwayInUse(icao, end string) error {
+	icao, end = strings.ToUpper(strings.TrimSpace(icao)), strings.ToUpper(strings.TrimSpace(end))
+	if end != "" {
+		lim := nav.RunwayLimits{Closed: w.st.core.closed(icao)}
+		// Closed by either end: the runway is (nav: closedRunway).
+		name, closed := end, lim.ClosedEnd(end)
+		if l, ok := w.st.cache.Layout(icao); ok && l != nil {
+			r, _, ok := l.RunwayEnd(end)
+			if !ok {
+				return fmt.Errorf("%w: %s has no runway %s", ErrNoSuchRunway, icao, end)
+			}
+			name = r.Primary.Name + "/" + r.Secondary.Name
+			closed = lim.ClosedEnd(r.Primary.Name) || lim.ClosedEnd(r.Secondary.Name)
+		}
+		if closed {
+			return fmt.Errorf("%w: runway %s at %s is closed", ErrRunwayClosed, name, icao)
+		}
+	}
+	w.UseRunway(icao, end)
+	return nil
+}
+
 // usedRunway is the runway end made the runway in use at icao ("" none).
 func (k *core) usedRunway(icao string) string {
 	c := k.closures()
@@ -174,7 +210,7 @@ func registerClosures(mux *http.ServeMux, w *World) {
 		writeJSON(rw, map[string]any{"closed": w.ClosedRunways(req.ICAO)})
 	})
 	// POST /api/runway-use {icao, runway}: the runway in use set ("" back
-	// to the wind).
+	// to the wind); a closed runway or one the airport has not is refused.
 	mux.HandleFunc("POST /api/runway-use", func(rw http.ResponseWriter, r *http.Request) {
 		var req struct {
 			ICAO   string `json:"icao"`
@@ -184,7 +220,16 @@ func registerClosures(mux *http.ServeMux, w *World) {
 			http.Error(rw, "icao needed", http.StatusBadRequest)
 			return
 		}
-		w.UseRunway(req.ICAO, req.Runway)
+		// A closed runway, or one the airport has not, is refused, nothing
+		// changed (409, 404), as the field would not use it (#94 VECTOR.PRO).
+		if err := w.SetRunwayInUse(req.ICAO, req.Runway); err != nil {
+			code := http.StatusConflict
+			if errors.Is(err, ErrNoSuchRunway) {
+				code = http.StatusNotFound
+			}
+			http.Error(rw, err.Error(), code)
+			return
+		}
 		writeJSON(rw, map[string]any{"use": w.st.core.usedRunway(req.ICAO)})
 	})
 }

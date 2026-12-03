@@ -2513,6 +2513,11 @@ func (cc *controlCenter) views() []ControlView {
 				v.AirRoute = it.arr.ProcedureRoute()
 			}
 			v.AirFixes = fixesAhead(fixes, v.AirRoute)
+			// Only those a direct by name takes now: none left behind by a
+			// vector (#97 VECTOR.PRO), the final's own while ahead (#92).
+			if names := it.arr.FixesAhead(); names != nil {
+				v.AirFixes = slices.DeleteFunc(v.AirFixes, func(f airFix) bool { return !slices.Contains(names, f.Ident) })
+			}
 			// Going around: the circuit's track points back to the final.
 			v.AirFixes = append(v.AirFixes, goAroundFixes(it.arr.CircuitFixes(), it.circuit != nil)...)
 			// On the final, the procedure flown: the line to the
