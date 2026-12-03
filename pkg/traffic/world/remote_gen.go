@@ -208,6 +208,12 @@ func (r *remoteDep) FlyHeading(pos airport.LatLon, altFt float64, kts float64, h
 	return o0, err
 }
 
+func (r *remoteDep) FlyHeadingTurn(pos airport.LatLon, altFt float64, kts float64, heading float64, trueDeg float64, turn string) (traffic.Vector, error) {
+	var o0 traffic.Vector
+	err := r.c.call(r.t, "FlyHeadingTurn", []any{pos, altFt, kts, heading, trueDeg, turn}, &o0)
+	return o0, err
+}
+
 func (r *remoteDep) AssignSpeed(pos airport.LatLon, altFt float64, kts float64) error {
 	err := r.c.call(r.t, "AssignSpeed", []any{pos, altFt, kts})
 	return err
@@ -343,6 +349,11 @@ func (r *remoteArr) DescendExpedited(fromFt float64, altFt float64, throughFt fl
 	return err
 }
 
+func (r *remoteArr) ClimbExpedited(fromFt float64, altFt float64, throughFt float64, kts float64) error {
+	err := r.c.call(r.t, "ClimbExpedited", []any{fromFt, altFt, throughFt, kts})
+	return err
+}
+
 func (r *remoteArr) DirectTo(p airport.LatLon) (string, traffic.Vector, error) {
 	var o0 string
 	var o1 traffic.Vector
@@ -359,6 +370,12 @@ func (r *remoteArr) DirectToFix(name string) (string, error) {
 func (r *remoteArr) FlyHeading(trueDeg float64) (traffic.Vector, error) {
 	var o0 traffic.Vector
 	err := r.c.call(r.t, "FlyHeading", []any{trueDeg}, &o0)
+	return o0, err
+}
+
+func (r *remoteArr) FlyHeadingTurn(trueDeg float64, turn string) (traffic.Vector, error) {
+	var o0 traffic.Vector
+	err := r.c.call(r.t, "FlyHeadingTurn", []any{trueDeg, turn}, &o0)
 	return o0, err
 }
 

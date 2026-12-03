@@ -7,6 +7,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- Traffic: approach climbs an arrival. `POST /api/approach/{icao}/{callsign}/climb` with `{"ft":5000}` is "climb to 5000 feet" (after a go-around, to stop a descent, for separation), with `"expedite"` and `"throughFt"` as `descend` takes them; on its STAR (`ArrivalController.ClimbTo`, `ClimbExpedited`) the rest of the STAR is flown at that level until a descent, the final's points untouched, and a route re-planned on the way up keeps the climb; en route on a staffed approach it climbs on its waypoints. A level not above it is refused. Before, `climb` answered `unknown action climb`
+- Traffic: a turn direction on a heading, "turn left heading 270" (Doc 4444 12.4.1.3): `"turn":"left"|"right"` in the approach body of `heading`, `?turn=` on `/api/control/{id}/heading` for a departure handed over, and on an en route arrival. It turns that way, the long way round on the points of a standard turn when that is the way; none told, the shorter turn as before. `traffic.ParseTurn`, `TurnLeft`, `TurnRight`, `ErrTurn` (400 on the routes), `ArrivalController.FlyHeadingTurn`, `TaxiController.FlyHeadingTurn`, `TurnArcPoints`
+- Traffic: direct to a fix of the final by name. `ControlView.airFixes` lists an arrival's intermediate and final approach fixes (LKPR `CI24`, `FF24`; LROP `FF26L`), and `direct {"fix":"FF24"}` refused them as "no such fix ahead". It now flies there and the final on from it, the turn onto the final at most 90° at an IF and 30° at the FAF (PANS-OPS, Doc 8168 Vol II, `FinalFixMaxTurnDeg`, `FAFMaxTurnDeg`); a sharper turn is refused with `traffic.ErrFinalTurn`, a fix inside the join point with `traffic.ErrFixInsideJoin`, each saying why
+- Traffic: the phrase route words what the POST would say with its qualifiers. `GET /api/control/{id}/clearance/phrase?runway=06&sid=&level=5000` is the departure clearance as amended ("VENO 4E departure, … runway 06, climb via SID to 5000 feet"), nothing applied, refused (422) as the POST would refuse it; before, it was the clearance as filed. `heading/phrase?heading=270&turn=left` and `climb/phrase?level=` say a departure's heading and climb
+
 ## [0.209.1] - 2026-12-03
 
 ### Tests

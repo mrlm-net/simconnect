@@ -17,7 +17,7 @@ import (
 // arrival is in the landing sequence long before the handover at its STAR
 // entry (enroute.go), and until then it has no arrival controller. On a
 // staffed approach the player may give it a speed, a heading and a level
-// all the same: approach's actions "speed", "heading" and "descend" are
+// all the same: approach's actions "speed", "heading", "descend" and "climb" are
 // flown by MSFS AI on its waypoint chain, the one paceEnroute and the
 // conflict watch already change in flight, from where the aircraft is. Its
 // route as flown (e.route) is what the conflict watch predicts it on and
@@ -34,12 +34,16 @@ import (
 // the player's: paceEnroute leaves its speed alone.
 
 // enrouteToldActions are the approach actions an en route arrival takes.
-var enrouteToldActions = []string{"speed", "heading", "descend"}
+var enrouteToldActions = []string{"speed", "heading", "descend", "climb"}
 
 // enrouteHeadingLegNM is how far a heading is flown with nothing further
 // said, as on a STAR (traffic: headingLegNM): then own navigation, direct
 // to the named point of its route nearest there.
 const enrouteHeadingLegNM = 30.0
+
+// enrouteClimbFPM: the rate an en route arrival told to climb climbs at
+// (traffic's climbOnFPM; told to expedite, half as fast again).
+const enrouteClimbFPM = 2000.0
 
 // enrouteLegEndNM: "resume own navigation" is said this near the end of
 // the heading's leg (or once it is past it).
@@ -164,7 +168,13 @@ func (q *sequences) enrouteAction(icao, callsign, action string, kts, ft float64
 			return true, errors.New("heading needs a magnetic heading, 1 to 360")
 		}
 		hdg := math.Mod(sp.heading-mv+360, 360)
-		lat, lon := calc.DisplaceByHeading(a.Position.Lat, a.Position.Lon, hdg, enrouteHeadingLegNM*1852)
+		// Told a way to turn: the long way round on the points of its turn.
+		arc := traffic.TurnArcPoints(a.Position, a.Heading, hdg, sp.turn, a.GroundKts)
+		from := a.Position
+		if len(arc) > 0 {
+			from = arc[len(arc)-1]
+		}
+		lat, lon := calc.DisplaceByHeading(from.Lat, from.Lon, hdg, enrouteHeadingLegNM*1852)
 		end := airport.LatLon{Lat: lat, Lon: lon}
 		// Back on its route at the named point nearest the leg's end.
 		k, fix, best := -1, "", math.Inf(1)
@@ -184,11 +194,22 @@ func (q *sequences) enrouteAction(icao, callsign, action string, kts, ft float64
 		if told.levelFt > 0 {
 			alt = told.levelFt
 		}
-		next = append([]traffic.RoutePoint{here, {Position: end, AltFt: alt}}, ahead[k:]...)
+		next = []traffic.RoutePoint{here}
+		for _, p := range arc {
+			next = append(next, traffic.RoutePoint{Position: p, AltFt: alt})
+		}
+		next = append(append(next, traffic.RoutePoint{Position: end, AltFt: alt}), ahead[k:]...)
 		told.resumeAt, told.resumeFix = end, fix
-		v := traffic.Vector{HeadingDeg: hdg, Turn: traffic.TurnTo(a.Heading, hdg)}
+		turn := sp.turn
+		if turn == "" {
+			turn = traffic.TurnTo(a.Heading, hdg)
+		}
+		v := traffic.Vector{HeadingDeg: hdg, Turn: turn}
 		said = traffic.Vectored(callsign, v, mv)
 		what = "heading " + traffic.HeadingSaid(hdg, mv)
+		if sp.turn != "" {
+			what = "turn " + sp.turn + " " + what
+		}
 	case "descend":
 		if ft <= 0 {
 			return true, errors.New("descend needs a level in feet")
@@ -207,6 +228,29 @@ func (q *sequences) enrouteAction(icao, callsign, action string, kts, ft float64
 		next = descentAlong(next, ft, (a.AltFt-ft)/perNM)
 		said = traffic.Descend(traffic.PosApproach, callsign, ft, ta)
 		what = "descend to " + traffic.LevelSaidAbove(ft, ta)
+		if sp.expedite {
+			said = traffic.Expedited(said, throughSaid(sp.throughFt, ta))
+			what = "expedite " + what
+		}
+	case "climb":
+		// Climb and maintain, from where it is (#91 VECTOR.PRO).
+		if ft <= 0 {
+			return true, errors.New("climb needs a level in feet")
+		}
+		if ft <= a.AltFt+100 {
+			return true, fmt.Errorf("at %.0f ft: %.0f ft is no climb", a.AltFt, ft)
+		}
+		if t := sp.throughFt; t > 0 && (t >= ft || t <= a.AltFt) {
+			return true, fmt.Errorf("at %.0f ft, climbing to %.0f ft: %.0f ft is not on the way", a.AltFt, ft, t)
+		}
+		told.levelFt = ft
+		fpm := enrouteClimbFPM
+		if sp.expedite {
+			fpm *= 1.5
+		}
+		next = descentAlong(next, ft, (ft-a.AltFt)/(fpm*60/math.Max(a.GroundKts, 150)))
+		said = traffic.Climb(traffic.PosApproach, callsign, ft, ta)
+		what = "climb to " + traffic.LevelSaidAbove(ft, ta)
 		if sp.expedite {
 			said = traffic.Expedited(said, throughSaid(sp.throughFt, ta))
 			what = "expedite " + what
@@ -235,7 +279,7 @@ func (q *sequences) enrouteAction(icao, callsign, action string, kts, ft float64
 	e.route, e.told, e.pacedKts = next, &told, 0
 	e.playerAt = q.cc.clock.Now()
 	switch action {
-	case "descend":
+	case "descend", "climb":
 		e.clearedFt = ft
 	case "speed":
 		e.speedCleared = true

@@ -3,7 +3,9 @@ package world
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,8 +68,8 @@ func (it *controlled) ident() error {
 	return nil
 }
 
-// instructionSaid is what squawk, ident, a departure's direct ?fix= and
-// heading ?present=1 would say (GET /api/control/{id}/{action}/phrase), with
+// instructionSaid is what squawk, ident, a departure's direct ?fix=,
+// heading ?present=1, heading ?heading=&turn= and climb ?level= would say (GET /api/control/{id}/{action}/phrase), with
 // q their query; ok false for any other action. Nothing to say (no valid
 // code, no fix) is an empty transmission.
 func (it *controlled) instructionSaid(action string, q url.Values) (traffic.Transmission, bool) {
@@ -86,6 +88,44 @@ func (it *controlled) instructionSaid(action string, q url.Values) (traffic.Tran
 		return traffic.Transmission{}, true
 	case action == "heading" && it.dep != nil && q.Get("present") == "1":
 		return traffic.PresentHeading(traffic.PosDeparture, it.Tail, ""), true
+	case action == "heading" && it.dep != nil && q.Has("heading"):
+		// "turn left heading 270": the way told, else the shorter turn
+		// from the heading it flies.
+		hdg, err := strconv.ParseFloat(q.Get("heading"), 64)
+		turn, terr := traffic.ParseTurn(q.Get("turn"))
+		if err != nil || hdg < 1 || hdg > 360 || terr != nil {
+			return traffic.Transmission{}, true
+		}
+		mv := it.cc.magVar(it.ICAO)
+		trueDeg := math.Mod(hdg-mv+360, 360)
+		if turn == "" {
+			it.mu.Lock()
+			now, id := it.view.Heading, it.objectID
+			it.mu.Unlock()
+			if it.cc.world != nil {
+				for _, a := range it.cc.world.Aircraft() {
+					if a.ObjectID == id && id != 0 {
+						now = a.Heading
+					}
+				}
+			}
+			turn = traffic.TurnTo(now, trueDeg)
+		}
+		t := traffic.Vectored(it.Tail, traffic.Vector{HeadingDeg: trueDeg, Turn: turn}, mv)
+		t.Position = traffic.PosDeparture
+		return t, true
+	case action == "climb" && it.dep != nil && q.Has("level"):
+		ft, err := strconv.ParseFloat(q.Get("level"), 64)
+		if err != nil || ft <= 0 {
+			return traffic.Transmission{}, true
+		}
+		through, _ := strconv.ParseFloat(q.Get("through"), 64)
+		ta := it.cc.taOf(it.ICAO)
+		t := traffic.Climb(traffic.PosDeparture, it.Tail, ft, ta)
+		if through > 0 || q.Get("expedite") == "1" {
+			t = traffic.Expedited(t, throughSaid(through, ta))
+		}
+		return t, true
 	}
 	return traffic.Transmission{}, false
 }

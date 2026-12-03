@@ -667,13 +667,23 @@ func noClimb(chain []types.SIMCONNECT_DATA_WAYPOINT, fromFt float64) {
 // aircraft is, or on a go-around's climb the level it climbs to. c.mu held.
 func (c *ArrivalController) climbCap() float64 {
 	alt := c.altitudeNow()
+	top := alt
 	if c.goAroundFt > 0 && alt > 0 {
 		if alt < c.goAroundFt-goAroundLevelMarginFt {
-			return c.goAroundFt
+			top = c.goAroundFt
+		} else {
+			c.goAroundFt = 0 // reached: as any other
 		}
-		c.goAroundFt = 0 // reached: as any other
 	}
-	return alt
+	// A controller's climb (ClimbTo), on the way up: the level cleared to.
+	if c.climbFt > 0 && alt > 0 {
+		if alt < c.climbFt-goAroundLevelMarginFt {
+			top = math.Max(top, c.climbFt)
+		} else {
+			c.climbFt = 0
+		}
+	}
+	return top
 }
 
 // goAroundLevelMarginFt: a go-around this close below its level has reached it.
@@ -1174,6 +1184,7 @@ func (c *ArrivalController) DescendExpedited(fromFt, altFt, throughFt, kts float
 			c.corners = append(append([]types.SIMCONNECT_DATA_WAYPOINT(nil), c.corners[:k]...), lower(c.corners[k:], len(c.corners)-2-k)...)
 		}
 	}
+	c.climbFt = 0 // a climb told before: down now
 	c.note(fmt.Sprintf("descend to %.0f ft", altFt), nil)
 	return nil
 }

@@ -578,6 +578,7 @@ func missedWaypoints(points []airport.NavPoint, minFt float64) ([]types.SIMCONNE
 // after its go-around and turned base ahead of the one it followed).
 func (c *ArrivalController) newApproach(levelFt float64) {
 	c.dogLegs, c.dogLeg, c.goAroundFt, c.spacingSaid = 0, nil, levelFt, 0
+	c.climbFt = 0 // a controller's climb before: the missed approach's level now
 }
 
 // GoAroundRejoinMinNM: a STAR point this far or more off the extended

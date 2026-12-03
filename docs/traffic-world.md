@@ -74,6 +74,8 @@ A transmission (`traffic.Transmission`) has everything a voice needs: the text, 
   - `Controller`: the transmission, with the same intent, params and phraseology (runway, taxi route, wind, the traffic to line up behind, FAA wording at US airports);
   - `Readback`: the crew's readback, or nil when there is none.
 
+  The query qualifiers the POST takes word it the same way: an amended departure clearance (`?runway=&sid=&level=`), a departure's heading with its turn (`?heading=270&turn=left`) and climb (`?level=&expedite=&through=`).
+
   A clearance given with `Clear` is said on the radio as the automatic controllers' are, readback included (`GET /api/radio`).
 - An arrival's `ControlView.Sequence` is its place in its airport's landing sequence: number, leader, spacing, minimum. It is the same entry `/api/sequence` gives.
 - `PlaceUser(icao, stand)` (`POST /api/user/place`) puts the user aircraft on a stand, where and as an aircraft parks there: a scenario's start. It refuses while the aircraft flies, moves (over 1 kt) or runs an engine, and when one of ours holds the stand or an aircraft is in the way; each refusal is its own error (`ErrUserAirborne`, `ErrUserMoving`, `ErrUserEngines`, `ErrStandOccupied`).
@@ -233,7 +235,7 @@ The World keeps one `nav.RunwaySelector` per airport ([Keeping the runway in use
 
 - **Emergencies:** `Priority(tail, on)` and `PriorityFor(tail, kind)` give an aircraft priority (the user aircraft with `tail` ""), and `POST /api/emergency` has one of ours declare one. See [Emergencies & Scenarios](traffic-emergencies.md).
 - **Scenarios:** `StartScenario(sc, hooks)` plays a scripted situation around the traffic. See [Emergencies & Scenarios](traffic-emergencies.md#scenarios).
-- **Staffed stations:** `SetStaffed(list)` hands chosen ATC stations to a human controller. See [ATC Game & Staffed Stations](atc-game.md). With approach staffed, the player may give an arrival still en route, before its STAR entry, a speed, a heading or a level (`POST /api/approach/{icao}/{callsign}/{speed|heading|descend}`); it flies them on its en-route waypoints and is handed over at the entry as before.
+- **Staffed stations:** `SetStaffed(list)` hands chosen ATC stations to a human controller. See [ATC Game & Staffed Stations](atc-game.md). With approach staffed, the player may give an arrival still en route, before its STAR entry, a speed, a heading or a level (`POST /api/approach/{icao}/{callsign}/{speed|heading|descend|climb}`); it flies them on its en-route waypoints and is handed over at the entry as before.
 
 ## Stands and stand rules
 

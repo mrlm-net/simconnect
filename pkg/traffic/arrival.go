@@ -339,6 +339,10 @@ type ArrivalController struct {
 	// route re-planned on the way up keeps it (noClimb would hold it where
 	// it is; live, TVS354 levelled at 1400 ft at LKPR). 0 once reached.
 	goAroundFt float64
+	// climbFt: the level a controller's climb clears it to (ClimbTo, MSL),
+	// until reached: kept by a route re-planned on the way up, as
+	// goAroundFt. 0 once reached.
+	climbFt float64
 	// gaStreams: the ways in of the others to its runway, for the side of
 	// its go-around circuit (SetGoAroundStreams).
 	gaStreams [][]airport.LatLon
@@ -754,6 +758,9 @@ func (c *ArrivalController) onPosition(m arrivalMonitor) {
 	// at the level later, from below, climbing it back up).
 	if c.goAroundFt > 0 && m.AGL > 0 && m.AGL+convert.MetersToFeet(c.req.Graph.Layout.Altitude) >= c.goAroundFt-goAroundLevelMarginFt {
 		c.goAroundFt = 0
+	}
+	if c.climbFt > 0 && m.AGL > 0 && m.AGL+convert.MetersToFeet(c.req.Graph.Layout.Altitude) >= c.climbFt-goAroundLevelMarginFt {
+		c.climbFt = 0
 	}
 	if m.AGL < 15 { // on the ground: in the ground picture (#334)
 		pos, hdg := airport.LatLon{Lat: m.Latitude, Lon: m.Longitude}, m.Heading

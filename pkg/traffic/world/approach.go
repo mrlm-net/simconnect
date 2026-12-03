@@ -24,12 +24,14 @@ import (
 // hold: hold now at the STAR's hold fix, on the stack; release: leave the
 // hold; slow: lose another minute by speed and stretching; direct: direct
 // to the join point on the final; heading: fly a magnetic heading off the route
-// (#1414); goaround: go around. On a staffed approach, speed, heading and
-// descend work on an arrival still en route too (#1419, enroute_told.go).
+// (#1414), turning left or right if told ({"turn":"left"}); climb: climb to
+// a level and maintain it ({"ft":5000}); goaround: go around. On a staffed
+// approach, speed, heading, climb and descend work on an arrival still en
+// route too (#1419, enroute_told.go).
 
 // unsequencedActions are the approach actions an arrival not (yet) in the
 // sequence can be given: direct only to a point, joining the final needs a runway.
-var unsequencedActions = []string{"speed", "heading", "descend", "direct"}
+var unsequencedActions = []string{"speed", "heading", "descend", "climb", "direct"}
 
 // approachSlowBy is what one "slow" asks the arrival to lose.
 const approachSlowBy = time.Minute
@@ -89,6 +91,9 @@ type spacing struct {
 	// flies; fix: action "direct" is to this fix of its route, by name.
 	present bool
 	fix     string
+	// turn: action "heading" turns this way, traffic.TurnLeft or
+	// traffic.TurnRight; "" the shorter turn.
+	turn string
 }
 
 // approachSpace has callsign lose delay within withinNM, before it meets
@@ -350,11 +355,14 @@ func (q *sequences) approachDo(icao, callsign, action string, at *airport.LatLon
 		}
 		mv := q.cc.magVar(icao)
 		var v traffic.Vector
-		if err := send(func() (err error) { v, err = it.arr.FlyHeading(sp.heading - mv); return err }); err != nil {
+		if err := send(func() (err error) { v, err = it.arr.FlyHeadingTurn(sp.heading-mv, sp.turn); return err }); err != nil {
 			return err
 		}
 		it.say(traffic.Vectored(callsign, v, mv))
 		told = "heading " + traffic.HeadingSaid(v.HeadingDeg, mv)
+		if sp.turn != "" {
+			told = "turn " + sp.turn + " " + told
+		}
 		q.cc.log.printf("%-6s approach: %s", callsign, told)
 	case "descend":
 		// A level on its STAR (#1164): only down, from where it is.
@@ -383,6 +391,40 @@ func (q *sequences) approachDo(icao, callsign, action string, at *airport.LatLon
 		ta := q.cc.taOf(icao)
 		said := traffic.Descend(traffic.PosApproach, callsign, ft, ta)
 		told = "descend to " + traffic.LevelSaidAbove(ft, ta)
+		if sp.expedite {
+			said = traffic.Expedited(said, throughSaid(sp.throughFt, ta))
+			told = "expedite " + told
+		}
+		it.say(said)
+		q.cc.log.printf("%-6s approach: %s (on the map)", callsign, told)
+	case "climb":
+		// Climb and maintain (#91 VECTOR.PRO): up from where it is, a
+		// level its STAR is then flown at until told to descend.
+		if ft <= 0 {
+			return errors.New("climb needs a level in feet")
+		}
+		alt, gs, id := 0.0, 0.0, it.object()
+		for _, a := range q.cc.world.Aircraft() {
+			if a.ObjectID == id {
+				alt, gs = a.AltFt, a.GroundKts
+			}
+		}
+		if alt > 0 && ft <= alt+100 {
+			return fmt.Errorf("at %.0f ft: %.0f ft is no climb", alt, ft)
+		}
+		if t := sp.throughFt; t > 0 && (t >= ft || alt > 0 && t <= alt) {
+			return fmt.Errorf("at %.0f ft, climbing to %.0f ft: %.0f ft is not on the way", alt, ft, t)
+		}
+		fast := sp.throughFt
+		if sp.expedite && fast == 0 {
+			fast = ft
+		}
+		if err := send(func() error { return it.arr.ClimbExpedited(alt, ft, fast, gs) }); err != nil {
+			return err
+		}
+		ta := q.cc.taOf(icao)
+		said := traffic.Climb(traffic.PosApproach, callsign, ft, ta)
+		told = "climb to " + traffic.LevelSaidAbove(ft, ta)
 		if sp.expedite {
 			said = traffic.Expedited(said, throughSaid(sp.throughFt, ta))
 			told = "expedite " + told
@@ -437,9 +479,11 @@ func registerApproach(mux *http.ServeMux, st *state) {
 		var body struct {
 			Lat, Lon *float64
 			Kts      float64 // speed: the speed, 0 normal speed
-			Ft       float64 // descend: the level, feet (#1164)
+			Ft       float64 // descend, climb: the level, feet (#1164)
 			Heading  float64 // heading: magnetic, 1 to 360 (#1414)
-			// descend, speed: told to hurry; a descent only through ThroughFt (#1331).
+			// heading: "left" or "right", the way to turn; "" the shorter turn.
+			Turn string
+			// descend, climb, speed: told to hurry; a descent or a climb only through ThroughFt (#1331).
 			Expedite  bool
 			ThroughFt float64
 			// heading: continue present heading; direct: to this fix of its
@@ -450,9 +494,14 @@ func registerApproach(mux *http.ServeMux, st *state) {
 		if json.NewDecoder(r.Body).Decode(&body) == nil && body.Lat != nil && body.Lon != nil {
 			at = &airport.LatLon{Lat: *body.Lat, Lon: *body.Lon}
 		}
-		err := q.approachDo(strings.ToUpper(r.PathValue("icao")), r.PathValue("callsign"), r.PathValue("action"), at, body.Kts, body.Ft,
+		turn, err := traffic.ParseTurn(body.Turn)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		err = q.approachDo(strings.ToUpper(r.PathValue("icao")), r.PathValue("callsign"), r.PathValue("action"), at, body.Kts, body.Ft,
 			spacing{expedite: body.Expedite || body.ThroughFt > 0, throughFt: body.ThroughFt, heading: body.Heading,
-				present: body.Present, fix: strings.ToUpper(strings.TrimSpace(body.Fix))})
+				present: body.Present, fix: strings.ToUpper(strings.TrimSpace(body.Fix)), turn: turn})
 		switch {
 		case errors.Is(err, traffic.ErrNotSequenced):
 			http.Error(w, err.Error(), http.StatusNotFound)

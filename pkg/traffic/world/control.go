@@ -2900,7 +2900,10 @@ func registerControl(mux *http.ServeMux, st *state) {
 
 	// GET /api/control/{id}/{action}/phrase[?node=N] — what that clearance
 	// would say, not given: the controller's transmission (its text in
-	// the airport's phraseology) and the crew's readback.
+	// the airport's phraseology) and the crew's readback. With the POST's
+	// qualifiers it is said as qualified: clearance ?runway=&sid=&level=
+	// amended, a departure's heading ?heading=&turn= and climb
+	// ?level=&expedite=&through=.
 	mux.HandleFunc("GET /api/control/{id}/{action}/phrase", func(w http.ResponseWriter, r *http.Request) {
 		cc := center(w)
 		if cc == nil {
@@ -2935,6 +2938,35 @@ func registerControl(mux *http.ServeMux, st *state) {
 				return
 			}
 			node = n
+		}
+		// An amended departure clearance (?runway=&sid=&level=, as POST
+		// takes it): said as amended, nothing applied (#93 VECTOR.PRO).
+		if q := r.URL.Query(); r.PathValue("action") == "clearance" && it.dep != nil && (q.Has("runway") || q.Has("sid") || q.Has("level")) {
+			a := ClearanceAmend{Runway: q.Get("runway"), SID: q.Get("sid")}
+			if s := q.Get("level"); s != "" {
+				ft, err := strconv.ParseFloat(s, 64)
+				if err != nil || ft <= 0 {
+					http.Error(w, "level: feet", http.StatusBadRequest)
+					return
+				}
+				a.LevelFt = ft
+			}
+			t, err := it.amendedSaid(a)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+				return
+			}
+			if t.Intent == "" {
+				writeJSON(w, ClearancePhrase{})
+				return
+			}
+			said, rb, ok := cc.radio.Worded(it.ICAO, t)
+			out := ClearancePhrase{Controller: said}
+			if ok {
+				out.Readback = &rb
+			}
+			writeJSON(w, out)
+			return
 		}
 		t, ok := it.instructionSaid(r.PathValue("action"), r.URL.Query()) // transponder.go
 		if !ok {
@@ -3046,7 +3078,8 @@ func registerControl(mux *http.ServeMux, st *state) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		// Heading (?heading=magnetic, #1414): a departure handed over.
+		// Heading (?heading=magnetic, #1414): a departure handed over;
+		// ?turn=left|right the way to turn, none the shorter turn.
 		// ?present=1: continue present heading, the one it flies.
 		if r.PathValue("action") == "heading" && it.dep != nil && r.URL.Query().Get("present") == "1" {
 			if err := it.presentHeading(); err != nil {
@@ -3062,7 +3095,12 @@ func registerControl(mux *http.ServeMux, st *state) {
 				http.Error(w, "heading: magnetic, 1 to 360", http.StatusBadRequest)
 				return
 			}
-			if err := it.headingTo(hdg); err != nil {
+			turn, err := traffic.ParseTurn(r.URL.Query().Get("turn"))
+			if err != nil {
+				http.Error(w, "turn: left or right", http.StatusBadRequest)
+				return
+			}
+			if err := it.headingTurn(hdg, turn); err != nil {
 				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 				return
 			}

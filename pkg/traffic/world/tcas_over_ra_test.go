@@ -62,6 +62,9 @@ func (d *raDep) ClimbExpedited(airport.LatLon, float64, float64, float64) error 
 func (d *raDep) FlyHeading(airport.LatLon, float64, float64, float64, float64) (traffic.Vector, error) {
 	return traffic.Vector{}, d.note("heading")
 }
+func (d *raDep) FlyHeadingTurn(airport.LatLon, float64, float64, float64, float64, string) (traffic.Vector, error) {
+	return traffic.Vector{}, d.note("heading")
+}
 func (d *raDep) AssignSpeed(airport.LatLon, float64, float64) error { return d.note("speed") }
 func (d *raDep) DirectTo(airport.LatLon, float64, float64, airport.LatLon) error {
 	return d.note("direct")
