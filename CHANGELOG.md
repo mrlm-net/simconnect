@@ -7,6 +7,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.209.1] - 2026-12-03
+
+### Tests
+
+- Traffic: `TestStaffedDepartureDirectFixPresentHeading` also takes the start of the fly-by arc at the fix as the departure's next point. When the route turns more than 15° there, `EnrouteStart` rounds the corner into an arc, so the fix itself is not a waypoint; the arc start must lie within 1 NM short of the fix, on the track to it (within 2°). The nightly race run 46729217737 failed on it (an arc 0.28 NM short of BALTU).
+
 ## [0.209.0] - 2026-12-02
 
 ### Added
