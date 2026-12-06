@@ -115,6 +115,11 @@ type groundDrive struct {
 	// holdSeen: a holding point's distance along the path (aheadOf).
 	holdSeen holdOnRoute
 
+	// cycle: the wait cycle it was last found in (reportWait), said in
+	// stoppedBy; "" none.
+	cycle  string
+	waitOn uint32
+
 	// ripple: how it moves up in a queue (ground_ripple.go).
 	ripple queueRipple
 }
@@ -248,13 +253,17 @@ func (d *groundDrive) stoppedBy(pose GroundPose) string {
 		return ""
 	}
 	if m.hasTraffic && m.trafficAt <= m.hold && s >= m.trafficAt-2 {
-		if m.giveWay {
-			return fmt.Sprintf("giving way to #%d", d.givingWay)
+		why := fmt.Sprintf("traffic ahead #%d", d.blockedBy)
+		switch {
+		case m.giveWay:
+			why = fmt.Sprintf("giving way to #%d", d.givingWay)
+		case d.facing:
+			why = fmt.Sprintf("holding for oncoming #%d", d.blockedBy)
 		}
-		if d.facing {
-			return fmt.Sprintf("holding for oncoming #%d", d.blockedBy)
+		if d.cycle != "" {
+			why += " (" + d.cycle + ")"
 		}
-		return fmt.Sprintf("traffic ahead #%d", d.blockedBy)
+		return why
 	}
 	if s >= m.hold-2 {
 		switch {
@@ -554,7 +563,10 @@ func (d *groundDrive) followAhead(now time.Time) {
 		return // a pushback keeps its own traffic stop (holdPushForTraffic)
 	}
 	if d.picture == nil || !d.followTraffic || d.mover == nil {
-		d.givingWay = 0
+		d.givingWay, d.cycle = 0, ""
+		if d.picture != nil && d.object != 0 {
+			d.picture.ReportWait(d.object, 0, WaitNone, now)
+		}
 		if d.mover != nil && !d.runwayAhead {
 			d.mover.ClearTrafficStop()
 			d.stopForStanding(now)
@@ -620,7 +632,7 @@ func (d *groundDrive) followAhead(now time.Time) {
 	}
 	d.picture.ReportInbound(d.object, d.inbound)
 	heldFor := uint32(0)
-	if at, o, hold := d.onS, d.onOther, d.onHold; hold && !math.IsInf(at, 1) && at-s0 <= OncomingLookMeters {
+	if at, o, hold := d.onS, d.onOther, d.onHold; hold && !math.IsInf(at, 1) && at-s0 <= OncomingLookMeters && !d.picture.Released(d.object, o, now) {
 		heldFor = o
 		hs := d.junctionStopTo(path, s0, d.onNear-noseTip-TrafficGapMeters, noseTip, half+DefaultHalfSpanMeters+GiveWayMarginMeters, at)
 		if hs < stop {
@@ -632,6 +644,9 @@ func (d *groundDrive) followAhead(now time.Time) {
 	// Give way where routes cross or merge: stop short of the conflict
 	// (its first point is already a half-span away from the other path).
 	gw, whom := d.picture.giveWayTo(d.object, path, s0, GiveWayLookMeters, half, now)
+	if whom != 0 && d.picture.Released(d.object, whom, now) {
+		gw, whom = math.Inf(1), 0 // let go to break a wait cycle (ground_cycle.go)
+	}
 	giving := false // the give-way point is the stop, not traffic ahead
 	if !math.IsInf(gw, 1) {
 		at := gw - (pushNoseFactor-1)*d.prof.WheelbaseMeters - TrafficGapMeters
@@ -705,6 +720,38 @@ func (d *groundDrive) followAhead(now time.Time) {
 		d.way = append(d.way, path.PointAt(path.Length()))
 	}
 	d.picture.ReportIntent(d.object, d.way[min(int(s0/oncomingStep), len(d.way)-1):])
+	d.reportWait(giving, whom, now)
+}
+
+// reportWait reports what it stands stopped for now (GroundPicture
+// ReportWait) and breaks a wait cycle through it (BreakWaitCycle, #112
+// VECTOR.PRO): the cycle is said in stoppedBy.
+func (d *groundDrive) reportWait(giving bool, whom uint32, now time.Time) {
+	pose, m := d.mover.Pose(), d.mover
+	on, kind := uint32(0), WaitNone
+	if pose.Stopped && m.hasTraffic && pose.Distance >= m.stop()-2 {
+		switch {
+		case giving && whom != 0:
+			on, kind = whom, WaitGiveWay
+		case d.facing && d.blockedBy != 0:
+			on, kind = d.blockedBy, WaitOncoming
+		case d.blockedBy != 0:
+			on, kind = d.blockedBy, WaitBehind
+		}
+	}
+	d.picture.ReportWait(d.object, on, kind, now)
+	if on != d.waitOn {
+		d.waitOn, d.cycle = on, "" // another wait: the cycle said was another's
+	}
+	if on == 0 {
+		return
+	}
+	if said, _ := d.picture.BreakWaitCycle(d.object, now); said != "" {
+		d.cycle = said
+		if d.record != nil {
+			d.record(said, nil)
+		}
+	}
 }
 
 // runOnLimit is how far along its path an aircraft with its nose tip

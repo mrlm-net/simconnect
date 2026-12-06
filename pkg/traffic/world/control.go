@@ -491,6 +491,11 @@ type ControlView struct {
 	// waits for (#1680, #1688). The player gives it again; "" none.
 	LandHeld   string `json:"landHeld,omitempty"`
 	DepartHeld string `json:"departHeld,omitempty"`
+	// StoppedBy: taxiing and standing still, why: the traffic it stops
+	// for ("traffic ahead UAL1409", "holding for oncoming SWA1253",
+	// "giving way to EZY590"), with a wait cycle it is part of and who goes
+	// first (#112 VECTOR.PRO); "" moving.
+	StoppedBy string `json:"stoppedBy,omitempty"`
 	// VacateSides: with "vacate" offered, the sides of the runway an exit
 	// ahead it can take lies on ("left", "right"; ?side= takes the first
 	// such exit there). Without an exit ahead it can take, "vacate" is not
@@ -1865,8 +1870,10 @@ func (it *controlled) update(ev TaxiOrArrival) {
 		}
 		if by != it.stoppedBy {
 			it.stoppedBy = by
+			it.view.StoppedBy = ""
 			if by != "" && it.cc != nil {
 				it.cc.pending.later(it.cc.clock.Now().Add(stoppedLogAfter), func() { it.logStopped(by) })
+				go it.nameStopped(by) // others' locks: not under it.mu
 			}
 		}
 		// Past its procedure's end without joining the final: logged, and
@@ -4412,6 +4419,29 @@ func (it *controlled) logPushHeld(tail, kind string, by uint32) {
 	}
 }
 
+// nameStopped shows why it stands still taxiing (ControlView.StoppedBy),
+// the object IDs named by their call signs, if it still does for that.
+func (it *controlled) nameStopped(by string) {
+	said := it.namedIDs(by)
+	it.mu.Lock()
+	defer it.mu.Unlock()
+	if it.stoppedBy == by {
+		it.view.StoppedBy = said
+	}
+}
+
+// namedIDs is s with the object IDs in it ("#123") named by their call
+// signs.
+func (it *controlled) namedIDs(s string) string {
+	return objectIDs.ReplaceAllStringFunc(s, func(s string) string {
+		id, _ := strconv.ParseUint(s[1:], 10, 32)
+		if o := it.cc.byObject(uint32(id)); o != nil {
+			return o.Tail
+		}
+		return "object " + s[1:]
+	})
+}
+
 // logStopped logs why it stands still taxiing, if it still does for the
 // same reason, with the object IDs named by their call signs.
 func (it *controlled) logStopped(by string) {
@@ -4421,13 +4451,7 @@ func (it *controlled) logStopped(by string) {
 	if !still {
 		return
 	}
-	said := objectIDs.ReplaceAllStringFunc(by, func(s string) string {
-		id, _ := strconv.ParseUint(s[1:], 10, 32)
-		if o := it.cc.byObject(uint32(id)); o != nil {
-			return o.Tail
-		}
-		return "object " + s[1:]
-	})
+	said := it.namedIDs(by)
 	it.cc.log.printf("%-6s %s: stopped %s — %s", it.Tail, it.Kind, stoppedLogAfter, said)
 	it.standOff(by) // each stopped for the other: broken (standoff.go)
 }

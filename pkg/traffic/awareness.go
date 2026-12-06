@@ -28,6 +28,12 @@ type GroundPicture struct {
 	// wayOffs: by arrival about to land or rolling out, the way off the
 	// runway it keeps (ReportWayOff).
 	wayOffs map[uint32]wayOffEntry
+	// waits, released, cycleTurn: wait cycles (ground_cycle.go): by mover
+	// what it stands stopped for, the waits let go to break one, and by
+	// cycle whose turn it is to go first.
+	waits     map[uint32]groundWait
+	released  map[uint32]releasedWait
+	cycleTurn map[string]int
 }
 
 // wayOffEntry is an arrival's way off the runway (ReportWayOff): its exit
@@ -619,6 +625,8 @@ func (p *GroundPicture) Forget(id uint32) {
 	delete(p.follows, id)
 	delete(p.why, id)
 	delete(p.wayOffs, id)
+	delete(p.waits, id)
+	delete(p.released, id)
 	for f, l := range p.follows {
 		if l == id {
 			delete(p.follows, f) // its leader gone
