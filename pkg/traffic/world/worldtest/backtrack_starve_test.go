@@ -56,8 +56,6 @@ func TestDepartureNotStarvedByBacktracks(t *testing.T) {
 	n, next := 0, time.Duration(0)
 	var held []string
 	var v world.ControlView
-	start := time.Now()
-	_ = start
 	elapsed := time.Duration(0)
 	const step = 5 * time.Second
 	out := false
