@@ -210,6 +210,9 @@ type controlled struct {
 	// occupied by this one (#1680); landHeldSaid: the one "continue
 	// approach" was last said for. it.mu.
 	landHeld, landHeldSaid string
+	// sides, sidesAt: vacateSides as last looked at, and when.
+	sides   []string
+	sidesAt *time.Time
 	// gatedSpawn: spawned with gates (SpawnRequest.Gates), an arrival
 	// held clear of the runway for its taxi clearance (checkStaffed).
 	gatedSpawn bool
@@ -488,6 +491,11 @@ type ControlView struct {
 	// waits for (#1680, #1688). The player gives it again; "" none.
 	LandHeld   string `json:"landHeld,omitempty"`
 	DepartHeld string `json:"departHeld,omitempty"`
+	// VacateSides: with "vacate" offered, the sides of the runway an exit
+	// ahead it can take lies on ("left", "right"; ?side= takes the first
+	// such exit there). Without an exit ahead it can take, "vacate" is not
+	// offered (#111 VECTOR.PRO).
+	VacateSides []string `json:"vacateSides,omitempty"`
 	// ActionParams names, of Actions, those that cannot be given on their own
 	// and the query parameter they need: "upto" → "node", "climb" → "level"
 	// (#1308).
@@ -2007,6 +2015,14 @@ func (it *controlled) update(ev TaxiOrArrival) {
 		}
 		v.SayingUntil = it.sayingUntil()
 		v.Actions = arrivalActions(e.State)
+		v.VacateSides = nil
+		if slices.Contains(v.Actions, "vacate") {
+			// Only with an exit ahead it can take, and the sides said
+			// (#111 VECTOR.PRO).
+			if v.VacateSides = it.vacateSides(e.State); len(v.VacateSides) == 0 {
+				v.Actions = slices.DeleteFunc(v.Actions, func(a string) bool { return a == "vacate" })
+			}
+		}
 		if it.arrivalDue != nil {
 			v.Actions = append([]string{"clearance"}, v.Actions...)
 		}
@@ -2231,6 +2247,39 @@ func (it *controlled) vacateAt(node airport.NodeID) error {
 	return nil
 }
 
+// vacateSidesEvery: on its approach, the exits ahead an arrival can take
+// are looked at again this often (each a route search); landing and
+// rolling out, at every event.
+const vacateSidesEvery = 15 * time.Second
+
+// vacateSides are the sides of the runway an exit ahead the arrival can
+// take lies on (traffic.ArrivalController.ExitsAhead), "left" first. it.mu
+// held.
+func (it *controlled) vacateSides(s traffic.ArrivalState) []string {
+	now := it.cc.clock.Now()
+	if s == traffic.ArrivalApproaching && it.sidesAt != nil && now.Sub(*it.sidesAt) < vacateSidesEvery {
+		return it.sides
+	}
+	var left, right bool
+	for _, x := range it.arr.ExitsAhead() {
+		switch strings.ToLower(strings.TrimSpace(x.Side.String())) {
+		case "left":
+			left = true
+		case "right":
+			right = true
+		}
+	}
+	var out []string
+	if left {
+		out = append(out, "left")
+	}
+	if right {
+		out = append(out, "right")
+	}
+	it.sides, it.sidesAt = out, &now
+	return out
+}
+
 // exitOnSide is the first exit on side ("left", "right") the arrival can make:
 // a tower not minding which ("vacate left"). Said with the exit it takes.
 func (it *controlled) exitOnSide(side string) (airport.NodeID, error) {
@@ -2242,15 +2291,23 @@ func (it *controlled) exitOnSide(side string) (airport.NodeID, error) {
 	if err != nil {
 		return -1, err
 	}
+	// Each exit on that side in turn: one too close, too tight or with no
+	// way on to the stand from it is the next one's turn (#111 VECTOR.PRO:
+	// TNCM's first on the right had no route, and "vacate right" was
+	// refused with one further on that had).
+	var last error
 	for _, x := range exits {
 		if !strings.EqualFold(x.Side.String(), side) {
 			continue
 		}
 		err := it.cc.do(func() error { return it.arr.VacateAt(x) })
-		if errors.Is(err, traffic.ErrExitTooClose) || errors.Is(err, traffic.ErrExitTooTight) {
-			continue
+		if err == nil || errors.Is(err, traffic.ErrExitFixed) {
+			return x.Node, err
 		}
-		return x.Node, err
+		last = err
+	}
+	if last != nil && !errors.Is(last, traffic.ErrExitTooClose) && !errors.Is(last, traffic.ErrExitTooTight) {
+		return -1, fmt.Errorf("%w: none on the %s it can take (%v)", traffic.ErrExitTooClose, strings.ToLower(side), last)
 	}
 	return -1, fmt.Errorf("%w: none on the %s", traffic.ErrExitTooClose, strings.ToLower(side))
 }

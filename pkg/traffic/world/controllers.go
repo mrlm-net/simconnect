@@ -76,6 +76,7 @@ type arrivalCtl interface {
 	SetHoldForClearance(hold bool)
 	ClearUpTo(node airport.NodeID) error
 	VacateAt(x airport.RunwayExit) error
+	ExitsAhead() []airport.RunwayExit
 	TaxiInForce(node airport.NodeID) bool
 	DirectToJoin() error
 	DescendTo(altFt float64) error

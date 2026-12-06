@@ -1275,6 +1275,56 @@ func (c *ArrivalController) VacateAt(x airport.RunwayExit) error {
 	return c.vacateAt(x)
 }
 
+// ExitsAhead are the exits off the landing runway, in order along it,
+// that VacateAt would take now: ahead of the aircraft and in reach at its
+// speed (on its approach, of the touchdown), fitting it, with a way on to
+// its stand; the exit planned among them. Nil once it is off the runway or
+// has no plan. A tower offers "vacate" only with one ahead, and names the
+// sides it may say (VECTOR.PRO #111: offered on LOWI 26 and TNCM 10 with
+// none on either side, refused when given).
+func (c *ArrivalController) ExitsAhead() []airport.RunwayExit {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.plan == nil || c.state > ArrivalRollout {
+		return nil
+	}
+	g, req := c.req.Graph, c.req
+	exits, err := g.RunwayExits(c.plan.End.Name)
+	if err != nil {
+		return nil
+	}
+	rolling := c.state == ArrivalRollout
+	reach := exitReach{approachProfileOf(req).TouchdownKts, req.Rollout.BrakeDecel, shortFieldRun(req)}
+	opts := req.Options
+	if half := c.profile().SpanMeters / 2; half > opts.HalfSpan {
+		opts.HalfSpan = half
+	}
+	var out []airport.RunwayExit
+	for i, x := range exits {
+		if x.Node == c.plan.Exit.Node && (rolling || c.plan.EndTurn) {
+			if !rolling || c.plan.EndTurn || c.canMakeExit(x) == nil {
+				out = append(out, x) // its plan: taken as it is
+			}
+			continue
+		}
+		if c.exitTight(x) != "" {
+			continue
+		}
+		if rolling {
+			if c.canMakeExit(x) != nil {
+				continue
+			}
+		} else if landingAlong(g, c.plan.End.Name, x) < reach.rollout(ExitSpeed(x)) && i != len(exits)-1 {
+			continue
+		}
+		if _, err := g.RouteFromRunway(x, req.Parking, opts); err != nil {
+			continue
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
 // vacateAt is VacateAt with c.mu held.
 func (c *ArrivalController) vacateAt(x airport.RunwayExit) error {
 	if c.plan == nil || c.state > ArrivalRollout {

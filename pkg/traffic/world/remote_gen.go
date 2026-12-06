@@ -332,6 +332,12 @@ func (r *remoteArr) VacateAt(x airport.RunwayExit) error {
 	return err
 }
 
+func (r *remoteArr) ExitsAhead() []airport.RunwayExit {
+	var o0 []airport.RunwayExit
+	r.c.dropped(r.c.call(r.t, "ExitsAhead", []any{}, &o0))
+	return o0
+}
+
 func (r *remoteArr) TaxiInForce(node airport.NodeID) bool {
 	var o0 bool
 	r.c.dropped(r.c.call(r.t, "TaxiInForce", []any{node}, &o0))

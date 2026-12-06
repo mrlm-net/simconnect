@@ -168,6 +168,13 @@ func (c *ArrivalController) takeover(m arrivalMonitor, pos airport.LatLon, onRun
 		pts = append(pts, route[i])
 	}
 	join := pathLen(pts) // where the way onto the stand leaves the taxilane
+	if hold < clear {
+		// The vacate stop past where the route turns onto the stand (a stand
+		// beside the exit: TFFJ 3P off B), or none: the stop is where it is
+		// off the runway, its tail too where the way allows. Short of that it
+		// stopped on the runway still rolling out, for good (VECTOR.PRO #111).
+		hold = math.Max(clear, math.Min(clear+VacateTailMeters, join))
+	}
 	if faceOut {
 		pts = append(pts, c.turnAround(stopNose)...) // self-manoeuvring stand
 	} else {
