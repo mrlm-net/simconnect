@@ -126,8 +126,12 @@ func TestStaffedDepartureDirectFixPresentHeading(t *testing.T) {
 	if err := h.World.SetSchedule(world.ScheduleSettings{Enabled: true, Airports: []string{"LKPR"}, Density: 3, MaxAircraft: 3, VFR: &no}); err != nil {
 		t.Fatal(err)
 	}
+	// Up to 90 min: with no flight plan (CI has LKPR's data only) a
+	// departure's SID is drawn from the runway's, OMNI among them, which
+	// has no fixes; nightly race run 47639648224 drew it for both departures
+	// of 45 min, the third (1h13m) flew VENO5A.
 	var dep world.ControlView
-	if !h.Until(45*time.Minute, func() bool {
+	if !h.Until(90*time.Minute, func() bool {
 		for _, v := range h.World.Snapshot().Aircraft {
 			if v.Kind == "departure" && slices.Contains(v.Actions, "heading") && len(v.AirFixes) >= 2 {
 				dep = v

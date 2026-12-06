@@ -7,6 +7,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.210.1] - 2026-12-06
+
+### Tests
+
+- Traffic: `TestStaffedDepartureDirectFixPresentHeading` waits up to 90 min of traffic time, not 45, for a departure with two SID fixes ahead. With only LKPR's data (as in CI) a departure has no flight plan, so its SID is drawn from the runway's, OMNI among them, which has no fixes. Nightly race run 47639648224 drew OMNI for both departures in the first 45 min; the third departure (at 1h13m) flew VENO5A.
+
 ## [0.210.0] - 2026-12-03
 
 ### Added
