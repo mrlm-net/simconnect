@@ -100,12 +100,12 @@ go run -C cmd/airport-map .
 | Score | Points |
 |---|---|
 | Departure airborne, arrival on its stand | +10 |
-| A flight waiting for your clearance over a minute | −1 every 30 s |
+| A flight waiting for your clearance over a minute: what its crew asked for, on a position you work (its IFR clearance on delivery, a pushback, a start-up or taxi once asked for, holding short, lined up, at its limit); not while a line-up or take-off you gave is held for traffic still on the runway | −1 every 30 s |
 | Wingtip separation lost on the ground (safe zones overlap, one of them moving) | −50 |
 | Two aircraft on one runway (lining up, lined up or rolling, landing or rolling out) | −100 |
-| An arrival within 10 NM of the threshold closer to the one ahead than its spacing on final | −25 |
+| An arrival within 10 NM of the threshold closer behind the one ahead than its spacing on final, with approach yours | −25 |
 
-The same conflict counts again only after a minute. The panel shows the score, flights handled and the next flight; the events log what happened, and the traffic log file keeps every clearance.
+The same conflict counts again only after a minute. A spawn refused (no stand, a runway with no procedure) is tried again 10 s later, up to 3 times, before the next interval. The panel shows the score, flights handled and the next flight; the events log what happened, and the traffic log file keeps every clearance.
 
 `GET /api/game` returns the state (`on`, `icao`, `runway`, `intervalSec`, `score`, `handled`, `spawned`, `started`, `nextInSec`, and the last 40 `events`); `POST /api/game` with `{"on": true, "icao": "LKPR", "runway": "24", "intervalSec": 180}` starts it, `{"on": false}` ends it. An empty `runway` means the runway in use. Without `intervalSec` a flight comes about every 3 minutes; `"intervalSec": 0` spawns none and scores the traffic the host makes, from the schedule for example.
 
