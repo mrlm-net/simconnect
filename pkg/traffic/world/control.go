@@ -68,7 +68,7 @@ type controlled struct {
 	pairHeldFrom time.Time
 	// pairHeldFor: the request held since pairHeldFrom.
 	pairHeldFor string
-	pairFirst    map[*controlled]bool
+	pairFirst   map[*controlled]bool
 
 	// askedAt: when it was spawned; holdIDs: removed before the simulator
 	// answered, so its IDs wait for a late answer (spawnstuck.go).
