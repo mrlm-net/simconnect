@@ -1043,6 +1043,18 @@ func (c *ArrivalController) Expedite(on bool) {
 	c.rush = on
 }
 
+// SetHoldForClearance changes ArrivalRequest.HoldForClearance under way:
+// off, an arrival waiting clear of the runway taxis in by itself once its
+// wait (the dwell from stopping) is over, as one started without it; on,
+// it waits for ClearToTaxi. A gated arrival handed back to automatic
+// control (an unstaffed ground) is otherwise never cleared to taxi in
+// (VECTOR.PRO #109).
+func (c *ArrivalController) SetHoldForClearance(hold bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.req.HoldForClearance = hold
+}
+
 // ClearToTaxi clears an aircraft waiting clear of the runway to taxi to its
 // stand. Before that it takes effect as soon as the aircraft has stopped.
 func (c *ArrivalController) ClearToTaxi() {

@@ -210,6 +210,9 @@ type controlled struct {
 	// occupied by this one (#1680); landHeldSaid: the one "continue
 	// approach" was last said for. it.mu.
 	landHeld, landHeldSaid string
+	// gatedSpawn: spawned with gates (SpawnRequest.Gates), an arrival
+	// held clear of the runway for its taxi clearance (checkStaffed).
+	gatedSpawn bool
 	// departHeld: the player's line-up or take-off clearance was not
 	// given, this arrival landing (#1688). it.mu.
 	departHeld string
@@ -1421,6 +1424,7 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 	it.tugAfter.Store(traffic.RandomFloat64() < TugAfterJetwayShare)
 	it.tugStand.Store(int32(r.Stand))
 	it.gates.Store(r.Gates)
+	it.gatedSpawn = r.Gates
 	it.wake = traffic.WakeFor(model).ICAO
 	var events func() (TaxiOrArrival, bool)
 	switch r.Kind {
