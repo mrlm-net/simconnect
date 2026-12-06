@@ -66,6 +66,8 @@ type controlled struct {
 	// approach (pairedArrival); pairFirst: the arrivals whose way in it
 	// stands in that it goes before (departureFirst). it.mu.
 	pairHeldFrom time.Time
+	// pairHeldFor: the request held since pairHeldFrom.
+	pairHeldFor string
 	pairFirst    map[*controlled]bool
 
 	// askedAt: when it was spawned; holdIDs: removed before the simulator
@@ -491,6 +493,10 @@ type ControlView struct {
 	// waits for (#1680, #1688). The player gives it again; "" none.
 	LandHeld   string `json:"landHeld,omitempty"`
 	DepartHeld string `json:"departHeld,omitempty"`
+	// GroundHeld: its request (pushback, taxi) held by ground for traffic,
+	// what for ("landing traffic to pass: WZZ183"), #113 VECTOR.PRO; ""
+	// none.
+	GroundHeld string `json:"groundHeld,omitempty"`
 	// StoppedBy: taxiing and standing still, why: the traffic it stops
 	// for ("traffic ahead UAL1409", "holding for oncoming SWA1253",
 	// "giving way to EZY590"), with a wait cycle it is part of and who goes
@@ -1809,6 +1815,7 @@ func (it *controlled) update(ev TaxiOrArrival) {
 	defer func() {
 		if ev.dep != nil && ev.dep.Request != it.request {
 			it.request, it.called = ev.dep.Request, ""
+			it.view.GroundHeld = "" // held for the request it no longer makes
 			if it.request != "" {
 				it.onRequest(it.request)
 			}

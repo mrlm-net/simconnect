@@ -1,6 +1,7 @@
 package worldtest
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -40,6 +41,29 @@ func TestNoSecondLineUpOnRunway(t *testing.T) {
 	h.World.SetWeather(&wx)
 	h.World.UseRunway(at.icao, at.runway)
 	h.Advance(2 * time.Second)
+	// The game scoring, spawning none: no wait charged for the held line-up.
+	if _, err := h.World.Do(http.MethodPost, "/api/game", map[string]any{"on": true, "icao": at.icao, "intervalSec": 0}); err != nil {
+		t.Fatal(err)
+	}
+	waits := func(tail string) int {
+		var g struct {
+			Events []string `json:"events"`
+		}
+		b, err := h.World.Do(http.MethodGet, "/api/game", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &g); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, e := range g.Events {
+			if strings.Contains(e, tail+" waiting") {
+				n++
+			}
+		}
+		return n
+	}
 	const first, second = "MTD1", "MTD2"
 	give := func(tail, action string) {
 		t.Helper()
@@ -86,6 +110,7 @@ func TestNoSecondLineUpOnRunway(t *testing.T) {
 		t.Fatalf("not the case: %s %s, %s %s", first, state(first), second, state(second))
 	}
 	give(second, "lineup")
+	before := waits(second)
 	var both []string
 	h.Until(90*time.Second, func() bool {
 		if s := state(second); s != "holding short" && len(both) < 3 {
@@ -101,6 +126,9 @@ func TestNoSecondLineUpOnRunway(t *testing.T) {
 	}
 	if v, _ := h.Aircraft(second); v.DepartHeld != first {
 		t.Errorf("departHeld %q, want %s", v.DepartHeld, first)
+	}
+	if n := waits(second) - before; n > 0 {
+		t.Errorf("%d waits charged to %s while its line-up was held for %s on the runway", n, second, first)
 	}
 	// The first gone, the second's line-up is taken.
 	give(first, "takeoff")

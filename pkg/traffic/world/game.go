@@ -236,10 +236,30 @@ func (cc *controlCenter) gameTick(now time.Time) {
 		rwy  int
 	}
 	var occupying []onRunway
-	for _, it := range items {
+	views := make([]ControlView, len(items))
+	for i, it := range items {
 		it.mu.Lock()
-		v, pushAt := it.view, it.pushAt
+		views[i] = it.view
 		it.mu.Unlock()
+	}
+	// On the runway or landing on it: a line-up or take-off the player gave
+	// and the engine holds for one of these (ControlView.DepartHeld) waits
+	// on nobody until it is gone (#107 VECTOR.PRO: charged "waiting (lined
+	// up)" every 30 s while the runway was not free).
+	inWay := map[string]bool{}
+	for _, v := range views {
+		_, on := runwayOccupied(graph, v)
+		landing := v.Kind == "arrival" && (v.State == traffic.ArrivalApproaching.String() && !v.OnGround ||
+			v.State == traffic.ArrivalLanding.String() || v.State == traffic.ArrivalRollout.String())
+		if on || landing {
+			inWay[v.Tail] = true
+		}
+	}
+	for i, it := range items {
+		it.mu.Lock()
+		pushAt := it.pushAt
+		it.mu.Unlock()
+		v := views[i]
 		switch {
 		case !g.done[v.ID] && ((v.Kind == "departure" && v.State == traffic.TaxiComplete.String()) ||
 			(v.Kind == "arrival" && v.State == traffic.ArrivalParked.String())):
@@ -251,7 +271,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			}
 			g.event(gameFlightPoints, "%s %s", v.Tail, verb)
 		}
-		if w, ok := playerWait(v); ok && pastTime(pushAt, now) {
+		if w, ok := playerWait(v); ok && pastTime(pushAt, now) && !inWay[v.DepartHeld] {
 			// A new duty is a new wait: the clearance given, the pushback asked for.
 			if g.waitFrom[v.ID].IsZero() || g.waitFor[v.ID] != w {
 				g.waitFrom[v.ID], g.waitFor[v.ID] = now, w

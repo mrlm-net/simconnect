@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
 	"github.com/mrlm-net/simconnect/pkg/calc"
@@ -282,6 +283,11 @@ func (it *controlled) pairedArrival() (*controlled, bool) {
 	return coming, coming != nil
 }
 
+// backtrackHoldMax: a departure held this long in all for backtracking
+// arrivals (holdForBacktrack), one after another, goes before the next one
+// still on its approach (departureFirst).
+const backtrackHoldMax = 4 * time.Minute
+
 // departureFirst is the one order between departure it, standing in the
 // way in of backtracking arrival arr, and that arrival (#1641); the holds
 // on its push and taxi (pairedArrival, passingFor) ask it. Before arr
@@ -302,7 +308,17 @@ func (it *controlled) departureFirst(arr *controlled) bool {
 	if arr.arr == nil || it.dep == nil || arr.arr.State() != traffic.ArrivalApproaching {
 		return false
 	}
-	if arr.apronLooked.Load() && !arr.apronBlocked.Load() && !arr.gates.Load() {
+	// Held backtrackHoldMax already, for one arrival after another: this
+	// one, still on its approach, comes after it (#113 VECTOR.PRO: LOWI,
+	// WZZ1937 "standby, landing traffic to pass" for good, the game's
+	// arrivals every three minutes each down before it could be out).
+	it.mu.Lock()
+	starved := !it.pairHeldFrom.IsZero() && it.request != "" && it.pairHeldFor == it.request &&
+		it.cc.clock.Now().Sub(it.pairHeldFrom) >= backtrackHoldMax
+	it.mu.Unlock()
+	if starved {
+		it.cc.log.printf("%-6s ground: held %s for landing traffic, goes before %s", it.Tail, backtrackHoldMax, arr.Tail)
+	} else if arr.apronLooked.Load() && !arr.apronBlocked.Load() && !arr.gates.Load() {
 		r := it.dep.Route()
 		_, before, ok := arr.inboundWay()
 		if r == nil || !ok || before < pairLeadS+r.Length/(traffic.TaxiSpeedKts*1852/3600) {

@@ -356,17 +356,21 @@ func (it *controlled) holdForBacktrack(req string) bool {
 	now := it.cc.clock.Now()
 	it.mu.Lock()
 	if o == nil {
-		it.pairHeldFrom = time.Time{}
+		// Not reset here: between one arrival parked and the next paired
+		// the wait goes on (#113 VECTOR.PRO, departureFirst).
+		it.view.GroundHeld = ""
 		it.mu.Unlock()
 		return false
 	}
-	if it.request != req || approaching && !it.pairHeldFrom.IsZero() && now.Sub(it.pairHeldFrom) > pushLegMaxWait {
+	if it.request != req || approaching && !it.pairHeldFrom.IsZero() && it.pairHeldFor == req && now.Sub(it.pairHeldFrom) > pushLegMaxWait {
+		it.view.GroundHeld = ""
 		it.mu.Unlock()
 		return false
 	}
-	if it.pairHeldFrom.IsZero() {
-		it.pairHeldFrom = now
+	if it.pairHeldFrom.IsZero() || it.pairHeldFor != req {
+		it.pairHeldFrom, it.pairHeldFor = now, req
 	}
+	it.view.GroundHeld = "landing traffic to pass: " + o.Tail
 	first := !it.spoken["standby backtrack"]
 	it.spoken["standby backtrack"] = true
 	it.mu.Unlock()
