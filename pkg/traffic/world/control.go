@@ -414,6 +414,10 @@ type tugView struct {
 	// model's real gear (traffic.TugNoseGear), not the ground mover's
 	// profile point; absent: the profile's (#101 VECTOR.PRO).
 	NoseAheadM float64 `json:"noseAheadM,omitempty"`
+	// Bounded (the tug only): its depot more than
+	// traffic.TugWayInMaxMeters of road away, it appeared on its way in
+	// that far out instead of driving from there (#99, #105 VECTOR.PRO).
+	Bounded bool `json:"bounded,omitempty"`
 }
 
 // VehicleView is one of an aircraft's ground vehicles (the pushback tug,
@@ -427,6 +431,16 @@ type VehicleView struct {
 	Position airport.LatLon       `json:"position"`
 	Heading  float64              `json:"heading"`
 	Route    []airport.LatLon     `json:"route,omitempty"`
+	// Bounded (a tug): it appeared on its way in, its depot too far
+	// (tugView.Bounded).
+	Bounded bool `json:"bounded,omitempty"`
+}
+
+// tugVehicleView is tug's VehicleView.
+func tugVehicleView(tug *traffic.SimObjectTug) VehicleView {
+	v := vehicleView("tug", tug.ObjectID(), tug.Title(), tug.State(), tug.Track)
+	v.Bounded = tug.WayInBounded()
+	return v
 }
 
 func vehicleView(kind string, id uint32, title string, state traffic.VehicleState, track func() (traffic.GroundPose, []airport.LatLon, bool)) VehicleView {
@@ -2665,7 +2679,7 @@ func (cc *controlCenter) views() []ControlView {
 				if rv.State == traffic.VehicleWaiting || rv.State == traffic.VehicleRemoved {
 					continue
 				}
-				tv := &tugView{Position: rv.Position, Heading: rv.Heading, Route: rv.Route}
+				tv := &tugView{Position: rv.Position, Heading: rv.Heading, Route: rv.Route, Bounded: rv.Bounded}
 				if rv.Kind == "tug" {
 					v.Tug = tv
 				} else {
@@ -2675,7 +2689,7 @@ func (cc *controlCenter) views() []ControlView {
 		}
 		if it.tug != nil && !remote {
 			if p, route, ok := it.tug.Track(); ok {
-				v.Tug = &tugView{Position: p.Position, Heading: p.Heading, Route: route}
+				v.Tug = &tugView{Position: p.Position, Heading: p.Heading, Route: route, Bounded: it.tug.WayInBounded()}
 			}
 		}
 		if v.Tug != nil {
@@ -2702,7 +2716,7 @@ func (cc *controlCenter) views() []ControlView {
 		}
 		// Its ground vehicles, with what they say of themselves (#710).
 		if it.tug != nil && !remote {
-			v.Vehicles = append(v.Vehicles, vehicleView("tug", it.tug.ObjectID(), it.tug.Title(), it.tug.State(), it.tug.Track))
+			v.Vehicles = append(v.Vehicles, tugVehicleView(it.tug))
 		}
 		if it.fuel != nil && !remote {
 			v.Vehicles = append(v.Vehicles, vehicleView("fuel", it.fuel.ObjectID(), it.fuel.Title(), it.fuel.State(), it.fuel.Track))

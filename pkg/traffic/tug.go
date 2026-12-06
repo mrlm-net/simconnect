@@ -44,6 +44,9 @@ type SimObjectTug struct {
 	// aircraft's nose gear; YawDeg turns the tug against the aircraft
 	// heading (0: the tug faces the way the aircraft does).
 	AheadMeters, YawDeg float64
+	// wayInBounded: its depot too far along the roads, it appeared on its
+	// way in (TugWayInMaxMeters).
+	wayInBounded bool
 	// Layout is the airport, for the tug's way from its depot (the vehicle
 	// parking spot nearest the stand, airport.Layout.VehicleDepots) to the
 	// aircraft and back, on the vehicle roads (VehicleRoute). nil, or no
@@ -294,6 +297,44 @@ func roadBeyond(p, stand, join airport.LatLon) bool {
 	return math.Abs(headingDiff(localBearing(p, stand), localBearing(stand, join))) < 90
 }
 
+// TugWayInMaxMeters: a tug's way in from its depot is at most this long;
+// from a depot further along the roads it appears on its way in, this far
+// out (WayInBounded).
+const TugWayInMaxMeters = 1000.0
+
+// WayInBounded reports that the tug's depot was more than
+// TugWayInMaxMeters of road away: it appeared on its way in.
+func (t *SimObjectTug) WayInBounded() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.wayInBounded
+}
+
+// lastOf is the last meters of route, from a point on it; ok false when
+// the route is no longer than that.
+func lastOf(route []airport.LatLon, meters float64) ([]airport.LatLon, bool) {
+	if len(route) < 2 {
+		return route, false
+	}
+	cum := make([]float64, len(route))
+	for i := 1; i < len(route); i++ {
+		cum[i] = cum[i-1] + localDist(route[i-1], route[i])
+	}
+	total := cum[len(cum)-1]
+	if total <= meters {
+		return route, false
+	}
+	from := total - meters
+	start := pointAlong(route, cum, from)
+	out := []airport.LatLon{start}
+	for i := range route {
+		if cum[i] > from+0.5 {
+			out = append(out, route[i])
+		}
+	}
+	return out, len(out) >= 2
+}
+
 // TugRetryAheadMeters: a tug created again appears this far along its way
 // in (RetryCreate).
 const TugRetryAheadMeters = 40.0
@@ -315,6 +356,14 @@ func (t *SimObjectTug) inbound(pose GroundPose) (*GroundPath, airport.LatLon, bo
 	route, err := arriveWay(t.Layout, depot, front, pose.Heading+180, pose, t.prof)
 	if err != nil {
 		return nil, airport.LatLon{}, false
+	}
+	// A depot far off along the roads (KLAX: every depot 1.3 km west of
+	// the field, up to 4 km of road to a stand): the tug appears on its way
+	// in TugWayInMaxMeters out, as one based on the apron would come, not
+	// minutes of driving after the push is approved (#99, #105 VECTOR.PRO).
+	t.wayInBounded = false
+	if trimmed, ok := lastOf(route, TugWayInMaxMeters); ok {
+		route, t.wayInBounded = trimmed, true
 	}
 	// Round the aircraft, not through it: off the road to the nose, and where
 	// the road itself passes under it.
