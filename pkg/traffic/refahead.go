@@ -66,6 +66,9 @@ func fitTug(t PushbackTug, model string) {
 	if !ok {
 		return
 	}
+	s.mu.Lock()
+	s.barLimit = TowBarLimitDeg(model) // its towing steering limit (#102)
+	s.mu.Unlock()
 	g, ok := tugGearFor(model)
 	if !ok {
 		return

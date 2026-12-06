@@ -434,12 +434,19 @@ type VehicleView struct {
 	// Bounded (a tug): it appeared on its way in, its depot too far
 	// (tugView.Bounded).
 	Bounded bool `json:"bounded,omitempty"`
+	// BarTurnDeg (a stick tug): its heading off its tow bar, degrees
+	// clockwise (traffic.SimObjectTug.BarTurnDeg, #102 VECTOR.PRO); nil a
+	// towbarless tug.
+	BarTurnDeg *float64 `json:"barTurnDeg,omitempty"`
 }
 
 // tugVehicleView is tug's VehicleView.
 func tugVehicleView(tug *traffic.SimObjectTug) VehicleView {
 	v := vehicleView("tug", tug.ObjectID(), tug.Title(), tug.State(), tug.Track)
 	v.Bounded = tug.WayInBounded()
+	if d, ok := tug.BarTurnDeg(); ok {
+		v.BarTurnDeg = &d
+	}
 	return v
 }
 

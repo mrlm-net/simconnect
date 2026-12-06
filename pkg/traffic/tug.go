@@ -78,6 +78,7 @@ type SimObjectTug struct {
 	rearAxle  float64        // a stick tug: its rear axle this far behind the model origin, bar straight
 	barLen    float64        // a stick tug: the bar's pivot this far behind the model origin
 	rel       float64        // a stick tug: its heading off the bar's, degrees clockwise
+	barLimit  float64        // the bar off the aircraft axis at most (TowBarLimitDeg); 0: TugMaxBarDeg
 	barSent   bool           // the bar's angle written once
 	barShown  float64        // the bar's angle written last
 	homing    bool           // driving back to the depot
@@ -168,6 +169,16 @@ func (t *SimObjectTug) writeBar() {
 	}
 }
 
+// BarTurnDeg is a stick tug's heading off its bar (degrees clockwise: the
+// tug's turn on its bar, which the simulator shows as WAGON BACK LINK
+// ORIENTATION TugBarStraight + TugBarSign x it); ok false for a towbarless
+// tug (#102 VECTOR.PRO).
+func (t *SimObjectTug) BarTurnDeg() (float64, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.rel, t.stick
+}
+
 // ObjectID is the tug's simulated object, 0 until it has been created.
 func (t *SimObjectTug) ObjectID() uint32 {
 	t.mu.Lock()
@@ -216,7 +227,11 @@ func (t *SimObjectTug) steer(pose GroundPose, dt float64) {
 		return // too little movement for a direction
 	}
 	want := math.Atan2(t.travelE, t.travelN)*180/math.Pi + 180
-	rel := math.Max(-TugMaxBarDeg, math.Min(TugMaxBarDeg, headingDiff(pose.Heading, want)))
+	limit := TugMaxBarDeg
+	if t.barLimit > 0 {
+		limit = t.barLimit // the type's towing steering limit (#102)
+	}
+	rel := math.Max(-limit, math.Min(limit, headingDiff(pose.Heading, want)))
 	want = pose.Heading + rel
 	k := 1 - math.Exp(-dt/TugBarSeconds)
 	t.bar = normDeg(t.bar + headingDiff(t.bar, want)*k)
