@@ -18,7 +18,9 @@ func TestGameBoardingIsNotWaiting(t *testing.T) {
 		{ControlView{Kind: "departure", State: push}, false},
 		{ControlView{Kind: "departure", State: push, Request: "pushback"}, true},
 		{ControlView{Kind: "departure", State: push, Request: "start_up"}, true},
-		{ControlView{Kind: "departure", State: traffic.TaxiAwaitingTaxi.String()}, true},
+		{ControlView{Kind: "departure", State: traffic.TaxiAwaitingTaxi.String()}, false}, // starting up (#107 VECTOR.PRO)
+		{ControlView{Kind: "departure", State: traffic.TaxiAwaitingTaxi.String(), Request: "taxi"}, true},
+		{ControlView{Kind: "arrival", State: traffic.ArrivalAwaitingTaxi.String()}, true},
 		{ControlView{Kind: "departure", State: traffic.TaxiHoldingShort.String()}, true},
 		{ControlView{Kind: "arrival", State: traffic.ArrivalHoldingShort.String()}, true},
 		{ControlView{Kind: "departure", State: traffic.TaxiTaxiing.String()}, false},

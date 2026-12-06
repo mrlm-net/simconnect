@@ -96,6 +96,11 @@ type core struct {
 	runwayMu  sync.Mutex
 	selectors map[string]*nav.RunwaySelector
 	inUse     map[string]string
+	// servedMu guards served: each airport's runway ends its procedures
+	// serve (servedEnds), for the runway in use (runwayLimits, #98). Its
+	// own lock: the limits are built with the state's held.
+	servedMu sync.Mutex
+	served   map[string]func(end string) bool
 	// busyMu guards busy: the airports with more arrivals within
 	// runwayChangeGapNM on the final than finish on the old runway (the
 	// towers' last look): no moment to change the runway in use.
@@ -159,6 +164,23 @@ func (k *core) runwaySelector(icao string) *nav.RunwaySelector {
 		k.selectors[icao] = s
 	}
 	return s
+}
+
+// setProcedures keeps the runway ends icao's procedures serve.
+func (k *core) setProcedures(icao string, p airport.Procedures) {
+	k.servedMu.Lock()
+	defer k.servedMu.Unlock()
+	if k.served == nil {
+		k.served = map[string]func(string) bool{}
+	}
+	k.served[strings.ToUpper(icao)] = servedEnds(p)
+}
+
+// servedAt is the runway ends icao's procedures serve (nil: any).
+func (k *core) servedAt(icao string) func(end string) bool {
+	k.servedMu.Lock()
+	defer k.servedMu.Unlock()
+	return k.served[strings.ToUpper(icao)]
 }
 
 // setRunwaysBusy replaces the airports with no moment to change runway.

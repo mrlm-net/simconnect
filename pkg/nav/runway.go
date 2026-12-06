@@ -70,6 +70,13 @@ type RunwayLimits struct {
 	// moment, without waiting ChangeAfter for the wind to settle (live,
 	// LKPR: 24 made the runway in use, changed to ten minutes later).
 	ChangeNow bool `json:"changeNow,omitempty"`
+	// Served, when set, tells whether the field's traffic can use a runway
+	// end as published (a SID off it, a STAR or an approach to it). Among
+	// the ends within the wind limits, served ones are chosen first: a field
+	// whose procedures serve only 10 uses 10 in a 5 kt tailwind rather than
+	// 28, where every IFR departure would be refused (VECTOR.PRO #98,
+	// TNCM). With none served within limits the choice is as without it.
+	Served func(end string) bool `json:"-"`
 }
 
 // RunwayLimitsFrom returns runway limits with the airport's preferential
@@ -162,12 +169,12 @@ func ActiveRunways(l *airport.Layout, w Weather, lim RunwayLimits) RunwayUse {
 	}
 	depCands := slices.DeleteFunc(slices.Clone(cands), func(c runwayCandidate) bool { return !c.end.ForTakeoff() })
 	arrCands := slices.DeleteFunc(slices.Clone(cands), func(c runwayCandidate) bool { return !c.end.ForLanding() })
-	dep, depOK := chooseRunway(depCands, lim.Preferred)
 	arrPref := lim.Preferred
 	if len(lim.PreferredArrival) > 0 {
 		arrPref = lim.PreferredArrival
 	}
-	arr, arrOK := chooseRunway(arrCands, arrPref)
+	dep, depOK := chooseServed(depCands, lim.Preferred, lim.Served)
+	arr, arrOK := chooseServed(arrCands, arrPref, lim.Served)
 	return withParallels(l, RunwayUse{
 		Departure:    dep.end,
 		Arrival:      arr.end,
@@ -177,6 +184,18 @@ func ActiveRunways(l *airport.Layout, w Weather, lim RunwayLimits) RunwayUse {
 		Approach:     ApproachFor(w),
 		Parallel:     ParallelNone,
 	}, cands, lim)
+}
+
+// chooseServed is chooseRunway among the served ends (served nil: all),
+// when one of them is within limits; else chooseRunway among all.
+func chooseServed(cands []runwayCandidate, preferred []string, served func(string) bool) (runwayCandidate, bool) {
+	if served != nil {
+		some := slices.DeleteFunc(slices.Clone(cands), func(c runwayCandidate) bool { return !served(c.end.Name) })
+		if c, ok := chooseRunway(some, preferred); ok && len(some) > 0 {
+			return c, true
+		}
+	}
+	return chooseRunway(cands, preferred)
 }
 
 // chooseRunway picks from cands; ok is false when none is within limits.
@@ -371,10 +390,28 @@ func useStill(l *airport.Layout, u RunwayUse) bool {
 	return true
 }
 
+// freshChoice is ActiveRunways with the wind limits RunwayChoiceMarginKts
+// tighter, unless that is an end the field has no procedure for
+// (RunwayLimits.Served) where one it has is within the limits themselves:
+// the margin keeps the choice from flipping near a limit, and must not send
+// the traffic to a runway it cannot fly from (VECTOR.PRO #98: TNCM, 10's
+// 4.7 kt tailwind inside the margin, 28 without a procedure).
+func freshChoice(l *airport.Layout, w Weather, lim RunwayLimits) RunwayUse {
+	fresh := ActiveRunways(l, w, withMargin(lim, RunwayChoiceMarginKts))
+	served := func(u RunwayUse) bool { return lim.Served(u.Departure.Name) && lim.Served(u.Arrival.Name) }
+	if lim.Served == nil || fresh.Departure.Name == "" || served(fresh) {
+		return fresh
+	}
+	if u := ActiveRunways(l, w, lim); u.WithinLimits && served(u) {
+		return u
+	}
+	return fresh
+}
+
 // Choose is the runway in use at now: ActiveRunways with the wind limits
 // RunwayChoiceMarginKts tighter, held as above.
 func (s *RunwaySelector) Choose(now time.Time, l *airport.Layout, w Weather, lim RunwayLimits) RunwayUse {
-	fresh := ActiveRunways(l, w, withMargin(lim, RunwayChoiceMarginKts))
+	fresh := freshChoice(l, w, lim)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	peak := s.peakWind(now, w)

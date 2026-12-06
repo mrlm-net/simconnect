@@ -87,8 +87,15 @@ type RouteOptions struct {
 	// case-insensitively.
 	//
 	// With Via or Taxiways a route that does not fit the aircraft (HalfSpan)
-	// is never returned Tight: the error wraps ErrTooNarrow instead.
+	// is never returned Tight: the error wraps ErrTooNarrow instead, unless
+	// EngineVia.
 	Taxiways []string
+	// EngineVia marks Via as the engine's own stops (a de-icing pad), not a
+	// route the controller asked for: a route through them that does not
+	// fit the aircraft comes back Tight, as one without Via does, instead of
+	// an error. A departure whose only way off its stand is tight (LKPR C27
+	// to C31 by H1) is not refused because it de-ices at a pad.
+	EngineVia bool
 	// CurrentTaxiway is the listed taxiway the route starts on, already
 	// followed (RemainingOptions sets it after a pushback or runway exit
 	// onto it): going on along it costs no penalty.
@@ -1004,7 +1011,7 @@ func (g *Graph) fitOrTight(opts RouteOptions, find func(RouteOptions) (*Route, e
 		loose := opts
 		loose.HalfSpan = 0
 		if r2, err2 := find(loose); err2 == nil {
-			if opts.custom() {
+			if opts.custom() && !opts.EngineVia {
 				return nil, g.tooNarrow(r2, opts)
 			}
 			r2.Tight = true

@@ -532,6 +532,9 @@ func (c *TaxiController) Start(req TaxiRequest) error {
 		if !ok {
 			return fmt.Errorf("%w: de-icing pad %q is not on a taxiway", ErrBadTaxiRequest, d.Pad.Name)
 		}
+		// The pad alone is the engine's stop, not a custom route: a tight way
+		// there is taken as any departure's is (airport.RouteOptions.EngineVia).
+		req.Options.EngineVia = len(req.Options.Via) == 0 && len(req.Options.Taxiways) == 0
 		req.Options.Via = append([]airport.NodeID{node}, req.Options.Via...)
 		c.padNode = node
 	}

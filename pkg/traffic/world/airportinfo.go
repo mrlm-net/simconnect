@@ -311,8 +311,29 @@ func (k *core) runwayLimits(g *airport.Graph, lim airport.Limits) nav.RunwayLimi
 		r.Closed = k.closed(g.Layout.ICAO) // the host's closures
 		r.ThresholdEntry = g.ThresholdEntry
 		k.useRunway(g.Layout.ICAO, &r)
+		if !r.ChangeNow {
+			r.Served = k.servedAt(g.Layout.ICAO)
+		}
 	}
 	return r
+}
+
+// servedEnds tells the runway ends p's traffic can fly as published: a
+// SID off it (when p has any SID), and a STAR or an approach to it (when
+// p has any arrival procedure). The runway in use is one of them where the
+// wind allows (nav.RunwayLimits.Served, VECTOR.PRO #98: TNCM's procedures
+// serve 10 only, and 28 in a light westerly refused every departure).
+func servedEnds(p airport.Procedures) func(end string) bool {
+	sids, arrs := len(p.Departures) > 0, len(p.Arrivals) > 0 || len(p.Approaches) > 0
+	if !sids && !arrs {
+		return nil
+	}
+	return func(end string) bool {
+		if sids && len(p.SIDsFor(end)) == 0 {
+			return false
+		}
+		return !arrs || len(p.STARsFor(end)) > 0 || len(p.ApproachesFor(end)) > 0
+	}
 }
 
 // useRunway has r choose the runway made the one in use at icao
@@ -335,6 +356,9 @@ func (st *state) runwayLimits(l *airport.Layout, lim airport.Limits) nav.RunwayL
 		r := st.core.runwayLimits(nil, lim)
 		r.Closed = st.core.closed(l.ICAO)
 		st.core.useRunway(l.ICAO, &r)
+		if !r.ChangeNow {
+			r.Served = st.core.servedAt(l.ICAO)
+		}
 		return r
 	}
 	return st.core.runwayLimits(g, lim)

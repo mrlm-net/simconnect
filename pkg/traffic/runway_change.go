@@ -111,6 +111,7 @@ func (c *TaxiController) changeRoute(runway, entry string, departure []airport.N
 	c.hereVia = via
 	if via != nil {
 		req.Options.Via, req.Options.Taxiways = append([]airport.NodeID(nil), via...), nil
+		req.Options.EngineVia = false // the controller's route
 	}
 	switch c.state {
 	case TaxiIdle, TaxiSpawning, TaxiAwaitingPushback:
@@ -203,7 +204,7 @@ const onStandMeters = 5.0
 // (within routeHereDeg), not turning back.
 func (c *TaxiController) routeFromHere() error {
 	opts := c.req.Options
-	opts.Via, opts.Taxiways = c.hereVia, nil
+	opts.Via, opts.Taxiways, opts.EngineVia = c.hereVia, nil, false // the controller's via, if any
 	full, err := routeHere(c.req.Graph, c.profile(), c.mover.Pose(), c.req.Runway, c.req.Entry, opts)
 	if err != nil {
 		return err
