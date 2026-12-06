@@ -1104,8 +1104,12 @@ func (g *Graph) StandsPassed(r *Route, opts RouteOptions) int {
 // taxiway name, in meters: a first seed of the airport limits (#335).
 var KnownTaxiwayMaxSpan = map[string]map[string]float64{
 	// Apron taxilanes of the B/C apron: code C (A320, B737) only; wide-bodies
-	// use J.
-	"LKPR": {"JO": 36, "JB": 36},
+	// use J. The whole taxiways eAIP Czech Republic LKPR AD 2.20.4.7 limits
+	// (read 2026-12-06, VECTOR.PRO #106): B1, B2, H1, L1, Q2, Q3, S to code
+	// C (36 m), Q4 to 24 m, Q5 to 29 m. Not here, being limited in sections
+	// only: H (L to B2), Q (Q1 to Q5 44 m, Q1 to exit S19 36 m), Q1 (Q to S9
+	// 29 m, S9 to apron BELL 19.5 m); nor AA and A1 (stands 1 to 3, 52 m).
+	"LKPR": {"JO": 36, "JB": 36, "B1": 36, "B2": 36, "H1": 36, "L1": 36, "Q2": 36, "Q3": 36, "S": 36, "Q4": 24, "Q5": 29},
 }
 
 // Fits reports whether an aircraft routed with opts (HalfSpan, OwnStands,
