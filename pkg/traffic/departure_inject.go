@@ -133,6 +133,35 @@ func (c *TaxiController) setRequest(now time.Time) {
 	}
 }
 
+// crewReady: a departure on its stand is ready for its push, its doors
+// closed (TurnaroundReady): its automatic wait (gateAt) is over.
+func (c *TaxiController) crewReady(now time.Time) bool {
+	return c.gateAt.IsZero() || !now.Before(c.gateAt)
+}
+
+// setTurnaround updates where a departure on its stand is in its
+// turnaround (TaxiEvent.Turnaround): boarding, closing DoorsCloseTime
+// before the crew is ready (gateAt), ready.
+func (c *TaxiController) setTurnaround(now time.Time) {
+	phase, since, ready := "", time.Time{}, time.Time{}
+	if c.state == TaxiAwaitingPushback && c.pushAt.IsZero() {
+		ready = c.gateAt
+		closing := c.gateAt.Add(-DoorsCloseTime)
+		switch {
+		case c.crewReady(now):
+			phase, since = TurnaroundReady, c.gateAt
+		case !now.Before(closing):
+			phase, since = TurnaroundClosing, closing
+		default:
+			phase = TurnaroundBoarding
+		}
+	}
+	if phase != c.last.Turnaround || !ready.Equal(c.last.ReadyAt) {
+		c.last.Turnaround, c.last.TurnaroundSince, c.last.ReadyAt = phase, since, ready
+		c.emit(nil, true)
+	}
+}
+
 // openGate starts a gate's automatic wait of about d.
 func (c *TaxiController) openGate(d time.Duration) {
 	if c.rush {
@@ -315,6 +344,7 @@ func (c *TaxiController) onDepartureFrame(m taxiMonitor) {
 	}
 	c.frameAt = now
 	c.setRequest(now)
+	c.setTurnaround(now)
 	switch c.state {
 	case TaxiAwaitingPushback:
 		// De-icing on the stand: once cleared to push, the treatment first.
@@ -332,7 +362,10 @@ func (c *TaxiController) onDepartureFrame(m taxiMonitor) {
 			}
 			c.finishDeicing(LightsParked)
 		}
-		if c.pushAt.IsZero() && c.gate(c.pushCleared) && !c.pushStopped {
+		// Not before its doors are closed: a pushback given early is acted
+		// on once the crew is ready (#104 VECTOR.PRO: pushed 2 s after the
+		// clearance with the cargo doors still closing).
+		if c.pushAt.IsZero() && c.gate(c.pushCleared) && !c.pushStopped && c.crewReady(now) {
 			// Beacon on, and the push starts BeaconLeadTime later.
 			c.lights.Logo = !c.aircraft().Lights.NoLogo // as MSFS AI shows it; aircraft spawn with it off
 			c.setInjectedLights(LightsPushback, "lights beacon (pushback)")

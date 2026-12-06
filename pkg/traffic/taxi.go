@@ -218,6 +218,18 @@ type TaxiEvent struct {
 	// nothing (#462). A controller answers with the clearance
 	// (ClearPushback, ClearStartUp, ClearToTaxi).
 	Request string
+	// Turnaround is where a departure on its stand is in the end of its
+	// turnaround, before the push (#104 VECTOR.PRO): TurnaroundBoarding,
+	// TurnaroundClosing (doors, bridge or stairs, ground equipment away:
+	// DoorsCloseTime before the crew is ready), TurnaroundReady (the crew
+	// calls "ready for push"); "" once the push is under way, or not a
+	// departure on its stand. TurnaroundSince: when that began (zero for
+	// boarding); ReadyAt: when the crew is (to be) ready, its own off-block.
+	// A pushback given before it is ready is acted on (beacon, push) once
+	// it is.
+	Turnaround      string
+	TurnaroundSince time.Time
+	ReadyAt         time.Time
 	// GivingWayTo is the aircraft (object ID) it stops to give way to where
 	// their taxi routes cross or merge, 0 for none; a controller may say so
 	// ("give way to the A320 passing left to right").

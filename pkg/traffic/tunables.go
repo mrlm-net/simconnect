@@ -534,3 +534,15 @@ const (
 	StandAreaAwayMeters = 400.0
 	standTaxiEstimate   = 1.5
 )
+
+// The end of a departure's turnaround (TaxiEvent.Turnaround, #104
+// VECTOR.PRO): on a real ramp every door is shut and armed, the bridge
+// retracted or the stairs away, the loaders, catering and fuel withdrawn
+// before the crew calls "doors closed, ready for push" — about 60 to 120 s.
+// DoorsCloseTime is that closing, before the crew is ready.
+const (
+	TurnaroundBoarding = "boarding"
+	TurnaroundClosing  = "closing"
+	TurnaroundReady    = "ready"
+	DoorsCloseTime     = 90 * time.Second
+)

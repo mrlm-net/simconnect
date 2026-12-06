@@ -409,6 +409,11 @@ type tugView struct {
 	Position airport.LatLon   `json:"position"`
 	Heading  float64          `json:"heading"`
 	Route    []airport.LatLon `json:"route,omitempty"`
+	// NoseAheadM (the tug only): the aircraft's nose wheel the tug goes on
+	// is this far ahead of the aircraft's position along its heading — the
+	// model's real gear (traffic.TugNoseGear), not the ground mover's
+	// profile point; absent: the profile's (#101 VECTOR.PRO).
+	NoseAheadM float64 `json:"noseAheadM,omitempty"`
 }
 
 // VehicleView is one of an aircraft's ground vehicles (the pushback tug,
@@ -493,6 +498,16 @@ type ControlView struct {
 	// waits for (#1680, #1688). The player gives it again; "" none.
 	LandHeld   string `json:"landHeld,omitempty"`
 	DepartHeld string `json:"departHeld,omitempty"`
+	// Turnaround: a departure on its stand, where it is in the end of its
+	// turnaround: "boarding", "closing" (doors, bridge or stairs, ground
+	// equipment away), "ready" (the crew calls for its push); "" once the
+	// push is under way. TurnaroundSince: when closing or ready began.
+	// OffBlock: its planned off-block time (its STD, or when its crew is to
+	// be ready), while on its stand. A pushback given before "ready" is
+	// acted on once ready (#104 VECTOR.PRO).
+	Turnaround      string     `json:"turnaround,omitempty"`
+	TurnaroundSince *time.Time `json:"turnaroundSince,omitempty"`
+	OffBlock        *time.Time `json:"offBlock,omitempty"`
 	// GroundHeld: its request (pushback, taxi) held by ground for traffic,
 	// what for ("landing traffic to pass: WZZ183"), #113 VECTOR.PRO; ""
 	// none.
@@ -1976,6 +1991,21 @@ func (it *controlled) update(ev TaxiOrArrival) {
 			v.Error = e.Err.Error()
 		}
 		v.Request = it.called
+		// The end of its turnaround and its off-block (#104 VECTOR.PRO).
+		v.Turnaround, v.TurnaroundSince, v.OffBlock = e.Turnaround, nil, nil
+		if !e.TurnaroundSince.IsZero() {
+			at := e.TurnaroundSince
+			v.TurnaroundSince = &at
+		}
+		if e.Turnaround != "" {
+			off := e.ReadyAt
+			if !it.pushAt.IsZero() && it.pushAt.After(off) {
+				off = it.pushAt
+			}
+			if !off.IsZero() {
+				v.OffBlock = &off
+			}
+		}
 		v.SayingUntil = it.sayingUntil()
 		v.Actions = askedFor(departureActions(e.State, e.HoldingShortOf, it.dep), v.State, it.delivered, it.called)
 		if e.State == traffic.TaxiTaxiing {
@@ -2646,6 +2676,11 @@ func (cc *controlCenter) views() []ControlView {
 		if it.tug != nil && !remote {
 			if p, route, ok := it.tug.Track(); ok {
 				v.Tug = &tugView{Position: p.Position, Heading: p.Heading, Route: route}
+			}
+		}
+		if v.Tug != nil {
+			if nose, _, ok := traffic.TugNoseGear(v.Model); ok {
+				v.Tug.NoseAheadM = nose
 			}
 		}
 		if it.fuel != nil && !remote {

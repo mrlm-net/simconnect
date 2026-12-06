@@ -359,7 +359,7 @@ func (g *game) finalSpacing(cc *controlCenter, icao string, items []*controlled,
 			if !ours[b.Callsign] || b.DistanceToGoNM > gameFinalNM {
 				continue
 			}
-			if gap := b.DistanceToGoNM - a.DistanceToGoNM; gap < b.SpacingNM-0.3 && g.newConflict("final", a.Callsign, b.Callsign, now) {
+			if gap, short := spacingShort(a, b); short && g.newConflict("final", a.Callsign, b.Callsign, now) {
 				g.event(-gameSpacing, "spacing on final %s: %s %.1f NM behind %s, %.0f NM needed", rwy, b.Callsign, gap, a.Callsign, b.SpacingNM)
 			}
 		}
@@ -440,6 +440,16 @@ func waitingFor(v ControlView) (gameDuty, bool) {
 		return gameDuty{pos, "at the limit it was given"}, true
 	}
 	return gameDuty{}, false
+}
+
+// spacingShort is the distance follower b is behind leader a on final
+// and whether that is short of b's spacing. Only a follower that is
+// behind: one nearer the threshold than its leader is a sequence not yet
+// re-ordered, not a spacing the player lost (#100 VECTOR.PRO: -25 for
+// "THY1 -28.7 NM behind AFR3").
+func spacingShort(a, b traffic.SequenceEntry) (float64, bool) {
+	gap := b.DistanceToGoNM - a.DistanceToGoNM
+	return gap, gap > 0 && gap < b.SpacingNM-0.3
 }
 
 // waitingForATC reports an aircraft stopped for a clearance (waitingFor).
