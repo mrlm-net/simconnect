@@ -2339,6 +2339,22 @@ func flightRules(r SpawnRequest) string {
 	return "IFR"
 }
 
+// offerHandoff has the actions offered say "handoff" while one is due,
+// and only then. The handoff is decided after the event's actions were
+// built (handoff runs last): without this the offer lagged it by an event,
+// and a departure completed by the transfer, with no event after it, kept
+// offering a handoff refused "nothing to hand over" (#110 VECTOR.PRO).
+// it.mu held.
+func (it *controlled) offerHandoff() {
+	has := slices.Contains(it.view.Actions, "handoff")
+	switch {
+	case it.handoffDue != "" && !has:
+		it.view.Actions = append(slices.Clone(it.view.Actions), "handoff")
+	case it.handoffDue == "" && has:
+		it.view.Actions = slices.DeleteFunc(slices.Clone(it.view.Actions), func(a string) bool { return a == "handoff" })
+	}
+}
+
 // act gives a clearance to a controlled aircraft.
 func (it *controlled) act(action string, node airport.NodeID) error {
 	switch d := it.dep; {
@@ -5540,11 +5556,13 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 				it.cc.log.printf("%-6s leaving the staffed %s: the player hands it to %s", it.Tail, it.atc, pos)
 			}
 			it.handoffDue = pos
+			it.offerHandoff()
 			it.view.ATC, it.view.Frequency = string(it.atc), was
 			return
 		}
 	}
 	it.handoffGiven, it.handoffDue = false, ""
+	it.offerHandoff()
 	from := it.atc
 	it.atc = pos
 	// Approach clears the arrival for its approach before handing it to
