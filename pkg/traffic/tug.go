@@ -45,8 +45,11 @@ type SimObjectTug struct {
 	// heading (0: the tug faces the way the aircraft does).
 	AheadMeters, YawDeg float64
 	// wayInBounded: its depot too far along the roads, it appeared on its
-	// way in (TugWayInMaxMeters).
+	// way in (TugWayInMaxMeters, or wayInMax).
 	wayInBounded bool
+	// wayInMax: its way in at most this long (SetWayInMax); 0
+	// TugWayInMaxMeters.
+	wayInMax float64
 	// Layout is the airport, for the tug's way from its depot (the vehicle
 	// parking spot nearest the stand, airport.Layout.VehicleDepots) to the
 	// aircraft and back, on the vehicle roads (VehicleRoute). nil, or no
@@ -317,6 +320,15 @@ func roadBeyond(p, stand, join airport.LatLon) bool {
 // out (WayInBounded).
 const TugWayInMaxMeters = 1000.0
 
+// SetWayInMax bounds the tug's next way in (Attach) to meters of road, no
+// more than TugWayInMaxMeters: a way in it can drive before the crew is
+// ready for its push (TaxiController, VECTOR.PRO #99). 0: TugWayInMaxMeters.
+func (t *SimObjectTug) SetWayInMax(meters float64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.wayInMax = meters
+}
+
 // WayInBounded reports that the tug's depot was more than
 // TugWayInMaxMeters of road away: it appeared on its way in.
 func (t *SimObjectTug) WayInBounded() bool {
@@ -377,7 +389,11 @@ func (t *SimObjectTug) inbound(pose GroundPose) (*GroundPath, airport.LatLon, bo
 	// in TugWayInMaxMeters out, as one based on the apron would come, not
 	// minutes of driving after the push is approved (#99, #105 VECTOR.PRO).
 	t.wayInBounded = false
-	if trimmed, ok := lastOf(route, TugWayInMaxMeters); ok {
+	limit := TugWayInMaxMeters
+	if t.wayInMax > 0 && t.wayInMax < limit {
+		limit = t.wayInMax // timed to the crew's readiness (#99)
+	}
+	if trimmed, ok := lastOf(route, limit); ok {
 		route, t.wayInBounded = trimmed, true
 	}
 	// Round the aircraft, not through it: off the road to the nose, and where

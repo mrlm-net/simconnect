@@ -2,6 +2,7 @@ package world
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -45,6 +46,9 @@ const (
 	// #106).
 	gameRetryAfter = 10 * time.Second
 	gameRetries    = 3
+	// gameFullRetry: a flight held for a free stand (the field full,
+	// #119) is tried again this often.
+	gameFullRetry = 20 * time.Second
 )
 
 type game struct {
@@ -64,6 +68,7 @@ type game struct {
 	next      time.Time
 	arrival   bool                 // the next spawn is an arrival
 	retries   int                  // spawns refused in a row (gameRetries)
+	held      *SpawnRequest        // the flight drawn, waiting for a free stand (#119)
 	done      map[int]bool         // flights scored
 	waitFrom  map[int]time.Time    // waiting for a clearance since
 	waitPaid  map[int]time.Time    // last wait penalty
@@ -188,22 +193,40 @@ func (cc *controlCenter) gameTick(now time.Time) {
 		if g.arrival {
 			kind = "arrival"
 		}
-		g.arrival = !g.arrival
 		// Runway "active": the runway in use at spawn time.
 		r := SpawnRequest{Kind: kind, ICAO: icao, Stand: -1, Runway: g.Runway,
 			Gates: true, Tug: kind == "departure", Procedure: true, Deice: "auto", game: true}
 		tail := "A flight"
 		var err error
-		if err = cc.gameFlight(&r, graph, now, used); err == nil {
-			tail = r.Tail
+		if held := g.held; held != nil {
+			// The flight waiting for a stand (#119): the same one again.
+			r, kind, tail = *held, held.Kind, held.Tail
+		} else {
+			g.arrival = !g.arrival
+			if err = cc.gameFlight(&r, graph, now, used); err == nil {
+				tail = r.Tail
+			}
 		}
+		drawn := r
 		if err == nil {
 			var it *controlled
 			if it, err = cc.spawn(graph, r); err == nil {
 				g.spawned = append(g.spawned, it)
 			}
 		}
-		if err != nil {
+		if err != nil && errors.Is(err, traffic.ErrNoStand) {
+			// The field full (VECTOR.PRO #119): the flight waits for a stand
+			// to free, said once; no new flight drawn meanwhile. Before,
+			// each refusal was tried again as another flight, TFFJ 158
+			// refused call signs in 4 sessions.
+			if g.held == nil {
+				g.event(0, "%s full: no free stand for %s (%s); it comes once a stand frees", icao, tail, kind)
+			}
+			g.held = &drawn
+			g.retries = 0
+			g.next = now.Add(gameFullRetry)
+		} else if err != nil {
+			g.held = nil
 			g.event(0, "%s %s could not be spawned: %v", tail, kind, err)
 			if g.retries < gameRetries {
 				g.retries++
@@ -214,6 +237,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			}
 		} else {
 			it := g.spawned[len(g.spawned)-1]
+			g.held = nil
 			g.retries = 0
 			g.Spawned++
 			it.mu.Lock()
@@ -232,8 +256,9 @@ func (cc *controlCenter) gameTick(now time.Time) {
 
 	// Flights handled, and waiting for clearances.
 	type onRunway struct {
-		tail string
-		rwy  int
+		tail   string
+		rwy    int
+		manual bool // the player's
 	}
 	var occupying []onRunway
 	views := make([]ControlView, len(items))
@@ -251,7 +276,11 @@ func (cc *controlCenter) gameTick(now time.Time) {
 		_, on := runwayOccupied(graph, v)
 		landing := v.Kind == "arrival" && (v.State == traffic.ArrivalApproaching.String() && !v.OnGround ||
 			v.State == traffic.ArrivalLanding.String() || v.State == traffic.ArrivalRollout.String())
-		if on || landing {
+		// Or on the runway's surface whatever its state: taxiing along or
+		// across it (#118 VECTOR.PRO: TFFJ WIA452 lined up, its take-off
+		// held for WIA717 taxiing in over 10/28, charged a wait every 30 s).
+		across := v.OnGround && graph.RunwayAt(v.Position, 15) >= 0 // as the towers see one on it (onRunway)
+		if on || landing || across {
 			inWay[v.Tail] = true
 		}
 	}
@@ -285,13 +314,17 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			delete(g.waitFor, v.ID)
 		}
 		if rwy, ok := runwayOccupied(graph, v); ok {
-			occupying = append(occupying, onRunway{v.Tail, rwy})
+			occupying = append(occupying, onRunway{v.Tail, rwy, v.Manual})
 		}
 	}
 	// Two aircraft on one runway.
 	for i := range occupying {
 		for j := i + 1; j < len(occupying); j++ {
-			if occupying[i].rwy == occupying[j].rwy && g.newConflict("rwy", occupying[i].tail, occupying[j].tail, now) {
+			// Charged to the player when one of the two is the player's: the
+			// AI's tower lining one of its own up behind its landing traffic
+			// is no incursion of the player's (#118 VECTOR.PRO: -100 on a
+			// player working ground only, as #107 charges waits by duty).
+			if occupying[i].rwy == occupying[j].rwy && (occupying[i].manual || occupying[j].manual) && g.newConflict("rwy", occupying[i].tail, occupying[j].tail, now) {
 				g.event(-gameIncursion, "runway incursion: %s and %s on runway %s", occupying[i].tail, occupying[j].tail, graph.Layout.Runways[occupying[i].rwy].Name())
 			}
 		}
@@ -540,7 +573,7 @@ func registerGame(mux *http.ServeMux, st *state) {
 			g.Score, g.Handled, g.Spawned, g.Events = 0, 0, 0, nil
 			g.done, g.waitFrom, g.waitPaid, g.conflicts = map[int]bool{}, map[int]time.Time{}, map[int]time.Time{}, map[string]time.Time{}
 			g.waitFor = map[int]gameDuty{}
-			g.Started, g.next = cc.clock.Now(), cc.clock.Now()
+			g.Started, g.next, g.held = cc.clock.Now(), cc.clock.Now(), nil
 			g.On = true
 			g.event(0, "game started at %s, runway %s, traffic every ~%s", g.ICAO, g.Runway, time.Duration(g.Interval*float64(time.Second)))
 		} else if !req.On && g.On {

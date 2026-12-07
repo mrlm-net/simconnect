@@ -117,6 +117,9 @@ func (c *TaxiController) setRequest(now time.Time) {
 	req := ""
 	if c.req.HoldForClearances && !now.Before(c.gateAt) {
 		switch {
+		// On its stand, once its doors are closed (crewReady): the call
+		// comes with "ready", never during boarding or closing (#117).
+		case c.state == TaxiAwaitingPushback && !c.pushCleared && !c.crewReady(now):
 		case c.state == TaxiAwaitingPushback && !c.pushCleared && c.facesOut():
 			req = "start_up" // taxis straight out: no pushback to ask for
 		case c.state == TaxiAwaitingPushback && !c.pushCleared:
@@ -136,13 +139,18 @@ func (c *TaxiController) setRequest(now time.Time) {
 // crewReady: a departure on its stand is ready for its push, its doors
 // closed (TurnaroundReady): at readyAt.
 func (c *TaxiController) crewReady(now time.Time) bool {
+	if c.boarding {
+		return false
+	}
 	r := c.readyAt()
 	return r.IsZero() || !now.Before(r)
 }
 
 // readyAt is when the crew is ready for its push: at the end of its
 // automatic wait (gateAt), or DoorsCloseTime after a pushback given
-// earlier than that (closeFrom), the doors closed from then on. c.mu held.
+// earlier than that (closeFrom), the doors closed from then on; never
+// sooner than DoorsCloseTime after its boarding hold ended (boardedAt,
+// #117). c.mu held.
 func (c *TaxiController) readyAt() time.Time {
 	r := c.gateAt
 	if !c.closeFrom.IsZero() {
@@ -150,15 +158,48 @@ func (c *TaxiController) readyAt() time.Time {
 			r = e
 		}
 	}
+	if !c.boardedAt.IsZero() {
+		if e := c.boardedAt.Add(DoorsCloseTime); e.After(r) {
+			r = e
+		}
+	}
 	return r
+}
+
+// HoldBoarding holds a departure on its stand boarding (on), whatever its
+// automatic wait says: its turnaround reads TurnaroundBoarding, its crew
+// does not call for its push and is not ready for one. Ended (on false),
+// the doors close from then: TurnaroundClosing for DoorsCloseTime, then
+// ready and the call, no sooner than its gate (VECTOR.PRO #117: a
+// departure whose crew still waits for its IFR clearance read "closing"
+// from its spawn, minutes before its crew called). The World holds its
+// departures so until their clearance is delivered.
+func (c *TaxiController) HoldBoarding(on bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.boarding && !on {
+		c.boardedAt = c.now()
+	}
+	c.boarding = on
 }
 
 // setTurnaround updates where a departure on its stand is in its
 // turnaround (TaxiEvent.Turnaround): boarding, closing DoorsCloseTime
 // before the crew is ready (gateAt), ready.
 func (c *TaxiController) setTurnaround(now time.Time) {
-	phase, since, ready := "", time.Time{}, time.Time{}
-	if c.state == TaxiAwaitingPushback && c.pushAt.IsZero() {
+	phase, since, ready := c.turnaround(now)
+	if phase != c.last.Turnaround || !ready.Equal(c.last.ReadyAt) {
+		c.last.Turnaround, c.last.TurnaroundSince, c.last.ReadyAt = phase, since, ready
+		c.emit(nil, true)
+	}
+}
+
+// turnaround is where the departure is in its turnaround now (its step,
+// since when, and when its crew is ready), as setTurnaround publishes it.
+func (c *TaxiController) turnaround(now time.Time) (phase string, since, ready time.Time) {
+	if c.state == TaxiAwaitingPushback && c.pushAt.IsZero() && c.boarding {
+		phase = TurnaroundBoarding
+	} else if c.state == TaxiAwaitingPushback && c.pushAt.IsZero() {
 		// A pushback given before the doors would close: they close now.
 		if c.pushCleared && c.closeFrom.IsZero() && !c.gateAt.IsZero() && now.Before(c.gateAt.Add(-DoorsCloseTime)) {
 			c.closeFrom = now
@@ -174,10 +215,7 @@ func (c *TaxiController) setTurnaround(now time.Time) {
 			phase = TurnaroundBoarding
 		}
 	}
-	if phase != c.last.Turnaround || !ready.Equal(c.last.ReadyAt) {
-		c.last.Turnaround, c.last.TurnaroundSince, c.last.ReadyAt = phase, since, ready
-		c.emit(nil, true)
-	}
+	return phase, since, ready
 }
 
 // openGate starts a gate's automatic wait of about d.
@@ -245,6 +283,10 @@ func (c *TaxiController) startInjectedDeparture() error {
 	if at := c.req.PushbackAt; at.After(c.gateAt) {
 		c.gateAt = at // boarding until the STD
 	}
+	// Its turnaround step with its first event on the stand, not one
+	// event later (#117: "" first).
+	c.state = TaxiAwaitingPushback
+	c.last.Turnaround, c.last.TurnaroundSince, c.last.ReadyAt = c.turnaround(c.now())
 	c.setState(TaxiAwaitingPushback, nil)
 	return nil
 }
@@ -586,7 +628,7 @@ func (c *TaxiController) onDepartureFrame(m taxiMonitor) {
 		// Cleared for take-off on the way: no stop at the holding point, on
 		// into the line-up at its speed (traffic ahead still stops it: the
 		// mover keeps its gap).
-		if c.takeoffCleared && !c.hasPad && c.runwayGate(true) && c.mover.Path().Length()-pose.Distance <= rollOnMeters {
+		if c.takeoffCleared && c.lineUpHeld == "" && !c.hasPad && c.runwayGate(true) && c.mover.Path().Length()-pose.Distance <= rollOnMeters {
 			c.holdingCrossing = false
 			c.startLineUp()
 			return
@@ -607,7 +649,7 @@ func (c *TaxiController) onDepartureFrame(m taxiMonitor) {
 			return
 		}
 	case TaxiHoldingShort:
-		if !c.holdingCrossing && c.runwayGate(c.lineUpCleared || c.takeoffCleared) {
+		if !c.holdingCrossing && c.lineUpHeld == "" && c.runwayGate(c.lineUpCleared || c.takeoffCleared) {
 			c.startLineUp()
 			return
 		}
@@ -648,6 +690,22 @@ func (c *TaxiController) standFacesOut() bool {
 	return alongHeading(nose, stand.Heading, j) > 0 && math.Abs(headingDiff(stand.Heading, localBearing(nose, j))) <= faceOutMaxDeg
 }
 
+// TugWayInMinMeters: a tug sent with no time left before the crew is ready
+// (or after) comes at most this far along the roads; TugAtNoseIn: the
+// time its last turn onto the nose and the attach take.
+const (
+	TugWayInMinMeters = 150.0
+	TugAtNoseIn       = 30 * time.Second
+)
+
+// tugWayInFor is how far along the roads a tug sent left before the crew
+// is ready comes from: as far as it drives at TugRoadKts in that time
+// less TugAtNoseIn, within TugWayInMinMeters and TugWayInMaxMeters.
+func tugWayInFor(left time.Duration) float64 {
+	m := (left - TugAtNoseIn).Seconds() * TugRoadKts * knot
+	return math.Min(TugWayInMaxMeters, math.Max(TugWayInMinMeters, m))
+}
+
 // TugLeadTime is how long before the pushback request the tug is sent.
 var TugLeadTime = 3 * time.Minute
 
@@ -681,6 +739,11 @@ func (c *TaxiController) updateTug(dt float64) {
 		if !c.pushCleared && c.now().Before(c.gateAt.Add(-TugLeadTime)) {
 			return
 		}
+		// Boarding until its clearance (HoldBoarding, #117): it comes once
+		// cleared, timed to the doors (below).
+		if !c.pushCleared && c.boarding {
+			return
+		}
 		if c.req.TugWait != nil && c.req.TugWait() {
 			return // comes once the jetway is home
 		}
@@ -688,6 +751,11 @@ func (c *TaxiController) updateTug(dt float64) {
 			return // all the airport's tugs out: the push waits for one
 		}
 		c.tugAttached, c.tugAttachedAt = true, c.now()
+		// At the nose by the time the crew is ready (#99 VECTOR.PRO: an
+		// approved push waited 1 to 3 minutes for a tug driving 1 km in).
+		if w, ok := t.(interface{ SetWayInMax(float64) }); ok {
+			w.SetWayInMax(tugWayInFor(c.readyAt().Sub(c.now())))
+		}
 		c.giveTraffic(t)
 		if d, ok := t.(disconnectDelayer); ok {
 			d.SetDisconnectDelay(TugDisconnectSeconds * f(c.timing.tug))
@@ -2288,6 +2356,41 @@ func (c *TaxiController) ClearToLineUp() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.lineUpCleared = true
+	if c.lineUpAt.IsZero() {
+		c.lineUpAt = c.now()
+	}
+}
+
+// LineUpClearedAt is when the departure was cleared to line up (or for
+// take-off before that); zero not cleared. Of two cleared at one runway,
+// the first cleared goes first (VECTOR.PRO #118).
+func (c *TaxiController) LineUpClearedAt() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.lineUpCleared && !c.takeoffCleared {
+		return time.Time{}
+	}
+	return c.lineUpAt
+}
+
+// HoldLineUp keeps the crew of a departure cleared to line up (or for
+// take-off) short of the runway while who is on it or entering it ("" to
+// go): it stops at its holding point and lines up once told "". The
+// clearance stands. Before, a line-up given while the runway was free was
+// flown whoever had entered it since (VECTOR.PRO #118: two departures
+// lined up side by side, each held for the other).
+func (c *TaxiController) HoldLineUp(who string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.lineUpHeld = who
+}
+
+// LineUpHeld is who HoldLineUp keeps the departure short of the runway
+// for; "" none.
+func (c *TaxiController) LineUpHeld() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lineUpHeld
 }
 
 // lineUpAheadMeters: how far from the holding point a taxiing departure may

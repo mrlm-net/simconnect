@@ -38,6 +38,9 @@ type departureCtl interface {
 	Cleared(action string) bool
 	ClearToCross()
 	ClearToLineUp()
+	LineUpClearedAt() time.Time
+	HoldLineUp(who string)
+	HoldBoarding(on bool)
 	ClimbPlan(pos airport.LatLon) []traffic.RoutePoint
 	ClimbRoute(pos airport.LatLon) []airport.LatLon
 	DepartureRoute() []airport.NavPoint

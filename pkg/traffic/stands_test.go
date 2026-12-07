@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
+	"github.com/mrlm-net/simconnect/pkg/dict"
 	"github.com/mrlm-net/simconnect/pkg/engine"
 	"github.com/mrlm-net/simconnect/pkg/types"
 )
@@ -80,6 +81,12 @@ func TestStandAllocatorOccupy(t *testing.T) {
 // when their half spans and the wingtip clearance fit between the centres;
 // S22 and S22A (10 m apart) never both hold an A320-size aircraft.
 func TestStandAllocatorOverlap(t *testing.T) {
+	// C19 is closed to traffic (#116 VECTOR.PRO, a shipped stand rule):
+	// opened here, the pair C18/C19 still the overlap case.
+	defer dict.Reset("traffic.standRules")
+	if err := dict.Use("traffic.standRules", []byte(`[{"stand":"LKPR C19","closed":false}]`)); err != nil {
+		t.Fatal(err)
+	}
 	g := lkprGraph(t)
 	l := g.Layout
 	c18, c19 := stand(t, g, "C18"), stand(t, g, "C19")

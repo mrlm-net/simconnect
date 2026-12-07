@@ -24,6 +24,9 @@ var (
 	ErrStandTaken = errors.New("traffic: stand is taken")
 	// ErrNoStand is returned by Assign when no free stand fits.
 	ErrNoStand = errors.New("traffic: no free suitable stand")
+	// ErrStandClosed is returned by Occupy for a stand closed to traffic
+	// (a stand rule's Closed, StandClosed).
+	ErrStandClosed = errors.New("traffic: stand is closed")
 )
 
 // Occupant is who holds a stand: a reservation made through the allocator
@@ -271,6 +274,9 @@ func (a *StandAllocator) blockedByAny(stand int, halfSpan float64, owner string,
 		halfSpan = DefaultHalfSpanMeters
 	}
 	l := a.g.Layout
+	if why, closed := StandClosed(l.ICAO, l.Parking[stand].Label()); closed {
+		return l.Parking[stand].Label() + " is closed: " + why
+	}
 	occ := func(i int) (Occupant, bool) {
 		o, ok := a.occupant(i)
 		if ok && o.Parked && !parked {
@@ -329,6 +335,9 @@ func (a *StandAllocator) Occupy(stand int, owner string, halfSpan float64) error
 	}
 	if halfSpan <= 0 {
 		halfSpan = DefaultHalfSpanMeters
+	}
+	if why, closed := StandClosed(a.g.Layout.ICAO, a.g.Layout.Parking[stand].Label()); closed {
+		return fmt.Errorf("%w: %s: %s", ErrStandClosed, a.g.Layout.Parking[stand].Label(), why)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()

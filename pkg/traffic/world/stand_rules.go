@@ -86,6 +86,10 @@ func (w *World) SetStandRule(r traffic.StandRuleItem) error {
 	if err := w.st.standRules.set(r); err != nil {
 		return err
 	}
+	if r.Closed {
+		w.st.core.log.printf("stand %s: closed to traffic (%s)", r.Stand, r.Reason)
+		return nil
+	}
 	w.st.core.log.printf("stand %s: stop %+.1f m forward, %+.1f m right (wingspan up to %.0f m, 0 any)", r.Stand, r.ForwardM, r.RightM, r.MaxSpanM)
 	return nil
 }

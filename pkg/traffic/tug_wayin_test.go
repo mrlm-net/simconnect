@@ -1,7 +1,9 @@
 package traffic
 
 import (
+	"math"
 	"testing"
+	"time"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
 )
@@ -58,5 +60,52 @@ func TestLastOf(t *testing.T) {
 	}
 	if _, ok := lastOf([]airport.LatLon{a, b}, 1000); ok {
 		t.Error("a 600 m route cut to 1000 m")
+	}
+}
+
+// TestTugWayInTimed (VECTOR.PRO #99): a tug comes from as far along the
+// roads as it drives before the crew is ready (TugRoadKts, less its turn
+// onto the nose), never further than TugWayInMaxMeters nor nearer than
+// TugWayInMinMeters; bounded so (SetWayInMax), every LKPR tug's way in is
+// that short. Before, a tug sent as the doors closed drove up to 1 km, and
+// the approved push waited 1 to 3 minutes (LKPR TVS1482 at B10: 90 s).
+func TestTugWayInTimed(t *testing.T) {
+	for _, c := range []struct {
+		left time.Duration
+		want float64
+	}{
+		{10 * time.Minute, TugWayInMaxMeters},
+		{90 * time.Second, 60 * TugRoadKts * knot},
+		{20 * time.Second, TugWayInMinMeters},
+		{-time.Minute, TugWayInMinMeters},
+	} {
+		if got := tugWayInFor(c.left); math.Abs(got-c.want) > 0.01 {
+			t.Errorf("%v left: %.0f m, want %.0f", c.left, got, c.want)
+		}
+	}
+	const limit = 300.0
+	l := airportGraph(t, "LKPR").Layout
+	prof := MotionProfileFor("A320")
+	bounded := 0
+	for _, p := range l.Parking {
+		if p.Size() == airport.StandNone || p.Radius*2 < prof.SpanMeters {
+			continue
+		}
+		cl := &tugClient{}
+		tug := NewSimObjectTug(cl, NewInjector(cl), DefaultTugTitle, 9001, prof)
+		tug.Layout = l
+		tug.SetWayInMax(limit)
+		if err := tug.Attach(GroundPose{Position: StandPoint(p, prof.RefAheadMeters), Heading: p.Heading}); err != nil || tug.inPath == nil {
+			continue
+		}
+		if n := tug.inPath.Length(); n > limit+150 {
+			t.Errorf("LKPR %s: way in %.0f m, bounded to %.0f", p.Label(), n, limit)
+		}
+		if tug.WayInBounded() {
+			bounded++
+		}
+	}
+	if bounded == 0 {
+		t.Errorf("no LKPR tug bounded to %.0f m", limit)
 	}
 }

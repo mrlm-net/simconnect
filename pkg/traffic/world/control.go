@@ -221,6 +221,12 @@ type controlled struct {
 	// departHeld: the player's line-up or take-off clearance was not
 	// given, this arrival landing (#1688). it.mu.
 	departHeld string
+	// boardingHeld: its departure held boarding until its clearance is
+	// delivered (TaxiRequest.Boarding, #117 VECTOR.PRO). it.mu.
+	boardingHeld bool
+	// lineUpHeld: cleared onto the runway, its crew held short for this
+	// one on or entering it (guardLineUps, VECTOR.PRO #118). it.mu.
+	lineUpHeld string
 	// approach: an arrival's STAR and approach points (the sequencer, #390).
 	approach []airport.LatLon
 	// atc is the position working it now (#416); atisSaid: its pilot has
@@ -1521,7 +1527,18 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 		}
 		nose, side := cc.standPlace(g, r.Stand, model)
 		startAt := traffic.Now()
-		ctl, ch, err := cc.sim.StartDeparture(defBase, reqBase, traffic.TaxiRequest{Graph: g, Parking: r.Stand, Runway: r.Runway, Entry: r.Entry, ISADeviationC: cc.isaDeviation(g), ObjectID: r.adopt, PushbackAt: r.pushAt, NoseOffset: nose, StandSide: side,
+		// Boarding until its IFR clearance is delivered (#117 VECTOR.PRO): a
+		// game's departure, or one whose clearance is the player's on a
+		// staffed delivery; its doors close once cleared. Not VFR: no
+		// clearance to wait for.
+		if !r.Circuit {
+			if r.game {
+				it.boardingHeld = true
+			} else if station, _ := cc.stationOf(g.Layout.ICAO, traffic.PosDelivery); station != "" {
+				_, it.boardingHeld = cc.core.staffedAt(g.Layout.ICAO, traffic.PosDelivery, station)
+			}
+		}
+		ctl, ch, err := cc.sim.StartDeparture(defBase, reqBase, traffic.TaxiRequest{Boarding: it.boardingHeld, Graph: g, Parking: r.Stand, Runway: r.Runway, Entry: r.Entry, ISADeviationC: cc.isaDeviation(g), ObjectID: r.adopt, PushbackAt: r.pushAt, NoseOffset: nose, StandSide: side,
 			Options: airport.RouteOptions{Via: r.Via, Taxiways: r.Taxiways, HoldShortQueue: cc.holdShortQueue(g, r.Runway), LowVisibility: cc.lowVisibility(g, r.Runway)},
 			Model:   model, Livery: livery, Tail: r.Tail, HoldForClearances: true /* clearances on request, #462 */, HoldForRunway: !r.Gates, Tug: tug, TugWait: it.tugWaitsForJetway, Fuel: fuel, Stairs: stairs, GPU: gpu, Buses: buses, Deboard: deboard, Profile: prof,
 			Aircraft: &ac, Departure: procRoute, VFR: r.Circuit, Airport: &lim, Deice: deice,

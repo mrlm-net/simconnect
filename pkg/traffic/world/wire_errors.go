@@ -27,7 +27,7 @@ var wireSentinels = []error{
 	traffic.ErrPathTooShort, traffic.ErrRunwayTooShort, traffic.ErrRunwayTooShortToLand,
 	traffic.ErrShortRoute,
 	traffic.ErrSpawnBlocked, traffic.ErrSpawnImpossible, traffic.ErrStandFixed,
-	traffic.ErrStandTaken, traffic.ErrStandardStale, traffic.ErrTaxiStuck,
+	traffic.ErrStandClosed, traffic.ErrStandTaken, traffic.ErrStandardStale, traffic.ErrTaxiStuck,
 	traffic.ErrTooLate, traffic.ErrTurn, traffic.ErrFinalTurn, traffic.ErrFixInsideJoin,
 
 	airport.ErrAmbiguousParking, airport.ErrBadDeclared, airport.ErrNoData,
