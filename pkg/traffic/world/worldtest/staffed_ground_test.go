@@ -144,6 +144,19 @@ func TestStaffedGroundBeforeClearance(t *testing.T) {
 	h.Advance(5 * time.Minute) // their crews ready to push, still uncleared
 	h.World.SetStaffed([]world.StaffedStation{{ICAO: "LKPR", Position: "ground"}, {ICAO: "LKPR", Position: "tower"}})
 	h.Advance(3 * time.Minute)
+	// Cleared, a crew closes its doors before it calls for the push
+	// (traffic.DoorsCloseTime from its clearance, VECTOR.PRO #117): the
+	// clearance said late on a busy frequency, its push call comes up to
+	// that much after the 3 minutes.
+	pushstart := func() bool {
+		for _, v := range h.World.Snapshot().Aircraft {
+			if v.Kind == "departure" && v.ATC == string(traffic.PosGround) && slices.Contains(v.Actions, "pushstart") {
+				return true
+			}
+		}
+		return false
+	}
+	h.Until(traffic.DoorsCloseTime, pushstart)
 
 	cleared := false
 	for _, tx := range h.Heard() {
@@ -164,10 +177,8 @@ func TestStaffedGroundBeforeClearance(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	for _, v := range h.World.Snapshot().Aircraft {
-		if v.Kind == "departure" && v.ATC == string(traffic.PosGround) && slices.Contains(v.Actions, "pushstart") {
-			return
-		}
+	if pushstart() {
+		return
 	}
 	for _, v := range h.World.Snapshot().Aircraft {
 		t.Logf("%s %s %s %s manual=%v %v", v.Tail, v.Kind, v.State, v.ATC, v.Manual, v.Actions)

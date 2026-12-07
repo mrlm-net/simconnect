@@ -97,7 +97,7 @@ func (t *towers) guardLineUps(icao string, l *airport.Layout, list func(rwy stri
 		if c.at.IsZero() {
 			continue
 		}
-		why[i] = t.runwayInWay(list(c.rwy), c.it.Tail, false, c.back, true)
+		why[i] = t.runwayInWay(t.passedBy(c, list(c.rwy), l), c.it.Tail, false, c.back, true)
 	}
 	// One at a time: behind another of ours cleared before it, not held
 	// itself and about to enter.
@@ -124,8 +124,41 @@ func (t *towers) guardLineUps(icao string, l *airport.Layout, list func(rwy stri
 	for _, it := range items {
 		if !seen[it] && it.dep != nil {
 			t.holdLineUp(it, "")
+			t.mu.Lock()
+			delete(t.behindPassed, it.Tail)
+			t.mu.Unlock()
 		}
 	}
+}
+
+// passedBy is list without the landing aircraft c was told by the AI's
+// tower to line up behind (behindPassed) while that one rolls on past c's
+// way in, the same way, not to come back: the conditional line-up behind
+// landing traffic (Doc 4444 12.3.4.9 c), entered as it passes. The
+// player's own conditional line-up waits for it to be off (the game
+// charges two on one runway to the player's tower).
+func (t *towers) passedBy(c lineUpCand, list []traffic.RunwayUser, l *airport.Layout) []traffic.RunwayUser {
+	if c.it.gates.Load() {
+		return list
+	}
+	t.mu.Lock()
+	arr, ok := t.behindPassed[c.it.Tail]
+	t.mu.Unlock()
+	if !ok {
+		return list
+	}
+	c.it.mu.Lock()
+	rwy, pos := c.it.view.Runway, c.it.view.Position
+	c.it.mu.Unlock()
+	mine := alongRunway(l, rwy, pos)
+	out := make([]traffic.RunwayUser, 0, len(list))
+	for _, u := range list {
+		if u.Callsign == arr && u.Arrival && u.Phase == traffic.RunwayRolling && !u.Backtracks && u.End == rwy && u.AlongM > mine {
+			continue
+		}
+		out = append(out, u)
+	}
+	return out
 }
 
 // holdLineUp holds it's crew short of its runway for who ("" lets it go)

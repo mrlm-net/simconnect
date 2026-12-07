@@ -256,8 +256,9 @@ func (cc *controlCenter) gameTick(now time.Time) {
 
 	// Flights handled, and waiting for clearances.
 	type onRunway struct {
-		tail string
-		rwy  int
+		tail   string
+		rwy    int
+		manual bool // the player's
 	}
 	var occupying []onRunway
 	views := make([]ControlView, len(items))
@@ -309,13 +310,17 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			delete(g.waitFor, v.ID)
 		}
 		if rwy, ok := runwayOccupied(graph, v); ok {
-			occupying = append(occupying, onRunway{v.Tail, rwy})
+			occupying = append(occupying, onRunway{v.Tail, rwy, v.Manual})
 		}
 	}
 	// Two aircraft on one runway.
 	for i := range occupying {
 		for j := i + 1; j < len(occupying); j++ {
-			if occupying[i].rwy == occupying[j].rwy && g.newConflict("rwy", occupying[i].tail, occupying[j].tail, now) {
+			// Charged to the player when one of the two is the player's: the
+			// AI's tower lining one of its own up behind its landing traffic
+			// is no incursion of the player's (#118 VECTOR.PRO: -100 on a
+			// player working ground only, as #107 charges waits by duty).
+			if occupying[i].rwy == occupying[j].rwy && (occupying[i].manual || occupying[j].manual) && g.newConflict("rwy", occupying[i].tail, occupying[j].tail, now) {
 				g.event(-gameIncursion, "runway incursion: %s and %s on runway %s", occupying[i].tail, occupying[j].tail, graph.Layout.Runways[occupying[i].rwy].Name())
 			}
 		}

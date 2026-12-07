@@ -62,7 +62,9 @@ func (c *TaxiController) ownHold() airport.NodeID {
 // clearance releases until the aircraft has passed it.
 func (c *TaxiController) holdPoints(pose GroundPose) (airport.NodeID, []airport.NodeID) {
 	own := c.ownHold()
-	released := own >= 0 && (c.lineUpCleared || c.takeoffCleared)
+	// Not while its crew holds short for one on the runway (HoldLineUp,
+	// #118): the bar stays lit in front of it.
+	released := own >= 0 && (c.lineUpCleared || c.takeoffCleared) && c.lineUpHeld == ""
 	switch c.state {
 	case TaxiSpawning, TaxiAwaitingPushback, TaxiPushback, TaxiAwaitingTaxi:
 		if at := c.firstCrossing(); at >= 0 {

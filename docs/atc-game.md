@@ -102,7 +102,7 @@ go run -C cmd/airport-map .
 | Departure airborne, arrival on its stand | +10 |
 | A flight waiting for your clearance over a minute: what its crew asked for, on a position you work (its IFR clearance on delivery, a pushback, a start-up or taxi once asked for, holding short, lined up, at its limit); not while a line-up or take-off you gave is held for traffic still on the runway | −1 every 30 s |
 | Wingtip separation lost on the ground (safe zones overlap, one of them moving) | −50 |
-| Two aircraft on one runway (lining up, lined up or rolling, landing or rolling out) | −100 |
+| Two aircraft on one runway (lining up, lined up or rolling, landing or rolling out), one of them yours | −100 |
 | An arrival within 10 NM of the threshold closer behind the one ahead than its spacing on final, with approach yours | −25 |
 | An arrival going around for want of a landing clearance (one held for traffic still on the runway is not counted) | −50 |
 

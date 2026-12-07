@@ -40,6 +40,11 @@ type towers struct {
 	// behind: departures cleared to line up behind a landing aircraft
 	// (#509), by call sign: that aircraft, and the departure's runway.
 	behind map[string]behindClearance
+	// behindPassed: ours told to line up behind a landing aircraft (the
+	// AI's conditional line-up, #509), due now that it has passed their
+	// way in, by departure: that arrival, rolling on away from them, is
+	// not in the way of their crew's line-up (guardLineUps, #118).
+	behindPassed map[string]string
 	// heldFor: departures told to hold position for want of time before an
 	// arrival, by call sign, that arrival: not cleared again until it has
 	// landed and rolled out (no "hold position" then "cleared for take-off"
@@ -636,6 +641,12 @@ func (t *towers) lineUpBehind(rc *traffic.RunwayController, icao, rwy string, li
 			delete(t.behind, dep)
 			due = append(due, dep)
 			crossing[dep] = b.cross
+			if !b.cross && !b.departing {
+				if t.behindPassed == nil {
+					t.behindPassed = map[string]string{}
+				}
+				t.behindPassed[dep] = b.arrival
+			}
 		}
 	}
 	t.mu.Unlock()
@@ -1344,6 +1355,7 @@ func (t *towers) forgetTail(tail string) {
 	}
 	delete(t.rtoJudged, tail)
 	delete(t.behind, tail)
+	delete(t.behindPassed, tail)
 	delete(t.waiting, tail)
 }
 
