@@ -7,6 +7,25 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.212.0] - 2026-12-07
+
+Fixes and additions asked by VECTOR.PRO (its upstream asks #99, #107, #116 to #119). Minor: new API (a stand closed by a stand rule, a departure held boarding, a crew held short of its runway, a tug's way in bounded).
+
+### Added
+
+- Traffic: a stand can be closed to traffic (#116). `StandRuleItem.Closed` (`traffic.standRules`, a host's `stand-rules.json`): no flight of ours is given it or put on it, scheduled, spawned by the game or parked (`StandAllocator.Assign`, `Occupy` with `traffic.ErrStandClosed`, `Park`, `ParkedAt`); `traffic.StandClosed(icao, label)` says why. LKPR C19 is closed: roped off with cars on it on the 2024 orthophoto, and no bridge reaches an aircraft on its stop. A shipped closure is lifted by a rule read over it with `"closed": false`
+- Traffic: `TaxiRequest.Boarding` and `TaxiController.HoldBoarding`: a departure held boarding on its stand reads `turnaround` `boarding`, its crew does not call for its push, and once released its doors close (`closing` for `DoorsCloseTime`, then `ready` as the crew calls) (#117)
+- Traffic: `TaxiController.HoldLineUp`, `LineUpHeld`, `LineUpClearedAt`: the crew of a departure cleared to line up (or for take-off) held short of its runway while it is not free, the clearance standing (#118)
+- Pushback: `SimObjectTug.SetWayInMax`; `traffic.TugWayInMinMeters`, `TugAtNoseIn` (#99)
+
+### Fixed
+
+- Traffic: two departures told to line up one after the other no longer line up side by side and wait for each other for good (#118, a regression of 0.211.0's #108). A line-up is held ("hold position", `departHeld`) for another departure cleared to line up before it and still holding short; a crew cleared to line up looks before it enters the runway, and holds short at its holding point while anyone is on it or entering it (a departure lining up or lined up, an arrival landing or rolling out, a crossing) or another of ours cleared before it holds short, then lines up on the clearance it has (`departHeld` names who); two lined up abreast are never held for each other (the first cleared goes). The AI's tower's conditional line-up behind a landing aircraft now waits until that one is off the runway. Before, at LKPR, TNCM and TFFJ two departures lined up 15 to 20 m apart, each take-off held for the other, the runway shut for the rest of the session and -100 charged every 30 s
+- Traffic: a departure whose IFR clearance is the player's (a staffed delivery) or the game's reads `turnaround` `boarding` until it is cleared; its doors then close and its crew calls for the push once they are (#117). Before, every Game-mode departure read `closing` from its spawn and `ready` 5 s later, minutes before its crew called
+- Traffic: the game's spawner holds a flight it has no free stand for (the field full) and brings the same flight once a stand frees, said once ("TFFJ full: no free stand for …"); no other flight is drawn meanwhile (#119). Before, each refusal was tried again as a new call sign (TFFJ: 158 refused flights in 4 sessions)
+- Traffic: an arrival whose crew goes around at its decision point with the player's landing clearance held for traffic still on the runway (`landHeld`) goes around for the runway occupied, not charged -50 "no landing clearance" (#107: KLAX VOI124, held for a departure on its take-off roll)
+- Pushback: the tug is sent once the departure is cleared and comes from no further along the roads than it drives before the crew is ready (`TugWayInMinMeters` to `TugWayInMaxMeters`); an approved push no longer waits 1 to 3 minutes for a tug driving 1 km in (#99)
+
 ## [0.211.0] - 2026-12-07
 
 Fixes and additions asked by VECTOR.PRO (its upstream asks #98 to #113).
