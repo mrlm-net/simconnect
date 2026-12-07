@@ -180,6 +180,14 @@ func (cc *controlCenter) checkStaffed(now time.Time) {
 		it.view.Manual = want
 		req := it.request
 		it.mu.Unlock()
+		// An arrival spawned gated waits clear of the runway for a taxi
+		// clearance: the player's on a staffed ground, the AI's own once
+		// back to automatic, as an ungated one taxis in (#109 VECTOR.PRO:
+		// landed by the player's tower, handed to the AI's ground and never
+		// cleared to taxi).
+		if it.arr != nil && it.gatedSpawn {
+			it.arr.SetHoldForClearance(want)
+		}
 		if want {
 			cc.log.printf("%-6s on a staffed station (%s): the player's", it.Tail, station)
 			continue

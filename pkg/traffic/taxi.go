@@ -218,6 +218,18 @@ type TaxiEvent struct {
 	// nothing (#462). A controller answers with the clearance
 	// (ClearPushback, ClearStartUp, ClearToTaxi).
 	Request string
+	// Turnaround is where a departure on its stand is in the end of its
+	// turnaround, before the push (#104 VECTOR.PRO): TurnaroundBoarding,
+	// TurnaroundClosing (doors, bridge or stairs, ground equipment away:
+	// DoorsCloseTime before the crew is ready), TurnaroundReady (the crew
+	// calls "ready for push"); "" once the push is under way, or not a
+	// departure on its stand. TurnaroundSince: when that began (zero for
+	// boarding); ReadyAt: when the crew is (to be) ready, its own off-block.
+	// A pushback given earlier starts the doors closing:
+	// the beacon and the push come DoorsCloseTime after it at the soonest.
+	Turnaround      string
+	TurnaroundSince time.Time
+	ReadyAt         time.Time
 	// GivingWayTo is the aircraft (object ID) it stops to give way to where
 	// their taxi routes cross or merge, 0 for none; a controller may say so
 	// ("give way to the A320 passing left to right").
@@ -298,7 +310,10 @@ type TaxiController struct {
 	events   chan TaxiEvent
 	now      func() time.Time
 
-	req       TaxiRequest
+	req TaxiRequest
+	// closeFrom: a pushback given before its doors would close, they close
+	// from then (readyAt, #104 VECTOR.PRO); zero none.
+	closeFrom time.Time
 	route     *airport.Route
 	state     TaxiState
 	objectID  uint32
@@ -532,6 +547,9 @@ func (c *TaxiController) Start(req TaxiRequest) error {
 		if !ok {
 			return fmt.Errorf("%w: de-icing pad %q is not on a taxiway", ErrBadTaxiRequest, d.Pad.Name)
 		}
+		// The pad alone is the engine's stop, not a custom route: a tight way
+		// there is taken as any departure's is (airport.RouteOptions.EngineVia).
+		req.Options.EngineVia = len(req.Options.Via) == 0 && len(req.Options.Taxiways) == 0
 		req.Options.Via = append([]airport.NodeID{node}, req.Options.Via...)
 		c.padNode = node
 	}

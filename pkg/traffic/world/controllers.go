@@ -73,8 +73,10 @@ type arrivalCtl interface {
 	CircuitFixes() []airport.NavPoint
 	ClearToCross()
 	ClearToTaxi()
+	SetHoldForClearance(hold bool)
 	ClearUpTo(node airport.NodeID) error
 	VacateAt(x airport.RunwayExit) error
+	ExitsAhead() []airport.RunwayExit
 	TaxiInForce(node airport.NodeID) bool
 	DirectToJoin() error
 	DescendTo(altFt float64) error

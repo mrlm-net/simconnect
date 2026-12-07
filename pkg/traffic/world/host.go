@@ -196,7 +196,7 @@ func (w *World) Vehicles() map[string][]VehicleView {
 			vs = append(vs, cc.remoteVehicles(rd.t)...)
 		} else {
 			if it.tug != nil {
-				vs = append(vs, vehicleView("tug", it.tug.ObjectID(), it.tug.Title(), it.tug.State(), it.tug.Track))
+				vs = append(vs, tugVehicleView(it.tug))
 			}
 			if it.fuel != nil {
 				vs = append(vs, vehicleView("fuel", it.fuel.ObjectID(), it.fuel.Title(), it.fuel.State(), it.fuel.Track))

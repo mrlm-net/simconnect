@@ -7,6 +7,35 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.211.0] - 2026-12-07
+
+Fixes and additions asked by VECTOR.PRO (its upstream asks #98 to #113).
+
+### Added
+
+- Traffic: a "doors closed, ready for push" step (#104). A departure on its stand reads `ControlView.turnaround` `boarding`, then `closing` (doors, bridge or stairs, ground equipment away) `traffic.DoorsCloseTime` (90 s) before its crew is ready, then `ready` as the crew calls for its push; `turnaroundSince` and `offBlock` (its STD, or when its crew is to be ready). A pushback given before then has the doors closed from the clearance: the beacon and the push come no sooner than `DoorsCloseTime` after it. Before, the push could start 2 to 4 s after the clearance with the doors still closing. `TaxiEvent.Turnaround`, `TurnaroundSince`, `ReadyAt`
+- Traffic: ground wait cycles are broken (#112). Each taxiing aircraft reports what it stands stopped for (`GroundPicture.ReportWait`: traffic ahead, holding for oncoming, giving way); a cycle of them stopped `traffic.WaitCycleAfter` (45 s) is broken by letting one go first for `WaitCycleReleaseFor` (a give-way before a hold for oncoming traffic, then the lower ID, the next one if the cycle lasts). `ControlView.stoppedBy` says why a taxiing aircraft stands, with call signs and the cycle. Before, KLAX and LOWI flights waited on each other for good
+- Traffic: `ControlView.vacateSides` lists the sides of the runway an exit the arrival can still take lies on; "vacate" is offered only with one (#111). `ArrivalController.ExitsAhead`
+- Traffic: `ControlView.groundHeld` says why ground holds a request ("landing traffic to pass: WZZ183", #113)
+- Traffic: the tug's view says where the nose wheel it goes on is (`tug.noseAheadM`, the model's real gear, `traffic.TugNoseGear`, #101), whether it appeared on its way in (`bounded`, #105), and a stick tug's turn on its bar (`VehicleView.barTurnDeg`, `SimObjectTug.BarTurnDeg`, #102)
+- `nav.RunwayLimits.Served`: runway ends the field's traffic can use as published, chosen first among those within the wind limits (#98)
+- `airport.RouteOptions.EngineVia`: via points that are the engine's own stops (a de-icing pad), routed Tight like a route without them (#106)
+
+### Fixed
+
+- Traffic: no line-up or take-off onto a runway someone is on (#108). The player's clearance is held ("hold position", `ControlView.departHeld`) while another departure is lining up, lined up or backtracking on it, an arrival is landing or rolling out, or traffic crosses; a departure on its take-off roll holds a line-up only where the entry backtracks towards it. Before, only arrivals were looked at, and LOWI and TFFJ had two aircraft on one runway on clearances the engine offered
+- Traffic: game scoring charges a wait for what the crew asked for, on the position it is with, and only while the player works that position (#107): no wait before a pushed-back departure asks for its start-up or taxi, the IFR clearance held by the player's delivery is charged, the event names the duty ("waiting 1m4s on delivery for its IFR clearance"), and none while a line-up or take-off the player gave is held for traffic still on the runway. Spacing on final is charged only with approach the player's
+- Traffic: spacing on final is charged only for a follower behind its leader (#100): "-28.7 NM behind" cost 25 points
+- Traffic: an arrival of the game (gated), landed and handed to an unstaffed ground, is cleared to taxi in by the AI's ground (#109); before, it stood "awaiting taxi" for good. `ArrivalController.SetHoldForClearance`
+- Traffic: a departure's "handoff" is offered only while one is due (#110); one completed by the transfer kept it, refused "nothing to hand over"
+- Traffic: an arrival told to vacate by an exit beside its stand leaves the runway (#111): its vacate stop was put short of where it is clear of the runway (TFFJ 3P by B: stopped in rollout for good). "vacate?side=" tries every exit on that side, not only the first (TNCM: "no route" for the first on the right)
+- Traffic: a departure held for backtracking arrivals one after another (LOWI) goes before the next one still on its approach once held 4 minutes in all (#113); the wait no longer starts again with each arrival
+- Traffic: an icing departure from a stand left only by a tight way (LKPR C27 to C31 by H1, S10, S19) is routed Tight through its de-icing pad, not refused "aircraft does not fit" (#106); `TaxiController.Start` marks the pad the engine's stop, a controller's via point still refused as before
+- Traffic: the runway in use is one the field has procedures for where the wind allows (#98: TNCM 28 in a light westerly, every departure refused "runway 28 has no published procedure"); the game tries a refused spawn again 10 s later, up to 3 times, instead of a whole interval
+- Pushback: a tug's way in is at most `traffic.TugWayInMaxMeters` (1 km) of road; from a depot further away it appears on its way in (#99, #105: KJFK and KLAX tugs drove up to 4 km after the push was approved)
+- Pushback: the tow bar turns no further than the type's towing steering limit (`traffic.TowBarLimitDeg`: 737 family 78°) (#102)
+- Airport: LKPR's published taxiway span limits (eAIP AD 2.20.4.7): B1, B2, H1, L1, Q2, Q3, S 36 m, Q4 24 m, Q5 29 m (#106)
+
 ## [0.210.1] - 2026-12-06
 
 ### Tests

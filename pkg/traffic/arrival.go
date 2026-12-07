@@ -252,6 +252,10 @@ func ArrivalWithIDs(defBase, reqBase uint32) ArrivalOption {
 // Like TaxiController it never reads the engine stream: pass every message to
 // Handle and read progress from Events. A controller is single use.
 type ArrivalController struct {
+	// exitsFit: by exit, whether it fits and leads on to the stand
+	// (ExitsAhead), as looked at for exitsFitKey.
+	exitsFit    map[airport.NodeID]bool
+	exitsFitKey exitsKey
 	// services hands out the follow-me car (#890); fm is the car while it
 	// is out, fmSent once it was sent for (or given up), fmStopped since
 	// when the aircraft has stood held by it.
@@ -1043,6 +1047,18 @@ func (c *ArrivalController) Expedite(on bool) {
 	c.rush = on
 }
 
+// SetHoldForClearance changes ArrivalRequest.HoldForClearance under way:
+// off, an arrival waiting clear of the runway taxis in by itself once its
+// wait (the dwell from stopping) is over, as one started without it; on,
+// it waits for ClearToTaxi. A gated arrival handed back to automatic
+// control (an unstaffed ground) is otherwise never cleared to taxi in
+// (VECTOR.PRO #109).
+func (c *ArrivalController) SetHoldForClearance(hold bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.req.HoldForClearance = hold
+}
+
 // ClearToTaxi clears an aircraft waiting clear of the runway to taxi to its
 // stand. Before that it takes effect as soon as the aircraft has stopped.
 func (c *ArrivalController) ClearToTaxi() {
@@ -1261,6 +1277,78 @@ func (c *ArrivalController) VacateAt(x airport.RunwayExit) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.vacateAt(x)
+}
+
+// ExitsAhead are the exits off the landing runway, in order along it,
+// that VacateAt would take now: ahead of the aircraft and in reach at its
+// speed (on its approach, of the touchdown), fitting it, with a way on to
+// its stand; the exit planned among them. Nil once it is off the runway or
+// has no plan. A tower offers "vacate" only with one ahead, and names the
+// sides it may say (VECTOR.PRO #111: offered on LOWI 26 and TNCM 10 with
+// none on either side, refused when given).
+func (c *ArrivalController) ExitsAhead() []airport.RunwayExit {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.plan == nil || c.state > ArrivalRollout {
+		return nil
+	}
+	g, req := c.req.Graph, c.req
+	exits, err := g.RunwayExits(c.plan.End.Name)
+	if err != nil {
+		return nil
+	}
+	rolling := c.state == ArrivalRollout
+	reach := exitReach{approachProfileOf(req).TouchdownKts, req.Rollout.BrakeDecel, shortFieldRun(req)}
+	opts := req.Options
+	if half := c.profile().SpanMeters / 2; half > opts.HalfSpan {
+		opts.HalfSpan = half
+	}
+	// Whether an exit fits and leads on to the stand does not change while
+	// the stand and the planned exit stay: route searches, looked at once
+	// (asked at every event, they took a third of a busy World's time).
+	key := exitsKey{parking: req.Parking, planned: c.plan.Exit.Node}
+	if c.exitsFit == nil || c.exitsFitKey != key {
+		c.exitsFit, c.exitsFitKey = map[airport.NodeID]bool{}, key
+	}
+	fits := func(x airport.RunwayExit) bool {
+		ok, seen := c.exitsFit[x.Node]
+		if !seen {
+			ok = c.exitTight(x) == ""
+			if ok {
+				_, err := g.RouteFromRunway(x, req.Parking, opts)
+				ok = err == nil
+			}
+			c.exitsFit[x.Node] = ok
+		}
+		return ok
+	}
+	var out []airport.RunwayExit
+	for i, x := range exits {
+		if x.Node == c.plan.Exit.Node && (rolling || c.plan.EndTurn) {
+			if !rolling || c.plan.EndTurn || c.canMakeExit(x) == nil {
+				out = append(out, x) // its plan: taken as it is
+			}
+			continue
+		}
+		if rolling {
+			if c.canMakeExit(x) != nil {
+				continue
+			}
+		} else if landingAlong(g, c.plan.End.Name, x) < reach.rollout(ExitSpeed(x)) && i != len(exits)-1 {
+			continue
+		}
+		if !fits(x) {
+			continue
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+// exitsKey: what ExitsAhead's per-exit look (exitsFit) was taken for.
+type exitsKey struct {
+	parking int
+	planned airport.NodeID
 }
 
 // vacateAt is VacateAt with c.mu held.

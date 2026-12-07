@@ -66,7 +66,9 @@ type controlled struct {
 	// approach (pairedArrival); pairFirst: the arrivals whose way in it
 	// stands in that it goes before (departureFirst). it.mu.
 	pairHeldFrom time.Time
-	pairFirst    map[*controlled]bool
+	// pairHeldFor: the request held since pairHeldFrom.
+	pairHeldFor string
+	pairFirst   map[*controlled]bool
 
 	// askedAt: when it was spawned; holdIDs: removed before the simulator
 	// answered, so its IDs wait for a late answer (spawnstuck.go).
@@ -210,6 +212,12 @@ type controlled struct {
 	// occupied by this one (#1680); landHeldSaid: the one "continue
 	// approach" was last said for. it.mu.
 	landHeld, landHeldSaid string
+	// sides, sidesAt: vacateSides as last looked at, and when.
+	sides   []string
+	sidesAt *time.Time
+	// gatedSpawn: spawned with gates (SpawnRequest.Gates), an arrival
+	// held clear of the runway for its taxi clearance (checkStaffed).
+	gatedSpawn bool
 	// departHeld: the player's line-up or take-off clearance was not
 	// given, this arrival landing (#1688). it.mu.
 	departHeld string
@@ -401,6 +409,15 @@ type tugView struct {
 	Position airport.LatLon   `json:"position"`
 	Heading  float64          `json:"heading"`
 	Route    []airport.LatLon `json:"route,omitempty"`
+	// NoseAheadM (the tug only): the aircraft's nose wheel the tug goes on
+	// is this far ahead of the aircraft's position along its heading — the
+	// model's real gear (traffic.TugNoseGear), not the ground mover's
+	// profile point; absent: the profile's (#101 VECTOR.PRO).
+	NoseAheadM float64 `json:"noseAheadM,omitempty"`
+	// Bounded (the tug only): its depot more than
+	// traffic.TugWayInMaxMeters of road away, it appeared on its way in
+	// that far out instead of driving from there (#99, #105 VECTOR.PRO).
+	Bounded bool `json:"bounded,omitempty"`
 }
 
 // VehicleView is one of an aircraft's ground vehicles (the pushback tug,
@@ -414,6 +431,23 @@ type VehicleView struct {
 	Position airport.LatLon       `json:"position"`
 	Heading  float64              `json:"heading"`
 	Route    []airport.LatLon     `json:"route,omitempty"`
+	// Bounded (a tug): it appeared on its way in, its depot too far
+	// (tugView.Bounded).
+	Bounded bool `json:"bounded,omitempty"`
+	// BarTurnDeg (a stick tug): its heading off its tow bar, degrees
+	// clockwise (traffic.SimObjectTug.BarTurnDeg, #102 VECTOR.PRO); nil a
+	// towbarless tug.
+	BarTurnDeg *float64 `json:"barTurnDeg,omitempty"`
+}
+
+// tugVehicleView is tug's VehicleView.
+func tugVehicleView(tug *traffic.SimObjectTug) VehicleView {
+	v := vehicleView("tug", tug.ObjectID(), tug.Title(), tug.State(), tug.Track)
+	v.Bounded = tug.WayInBounded()
+	if d, ok := tug.BarTurnDeg(); ok {
+		v.BarTurnDeg = &d
+	}
+	return v
 }
 
 func vehicleView(kind string, id uint32, title string, state traffic.VehicleState, track func() (traffic.GroundPose, []airport.LatLon, bool)) VehicleView {
@@ -485,6 +519,31 @@ type ControlView struct {
 	// waits for (#1680, #1688). The player gives it again; "" none.
 	LandHeld   string `json:"landHeld,omitempty"`
 	DepartHeld string `json:"departHeld,omitempty"`
+	// Turnaround: a departure on its stand, where it is in the end of its
+	// turnaround: "boarding", "closing" (doors, bridge or stairs, ground
+	// equipment away), "ready" (the crew calls for its push); "" once the
+	// push is under way. TurnaroundSince: when closing or ready began.
+	// OffBlock: its planned off-block time (its STD, or when its crew is to
+	// be ready), while on its stand. A pushback given earlier closes the
+	// doors from then: the push no sooner than traffic.DoorsCloseTime after
+	// it (#104 VECTOR.PRO).
+	Turnaround      string     `json:"turnaround,omitempty"`
+	TurnaroundSince *time.Time `json:"turnaroundSince,omitempty"`
+	OffBlock        *time.Time `json:"offBlock,omitempty"`
+	// GroundHeld: its request (pushback, taxi) held by ground for traffic,
+	// what for ("landing traffic to pass: WZZ183"), #113 VECTOR.PRO; ""
+	// none.
+	GroundHeld string `json:"groundHeld,omitempty"`
+	// StoppedBy: taxiing and standing still, why: the traffic it stops
+	// for ("traffic ahead UAL1409", "holding for oncoming SWA1253",
+	// "giving way to EZY590"), with a wait cycle it is part of and who goes
+	// first (#112 VECTOR.PRO); "" moving.
+	StoppedBy string `json:"stoppedBy,omitempty"`
+	// VacateSides: with "vacate" offered, the sides of the runway an exit
+	// ahead it can take lies on ("left", "right"; ?side= takes the first
+	// such exit there). Without an exit ahead it can take, "vacate" is not
+	// offered (#111 VECTOR.PRO).
+	VacateSides []string `json:"vacateSides,omitempty"`
 	// ActionParams names, of Actions, those that cannot be given on their own
 	// and the query parameter they need: "upto" → "node", "climb" → "level"
 	// (#1308).
@@ -1421,6 +1480,7 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 	it.tugAfter.Store(traffic.RandomFloat64() < TugAfterJetwayShare)
 	it.tugStand.Store(int32(r.Stand))
 	it.gates.Store(r.Gates)
+	it.gatedSpawn = r.Gates
 	it.wake = traffic.WakeFor(model).ICAO
 	var events func() (TaxiOrArrival, bool)
 	switch r.Kind {
@@ -1792,6 +1852,7 @@ func (it *controlled) update(ev TaxiOrArrival) {
 	defer func() {
 		if ev.dep != nil && ev.dep.Request != it.request {
 			it.request, it.called = ev.dep.Request, ""
+			it.view.GroundHeld = "" // held for the request it no longer makes
 			if it.request != "" {
 				it.onRequest(it.request)
 			}
@@ -1853,8 +1914,10 @@ func (it *controlled) update(ev TaxiOrArrival) {
 		}
 		if by != it.stoppedBy {
 			it.stoppedBy = by
+			it.view.StoppedBy = ""
 			if by != "" && it.cc != nil {
 				it.cc.pending.later(it.cc.clock.Now().Add(stoppedLogAfter), func() { it.logStopped(by) })
+				go it.nameStopped(by) // others' locks: not under it.mu
 			}
 		}
 		// Past its procedure's end without joining the final: logged, and
@@ -1950,6 +2013,21 @@ func (it *controlled) update(ev TaxiOrArrival) {
 			v.Error = e.Err.Error()
 		}
 		v.Request = it.called
+		// The end of its turnaround and its off-block (#104 VECTOR.PRO).
+		v.Turnaround, v.TurnaroundSince, v.OffBlock = e.Turnaround, nil, nil
+		if !e.TurnaroundSince.IsZero() {
+			at := e.TurnaroundSince
+			v.TurnaroundSince = &at
+		}
+		if e.Turnaround != "" {
+			off := e.ReadyAt
+			if !it.pushAt.IsZero() && it.pushAt.After(off) {
+				off = it.pushAt
+			}
+			if !off.IsZero() {
+				v.OffBlock = &off
+			}
+		}
 		v.SayingUntil = it.sayingUntil()
 		v.Actions = askedFor(departureActions(e.State, e.HoldingShortOf, it.dep), v.State, it.delivered, it.called)
 		if e.State == traffic.TaxiTaxiing {
@@ -2003,6 +2081,14 @@ func (it *controlled) update(ev TaxiOrArrival) {
 		}
 		v.SayingUntil = it.sayingUntil()
 		v.Actions = arrivalActions(e.State)
+		v.VacateSides = nil
+		if slices.Contains(v.Actions, "vacate") {
+			// Only with an exit ahead it can take, and the sides said
+			// (#111 VECTOR.PRO).
+			if v.VacateSides = it.vacateSides(e.State); len(v.VacateSides) == 0 {
+				v.Actions = slices.DeleteFunc(v.Actions, func(a string) bool { return a == "vacate" })
+			}
+		}
 		if it.arrivalDue != nil {
 			v.Actions = append([]string{"clearance"}, v.Actions...)
 		}
@@ -2227,6 +2313,39 @@ func (it *controlled) vacateAt(node airport.NodeID) error {
 	return nil
 }
 
+// vacateSidesEvery: on its approach, the exits ahead an arrival can take
+// are looked at again this often (each a route search); landing and
+// rolling out, at every event.
+const vacateSidesEvery = 15 * time.Second
+
+// vacateSides are the sides of the runway an exit ahead the arrival can
+// take lies on (traffic.ArrivalController.ExitsAhead), "left" first. it.mu
+// held.
+func (it *controlled) vacateSides(s traffic.ArrivalState) []string {
+	now := it.cc.clock.Now()
+	if s == traffic.ArrivalApproaching && it.sidesAt != nil && now.Sub(*it.sidesAt) < vacateSidesEvery {
+		return it.sides
+	}
+	var left, right bool
+	for _, x := range it.arr.ExitsAhead() {
+		switch strings.ToLower(strings.TrimSpace(x.Side.String())) {
+		case "left":
+			left = true
+		case "right":
+			right = true
+		}
+	}
+	var out []string
+	if left {
+		out = append(out, "left")
+	}
+	if right {
+		out = append(out, "right")
+	}
+	it.sides, it.sidesAt = out, &now
+	return out
+}
+
 // exitOnSide is the first exit on side ("left", "right") the arrival can make:
 // a tower not minding which ("vacate left"). Said with the exit it takes.
 func (it *controlled) exitOnSide(side string) (airport.NodeID, error) {
@@ -2238,15 +2357,23 @@ func (it *controlled) exitOnSide(side string) (airport.NodeID, error) {
 	if err != nil {
 		return -1, err
 	}
+	// Each exit on that side in turn: one too close, too tight or with no
+	// way on to the stand from it is the next one's turn (#111 VECTOR.PRO:
+	// TNCM's first on the right had no route, and "vacate right" was
+	// refused with one further on that had).
+	var last error
 	for _, x := range exits {
 		if !strings.EqualFold(x.Side.String(), side) {
 			continue
 		}
 		err := it.cc.do(func() error { return it.arr.VacateAt(x) })
-		if errors.Is(err, traffic.ErrExitTooClose) || errors.Is(err, traffic.ErrExitTooTight) {
-			continue
+		if err == nil || errors.Is(err, traffic.ErrExitFixed) {
+			return x.Node, err
 		}
-		return x.Node, err
+		last = err
+	}
+	if last != nil && !errors.Is(last, traffic.ErrExitTooClose) && !errors.Is(last, traffic.ErrExitTooTight) {
+		return -1, fmt.Errorf("%w: none on the %s it can take (%v)", traffic.ErrExitTooClose, strings.ToLower(side), last)
 	}
 	return -1, fmt.Errorf("%w: none on the %s", traffic.ErrExitTooClose, strings.ToLower(side))
 }
@@ -2333,6 +2460,22 @@ func flightRules(r SpawnRequest) string {
 		return "VFR"
 	}
 	return "IFR"
+}
+
+// offerHandoff has the actions offered say "handoff" while one is due,
+// and only then. The handoff is decided after the event's actions were
+// built (handoff runs last): without this the offer lagged it by an event,
+// and a departure completed by the transfer, with no event after it, kept
+// offering a handoff refused "nothing to hand over" (#110 VECTOR.PRO).
+// it.mu held.
+func (it *controlled) offerHandoff() {
+	has := slices.Contains(it.view.Actions, "handoff")
+	switch {
+	case it.handoffDue != "" && !has:
+		it.view.Actions = append(slices.Clone(it.view.Actions), "handoff")
+	case it.handoffDue == "" && has:
+		it.view.Actions = slices.DeleteFunc(slices.Clone(it.view.Actions), func(a string) bool { return a == "handoff" })
+	}
 }
 
 // act gives a clearance to a controlled aircraft.
@@ -2544,7 +2687,7 @@ func (cc *controlCenter) views() []ControlView {
 				if rv.State == traffic.VehicleWaiting || rv.State == traffic.VehicleRemoved {
 					continue
 				}
-				tv := &tugView{Position: rv.Position, Heading: rv.Heading, Route: rv.Route}
+				tv := &tugView{Position: rv.Position, Heading: rv.Heading, Route: rv.Route, Bounded: rv.Bounded}
 				if rv.Kind == "tug" {
 					v.Tug = tv
 				} else {
@@ -2554,7 +2697,12 @@ func (cc *controlCenter) views() []ControlView {
 		}
 		if it.tug != nil && !remote {
 			if p, route, ok := it.tug.Track(); ok {
-				v.Tug = &tugView{Position: p.Position, Heading: p.Heading, Route: route}
+				v.Tug = &tugView{Position: p.Position, Heading: p.Heading, Route: route, Bounded: it.tug.WayInBounded()}
+			}
+		}
+		if v.Tug != nil {
+			if nose, _, ok := traffic.TugNoseGear(v.Model); ok {
+				v.Tug.NoseAheadM = nose
 			}
 		}
 		if it.fuel != nil && !remote {
@@ -2576,7 +2724,7 @@ func (cc *controlCenter) views() []ControlView {
 		}
 		// Its ground vehicles, with what they say of themselves (#710).
 		if it.tug != nil && !remote {
-			v.Vehicles = append(v.Vehicles, vehicleView("tug", it.tug.ObjectID(), it.tug.Title(), it.tug.State(), it.tug.Track))
+			v.Vehicles = append(v.Vehicles, tugVehicleView(it.tug))
 		}
 		if it.fuel != nil && !remote {
 			v.Vehicles = append(v.Vehicles, vehicleView("fuel", it.fuel.ObjectID(), it.fuel.Title(), it.fuel.State(), it.fuel.Track))
@@ -4335,6 +4483,29 @@ func (it *controlled) logPushHeld(tail, kind string, by uint32) {
 	}
 }
 
+// nameStopped shows why it stands still taxiing (ControlView.StoppedBy),
+// the object IDs named by their call signs, if it still does for that.
+func (it *controlled) nameStopped(by string) {
+	said := it.namedIDs(by)
+	it.mu.Lock()
+	defer it.mu.Unlock()
+	if it.stoppedBy == by {
+		it.view.StoppedBy = said
+	}
+}
+
+// namedIDs is s with the object IDs in it ("#123") named by their call
+// signs.
+func (it *controlled) namedIDs(s string) string {
+	return objectIDs.ReplaceAllStringFunc(s, func(s string) string {
+		id, _ := strconv.ParseUint(s[1:], 10, 32)
+		if o := it.cc.byObject(uint32(id)); o != nil {
+			return o.Tail
+		}
+		return "object " + s[1:]
+	})
+}
+
 // logStopped logs why it stands still taxiing, if it still does for the
 // same reason, with the object IDs named by their call signs.
 func (it *controlled) logStopped(by string) {
@@ -4344,13 +4515,7 @@ func (it *controlled) logStopped(by string) {
 	if !still {
 		return
 	}
-	said := objectIDs.ReplaceAllStringFunc(by, func(s string) string {
-		id, _ := strconv.ParseUint(s[1:], 10, 32)
-		if o := it.cc.byObject(uint32(id)); o != nil {
-			return o.Tail
-		}
-		return "object " + s[1:]
-	})
+	said := it.namedIDs(by)
 	it.cc.log.printf("%-6s %s: stopped %s — %s", it.Tail, it.Kind, stoppedLogAfter, said)
 	it.standOff(by) // each stopped for the other: broken (standoff.go)
 }
@@ -5536,11 +5701,13 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 				it.cc.log.printf("%-6s leaving the staffed %s: the player hands it to %s", it.Tail, it.atc, pos)
 			}
 			it.handoffDue = pos
+			it.offerHandoff()
 			it.view.ATC, it.view.Frequency = string(it.atc), was
 			return
 		}
 	}
 	it.handoffGiven, it.handoffDue = false, ""
+	it.offerHandoff()
 	from := it.atc
 	it.atc = pos
 	// Approach clears the arrival for its approach before handing it to

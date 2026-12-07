@@ -1109,8 +1109,8 @@ const lineUpArrivalNM = 2.0
 
 // arrivalLanding is the arrival cleared to land on icao's runway of end
 // rwy within lineUpArrivalNM of its threshold at the tower's last look,
-// by the tower or the player; for a take-off, an arrival still on the
-// runway too. "" none (#1688).
+// by the tower or the player; then anyone on the runway in the way of the
+// line-up or take-off (inWayOfDeparture). "" none (#1688).
 func (t *towers) arrivalLanding(icao, rwy, tail string, takeoff bool) string {
 	g, err := t.cc.graph(icao)
 	if err != nil {
@@ -1162,8 +1162,56 @@ func (t *towers) arrivalLanding(icao, rwy, tail string, takeoff bool) string {
 			return u.Callsign
 		}
 	}
+	meBack := false
+	if it := t.cc.byTail(tail); it != nil && it.dep != nil {
+		meBack = it.dep.Backtracks()
+	}
+	return inWayOfDeparture(list, tail, takeoff, meBack, func(cs string) bool {
+		it := t.cc.byTail(cs)
+		return it != nil && it.dep != nil && it.dep.Backtracks()
+	})
+}
+
+// inWayOfDeparture is who in list (the users of a runway) is on it in the
+// way of tail's line-up or (takeoff) take-off, "" nobody (VECTOR.PRO
+// #108: a second departure told to enter and backtrack on LOWI 26 while
+// the first was lining up on it, 23 m apart; a line-up given 0.5 s after
+// an arrival's touchdown). In the way: another departure lining up, lined
+// up or backtracking; an arrival landing, rolling out or not yet off;
+// traffic crossing; other traffic on it. A departure on its take-off roll
+// is not, unless tail enters to backtrack towards it; for a take-off, one
+// lined up behind tail on its runway end (a lower AlongM) is not either
+// ("line up behind" is the conditional clearance for the one ahead).
+func inWayOfDeparture(list []traffic.RunwayUser, tail string, takeoff, backtracks bool, backtracking func(cs string) bool) string {
+	var me *traffic.RunwayUser
+	for i := range list {
+		if list[i].Callsign == tail {
+			me = &list[i]
+		}
+	}
+	for _, u := range list {
+		if u.Callsign == tail {
+			continue
+		}
+		switch u.Phase {
+		case traffic.RunwayLinedUp:
+			if takeoff && me != nil && me.Phase == traffic.RunwayLinedUp && !me.LiningUp && u.End == me.End &&
+				u.AlongM+behindMarginM < me.AlongM && !backtracking(u.Callsign) {
+				continue // behind it, waiting its turn
+			}
+			return u.Callsign
+		case traffic.RunwayRolling:
+			if u.Arrival || u.Crossing || u.Other || backtracks && !takeoff {
+				return u.Callsign
+			}
+		}
+	}
 	return ""
 }
+
+// behindMarginM: a departure lined up this much nearer its threshold than
+// another is behind it.
+const behindMarginM = 60.0
 
 // departureHeld holds the player's line-up or take-off clearance (action)
 // of a departure, not given with an arrival cleared to land close in or

@@ -318,6 +318,10 @@ func (r *remoteArr) ClearToTaxi() {
 	r.c.dropped(r.c.call(r.t, "ClearToTaxi", []any{}))
 }
 
+func (r *remoteArr) SetHoldForClearance(hold bool) {
+	r.c.dropped(r.c.call(r.t, "SetHoldForClearance", []any{hold}))
+}
+
 func (r *remoteArr) ClearUpTo(node airport.NodeID) error {
 	err := r.c.call(r.t, "ClearUpTo", []any{node})
 	return err
@@ -326,6 +330,12 @@ func (r *remoteArr) ClearUpTo(node airport.NodeID) error {
 func (r *remoteArr) VacateAt(x airport.RunwayExit) error {
 	err := r.c.call(r.t, "VacateAt", []any{x})
 	return err
+}
+
+func (r *remoteArr) ExitsAhead() []airport.RunwayExit {
+	var o0 []airport.RunwayExit
+	r.c.dropped(r.c.call(r.t, "ExitsAhead", []any{}, &o0))
+	return o0
 }
 
 func (r *remoteArr) TaxiInForce(node airport.NodeID) bool {

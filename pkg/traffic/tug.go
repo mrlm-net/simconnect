@@ -44,6 +44,9 @@ type SimObjectTug struct {
 	// aircraft's nose gear; YawDeg turns the tug against the aircraft
 	// heading (0: the tug faces the way the aircraft does).
 	AheadMeters, YawDeg float64
+	// wayInBounded: its depot too far along the roads, it appeared on its
+	// way in (TugWayInMaxMeters).
+	wayInBounded bool
 	// Layout is the airport, for the tug's way from its depot (the vehicle
 	// parking spot nearest the stand, airport.Layout.VehicleDepots) to the
 	// aircraft and back, on the vehicle roads (VehicleRoute). nil, or no
@@ -75,6 +78,7 @@ type SimObjectTug struct {
 	rearAxle  float64        // a stick tug: its rear axle this far behind the model origin, bar straight
 	barLen    float64        // a stick tug: the bar's pivot this far behind the model origin
 	rel       float64        // a stick tug: its heading off the bar's, degrees clockwise
+	barLimit  float64        // the bar off the aircraft axis at most (TowBarLimitDeg); 0: TugMaxBarDeg
 	barSent   bool           // the bar's angle written once
 	barShown  float64        // the bar's angle written last
 	homing    bool           // driving back to the depot
@@ -165,6 +169,16 @@ func (t *SimObjectTug) writeBar() {
 	}
 }
 
+// BarTurnDeg is a stick tug's heading off its bar (degrees clockwise: the
+// tug's turn on its bar, which the simulator shows as WAGON BACK LINK
+// ORIENTATION TugBarStraight + TugBarSign x it); ok false for a towbarless
+// tug (#102 VECTOR.PRO).
+func (t *SimObjectTug) BarTurnDeg() (float64, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.rel, t.stick
+}
+
 // ObjectID is the tug's simulated object, 0 until it has been created.
 func (t *SimObjectTug) ObjectID() uint32 {
 	t.mu.Lock()
@@ -213,7 +227,11 @@ func (t *SimObjectTug) steer(pose GroundPose, dt float64) {
 		return // too little movement for a direction
 	}
 	want := math.Atan2(t.travelE, t.travelN)*180/math.Pi + 180
-	rel := math.Max(-TugMaxBarDeg, math.Min(TugMaxBarDeg, headingDiff(pose.Heading, want)))
+	limit := TugMaxBarDeg
+	if t.barLimit > 0 {
+		limit = t.barLimit // the type's towing steering limit (#102)
+	}
+	rel := math.Max(-limit, math.Min(limit, headingDiff(pose.Heading, want)))
 	want = pose.Heading + rel
 	k := 1 - math.Exp(-dt/TugBarSeconds)
 	t.bar = normDeg(t.bar + headingDiff(t.bar, want)*k)
@@ -294,6 +312,44 @@ func roadBeyond(p, stand, join airport.LatLon) bool {
 	return math.Abs(headingDiff(localBearing(p, stand), localBearing(stand, join))) < 90
 }
 
+// TugWayInMaxMeters: a tug's way in from its depot is at most this long;
+// from a depot further along the roads it appears on its way in, this far
+// out (WayInBounded).
+const TugWayInMaxMeters = 1000.0
+
+// WayInBounded reports that the tug's depot was more than
+// TugWayInMaxMeters of road away: it appeared on its way in.
+func (t *SimObjectTug) WayInBounded() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.wayInBounded
+}
+
+// lastOf is the last meters of route, from a point on it; ok false when
+// the route is no longer than that.
+func lastOf(route []airport.LatLon, meters float64) ([]airport.LatLon, bool) {
+	if len(route) < 2 {
+		return route, false
+	}
+	cum := make([]float64, len(route))
+	for i := 1; i < len(route); i++ {
+		cum[i] = cum[i-1] + localDist(route[i-1], route[i])
+	}
+	total := cum[len(cum)-1]
+	if total <= meters {
+		return route, false
+	}
+	from := total - meters
+	start := pointAlong(route, cum, from)
+	out := []airport.LatLon{start}
+	for i := range route {
+		if cum[i] > from+0.5 {
+			out = append(out, route[i])
+		}
+	}
+	return out, len(out) >= 2
+}
+
 // TugRetryAheadMeters: a tug created again appears this far along its way
 // in (RetryCreate).
 const TugRetryAheadMeters = 40.0
@@ -315,6 +371,14 @@ func (t *SimObjectTug) inbound(pose GroundPose) (*GroundPath, airport.LatLon, bo
 	route, err := arriveWay(t.Layout, depot, front, pose.Heading+180, pose, t.prof)
 	if err != nil {
 		return nil, airport.LatLon{}, false
+	}
+	// A depot far off along the roads (KLAX: every depot 1.3 km west of
+	// the field, up to 4 km of road to a stand): the tug appears on its way
+	// in TugWayInMaxMeters out, as one based on the apron would come, not
+	// minutes of driving after the push is approved (#99, #105 VECTOR.PRO).
+	t.wayInBounded = false
+	if trimmed, ok := lastOf(route, TugWayInMaxMeters); ok {
+		route, t.wayInBounded = trimmed, true
 	}
 	// Round the aircraft, not through it: off the road to the nose, and where
 	// the road itself passes under it.

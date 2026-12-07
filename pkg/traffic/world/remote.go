@@ -481,7 +481,7 @@ func (a *actuatorSim) vehicleViews() map[string][]VehicleView {
 	out := map[string][]VehicleView{}
 	for t, v := range a.vehicles {
 		if v.tug != nil {
-			out[t] = append(out[t], vehicleView("tug", v.tug.ObjectID(), v.tug.Title(), v.tug.State(), v.tug.Track))
+			out[t] = append(out[t], tugVehicleView(v.tug))
 		}
 		if v.fuel != nil {
 			out[t] = append(out[t], vehicleView("fuel", v.fuel.ObjectID(), v.fuel.Title(), v.fuel.State(), v.fuel.Track))

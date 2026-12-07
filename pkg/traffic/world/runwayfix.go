@@ -51,5 +51,8 @@ func (st *state) storeProceduresLocked(p airport.Procedures) (airport.Procedures
 	}
 	st.procedures[p.ICAO] = p
 	st.proceduresRead[strings.ToUpper(p.ICAO)] = p
+	if st.core != nil {
+		st.core.setProcedures(p.ICAO, p)
+	}
 	return st.placeRunwayFixesLocked(p.ICAO)
 }

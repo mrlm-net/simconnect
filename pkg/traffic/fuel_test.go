@@ -97,7 +97,7 @@ func TestTaxiControllerFuel(t *testing.T) {
 		t.Fatalf("not refuelling (attached %d, updates %d)", fuel2.attached, fuel2.updates)
 	}
 	ctl2.ClearPushback()
-	run2(TaxiPushback, 60*60)
+	run2(TaxiPushback, 60*(60+int(DoorsCloseTime/time.Second))) // its doors closed first (#104 VECTOR.PRO)
 	if fuel2.leaveAt == 0 {
 		t.Fatal("still at the wing after the push was cleared")
 	}

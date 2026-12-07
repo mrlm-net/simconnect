@@ -42,6 +42,18 @@ func gearFor(model string) (gearGeom, bool) {
 	return g, ok
 }
 
+// TugNoseGear is where a pushback tug puts the nose wheel of model (a
+// title): NoseM metres ahead of the aircraft's reference point (its reported
+// position), its main gear MainM behind it — the model's own gear, which
+// the tug goes on (fitTug), not the motion profile's (ProfileFor,
+// WheelbaseMeters - RefAheadMeters, which the ground mover keeps). ok
+// false when the model's gear is not known: the tug then takes the
+// profile's (#101 VECTOR.PRO: 0.2 to 1.6 m apart).
+func TugNoseGear(model string) (noseM, mainM float64, ok bool) {
+	g, ok := tugGearFor(model)
+	return g.NoseM, g.MainM, ok
+}
+
 // fitTug puts a SimObjectTug on the real nose gear of model (tugGearFor): its
 // copy of the aircraft's motion profile, used for the nose gear and its way
 // round the aircraft, gets the model's wheelbase and reference point, the
@@ -54,6 +66,9 @@ func fitTug(t PushbackTug, model string) {
 	if !ok {
 		return
 	}
+	s.mu.Lock()
+	s.barLimit = TowBarLimitDeg(model) // its towing steering limit (#102)
+	s.mu.Unlock()
 	g, ok := tugGearFor(model)
 	if !ok {
 		return

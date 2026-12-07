@@ -37,6 +37,14 @@ const (
 	gameSafeMarginM     = 3.0
 	gameMaxActive       = 8
 	gameDefaultInterval = 3 * time.Minute
+	// A flight the spawner could not place is tried again this soon, as
+	// another of the same kind (another flight, type and stand; the runway
+	// in use may have changed), up to gameRetries times before the next
+	// interval: a refusal that a runway change or another stand cures does
+	// not leave the airport empty for a whole interval (VECTOR.PRO #98,
+	// #106).
+	gameRetryAfter = 10 * time.Second
+	gameRetries    = 3
 )
 
 type game struct {
@@ -55,9 +63,11 @@ type game struct {
 
 	next      time.Time
 	arrival   bool                 // the next spawn is an arrival
+	retries   int                  // spawns refused in a row (gameRetries)
 	done      map[int]bool         // flights scored
 	waitFrom  map[int]time.Time    // waiting for a clearance since
 	waitPaid  map[int]time.Time    // last wait penalty
+	waitFor   map[int]gameDuty     // what it waits for since waitFrom
 	conflicts map[string]time.Time // pair → last counted
 	spawned   []*controlled        // the game's flights, back to automatic control at game over
 }
@@ -187,13 +197,25 @@ func (cc *controlCenter) gameTick(now time.Time) {
 		if err = cc.gameFlight(&r, graph, now, used); err == nil {
 			tail = r.Tail
 		}
+		if err == nil {
+			var it *controlled
+			if it, err = cc.spawn(graph, r); err == nil {
+				g.spawned = append(g.spawned, it)
+			}
+		}
 		if err != nil {
 			g.event(0, "%s %s could not be spawned: %v", tail, kind, err)
-		} else if it, err := cc.spawn(graph, r); err != nil {
-			g.event(0, "%s %s could not be spawned: %v", tail, kind, err)
+			if g.retries < gameRetries {
+				g.retries++
+				g.arrival = kind == "arrival" // the same kind again
+				g.next = now.Add(gameRetryAfter)
+			} else {
+				g.retries = 0
+			}
 		} else {
+			it := g.spawned[len(g.spawned)-1]
+			g.retries = 0
 			g.Spawned++
-			g.spawned = append(g.spawned, it)
 			it.mu.Lock()
 			what := "ready for pushback at " + it.view.Stand
 			if kind == "arrival" {
@@ -214,10 +236,30 @@ func (cc *controlCenter) gameTick(now time.Time) {
 		rwy  int
 	}
 	var occupying []onRunway
-	for _, it := range items {
+	views := make([]ControlView, len(items))
+	for i, it := range items {
 		it.mu.Lock()
-		v, pushAt := it.view, it.pushAt
+		views[i] = it.view
 		it.mu.Unlock()
+	}
+	// On the runway or landing on it: a line-up or take-off the player gave
+	// and the engine holds for one of these (ControlView.DepartHeld) waits
+	// on nobody until it is gone (#107 VECTOR.PRO: charged "waiting (lined
+	// up)" every 30 s while the runway was not free).
+	inWay := map[string]bool{}
+	for _, v := range views {
+		_, on := runwayOccupied(graph, v)
+		landing := v.Kind == "arrival" && (v.State == traffic.ArrivalApproaching.String() && !v.OnGround ||
+			v.State == traffic.ArrivalLanding.String() || v.State == traffic.ArrivalRollout.String())
+		if on || landing {
+			inWay[v.Tail] = true
+		}
+	}
+	for i, it := range items {
+		it.mu.Lock()
+		pushAt := it.pushAt
+		it.mu.Unlock()
+		v := views[i]
 		switch {
 		case !g.done[v.ID] && ((v.Kind == "departure" && v.State == traffic.TaxiComplete.String()) ||
 			(v.Kind == "arrival" && v.State == traffic.ArrivalParked.String())):
@@ -229,16 +271,18 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			}
 			g.event(gameFlightPoints, "%s %s", v.Tail, verb)
 		}
-		if waitingForATC(v) && pastTime(pushAt, now) {
-			if g.waitFrom[v.ID].IsZero() {
-				g.waitFrom[v.ID] = now
+		if w, ok := playerWait(v); ok && pastTime(pushAt, now) && !inWay[v.DepartHeld] {
+			// A new duty is a new wait: the clearance given, the pushback asked for.
+			if g.waitFrom[v.ID].IsZero() || g.waitFor[v.ID] != w {
+				g.waitFrom[v.ID], g.waitFor[v.ID] = now, w
 			}
 			if now.Sub(g.waitFrom[v.ID]) > gameWaitGrace && now.Sub(g.waitPaid[v.ID]) >= gameWaitEvery {
 				g.waitPaid[v.ID] = now
-				g.event(-gameWaitPenalty, "%s waiting %s (%s)", v.Tail, now.Sub(g.waitFrom[v.ID]).Round(time.Second), v.State)
+				g.event(-gameWaitPenalty, "%s waiting %s on %s for %s", v.Tail, now.Sub(g.waitFrom[v.ID]).Round(time.Second), w.pos, w.what)
 			}
 		} else {
 			delete(g.waitFrom, v.ID)
+			delete(g.waitFor, v.ID)
 		}
 		if rwy, ok := runwayOccupied(graph, v); ok {
 			occupying = append(occupying, onRunway{v.Tail, rwy})
@@ -293,13 +337,21 @@ func (g *game) finalSpacing(cc *controlCenter, icao string, items []*controlled,
 	if cc.sequencesAt == nil {
 		return
 	}
+	// Ours, and spaced by the player: the spacing on final is approach's work, so with
+	// approach the AI's it is not the player's to pay for (#107 VECTOR.PRO: LKPR, the
+	// player on tower alone, charged -25 for the AI approach's spacing).
 	ours := map[string]bool{}
 	for _, it := range items {
 		it.mu.Lock()
-		if !it.view.Done {
+		done := it.view.Done
+		it.mu.Unlock()
+		if done {
+			continue
+		}
+		st, _ := it.station(traffic.PosApproach)
+		if _, spaced := cc.core.staffedAt(icao, traffic.PosApproach, st); spaced {
 			ours[it.Tail] = true
 		}
-		it.mu.Unlock()
 	}
 	for rwy, seq := range cc.sequencesAt(icao) {
 		for i := 1; i < len(seq); i++ {
@@ -307,7 +359,7 @@ func (g *game) finalSpacing(cc *controlCenter, icao string, items []*controlled,
 			if !ours[b.Callsign] || b.DistanceToGoNM > gameFinalNM {
 				continue
 			}
-			if gap := b.DistanceToGoNM - a.DistanceToGoNM; gap < b.SpacingNM-0.3 && g.newConflict("final", a.Callsign, b.Callsign, now) {
+			if gap, short := spacingShort(a, b); short && g.newConflict("final", a.Callsign, b.Callsign, now) {
 				g.event(-gameSpacing, "spacing on final %s: %s %.1f NM behind %s, %.0f NM needed", rwy, b.Callsign, gap, a.Callsign, b.SpacingNM)
 			}
 		}
@@ -328,18 +380,82 @@ func (g *game) newConflict(kind, a, b string, now time.Time) bool {
 	return true
 }
 
-// waitingForATC reports an aircraft stopped for a clearance only the
-// player can give. A departure on its stand waits only once its crew has
-// called: before that it is boarding, with nobody to answer (#1675).
-func waitingForATC(v ControlView) bool {
+// gameDuty is what a flight waits for: the position that owes it and the
+// clearance, in words ("delivery", "its IFR clearance").
+type gameDuty struct{ pos, what string }
+
+// playerWait is what an aircraft waits on the player for, ok false when
+// it waits on nobody the player is: a flight on a position the player does
+// not work (not under the player's control, ControlView.manual) is the
+// AI's to answer, and costs the player nothing (#107 VECTOR.PRO).
+func playerWait(v ControlView) (gameDuty, bool) {
+	if !v.Manual {
+		return gameDuty{}, false
+	}
+	return waitingFor(v)
+}
+
+// waitingFor is the clearance an aircraft is stopped for, and the
+// position it is with. The duty is what the crew asked for, not the state
+// it stands in (#107 VECTOR.PRO): a departure that called for its IFR
+// clearance waits for delivery, though it stands "awaiting pushback". A
+// departure on its stand waits only once its crew has called: before that
+// it is boarding, with nobody to answer (#1675); pushed back, likewise
+// only once it has asked for its start-up or taxi, not while it starts up.
+func waitingFor(v ControlView) (gameDuty, bool) {
+	pos := v.ATC
+	if pos == "" {
+		pos = "ATC"
+	}
+	if len(v.Actions) > 0 && v.Actions[0] == "clearance" {
+		if v.Kind == "arrival" {
+			return gameDuty{pos, "its approach clearance"}, true
+		}
+		return gameDuty{pos, "its IFR clearance"}, true
+	}
+	asked := func() string { return strings.ReplaceAll(v.Request, "_", "-") }
 	switch v.State {
 	case traffic.TaxiAwaitingPushback.String():
-		return v.Request != ""
-	case traffic.TaxiAwaitingTaxi.String(), traffic.TaxiHoldingShort.String(), traffic.TaxiLinedUp.String(),
-		traffic.ArrivalAwaitingTaxi.String(), traffic.ArrivalHoldingShort.String():
-		return true
+		if v.Request == "" {
+			return gameDuty{}, false
+		}
+		return gameDuty{pos, asked()}, true
+	case traffic.TaxiAwaitingTaxi.String(): // also traffic.ArrivalAwaitingTaxi's name
+		if v.Kind == "arrival" {
+			return gameDuty{pos, "taxi"}, true // vacated: it calls as it stops
+		}
+		if v.Request == "" {
+			return gameDuty{}, false
+		}
+		return gameDuty{pos, asked()}, true
+	case traffic.TaxiHoldingShort.String(), traffic.ArrivalHoldingShort.String():
+		if v.HoldingShortOf != "" {
+			return gameDuty{pos, "holding short of " + v.HoldingShortOf}, true
+		}
+		return gameDuty{pos, "holding short"}, true
+	case traffic.TaxiLinedUp.String():
+		return gameDuty{pos, "take-off, lined up"}, true
 	}
-	return v.AtLimit
+	if v.AtLimit {
+		return gameDuty{pos, "at the limit it was given"}, true
+	}
+	return gameDuty{}, false
+}
+
+// spacingShort is the distance follower b is behind leader a on final
+// and whether that is short of b's spacing. Only a follower that is
+// behind: one nearer the threshold than its leader is a sequence not yet
+// re-ordered, not a spacing the player lost (#100 VECTOR.PRO: -25 for
+// "THY1 -28.7 NM behind AFR3").
+func spacingShort(a, b traffic.SequenceEntry) (float64, bool) {
+	gap := b.DistanceToGoNM - a.DistanceToGoNM
+	return gap, gap > 0 && gap < b.SpacingNM-0.3
+}
+
+// waitingForATC reports an aircraft stopped for a clearance (waitingFor).
+func waitingForATC(v ControlView) bool {
+	_, ok := waitingFor(v)
+	return ok
 }
 
 // pastTime reports whether t (a departure's STD) has come by now; zero
@@ -423,6 +539,7 @@ func registerGame(mux *http.ServeMux, st *state) {
 			}
 			g.Score, g.Handled, g.Spawned, g.Events = 0, 0, 0, nil
 			g.done, g.waitFrom, g.waitPaid, g.conflicts = map[int]bool{}, map[int]time.Time{}, map[int]time.Time{}, map[string]time.Time{}
+			g.waitFor = map[int]gameDuty{}
 			g.Started, g.next = cc.clock.Now(), cc.clock.Now()
 			g.On = true
 			g.event(0, "game started at %s, runway %s, traffic every ~%s", g.ICAO, g.Runway, time.Duration(g.Interval*float64(time.Second)))
