@@ -16,9 +16,10 @@ import (
 // each take-off then held for the other for good; the AI's tower lined a
 // departure up behind an arrival's rollout. Now each tick the crews of ours
 // cleared onto a runway and not on it yet hold short (HoldLineUp) while
-// anyone is on it or entering it in their way (runwayInWay), or another
-// of ours cleared before them holds short of it (the first cleared goes
-// first); the clearance stands, and they line up once it is clear.
+// anyone is on it or entering it in their way (runwayInWay), or while
+// another of ours cleared onto it goes first (one a tick per runway, the
+// one holding short before one taxiing, then the first cleared); the
+// clearance stands, and they line up once it is clear.
 
 // lineUpCand is a departure of ours at or taxiing to its runway, not on
 // it yet.
@@ -99,20 +100,28 @@ func (t *towers) guardLineUps(icao string, l *airport.Layout, list func(rwy stri
 		}
 		why[i] = t.runwayInWay(t.passedBy(c, list(c.rwy), l), c.it.Tail, false, c.back, true)
 	}
-	// One at a time: behind another of ours cleared before it, not held
-	// itself and about to enter.
+	// One at a time, decided for each runway at once: of ours cleared onto
+	// it and not held for anyone on it, one goes (firstOnto) and every
+	// other holds short behind it, whether it holds short now or still
+	// taxis. The crews move between two looks: before, only one holding
+	// short was looked for, and two cleared while they taxied, at their
+	// holding points within one tick, both entered (TFFJ WIA1486 and
+	// WIA1297 on 10, at a simulation rate of 16 a tick being 16 s).
+	first := map[string]int{} // by runway, the index of the one that goes
 	for i, c := range cands {
 		if c.at.IsZero() || why[i] != "" {
 			continue
 		}
-		for j, d := range cands {
-			if j == i || d.at.IsZero() || !d.near || why[j] != "" || d.rwy != c.rwy {
-				continue
-			}
-			if d.at.Before(c.at) || d.at.Equal(c.at) && d.it.Tail < c.it.Tail {
-				why[i] = d.it.Tail
-				break
-			}
+		if j, ok := first[c.rwy]; !ok || firstOnto(c, cands[j]) {
+			first[c.rwy] = i
+		}
+	}
+	for i, c := range cands {
+		if c.at.IsZero() || why[i] != "" {
+			continue
+		}
+		if j := first[c.rwy]; j != i {
+			why[i] = cands[j].it.Tail
 		}
 	}
 	seen := map[*controlled]bool{}
@@ -129,6 +138,20 @@ func (t *towers) guardLineUps(icao string, l *airport.Layout, list func(rwy stri
 			t.mu.Unlock()
 		}
 	}
+}
+
+// firstOnto reports whether c, cleared onto its runway, goes before d,
+// cleared onto the same: one holding short at it before one still
+// taxiing to it (that one may be queued behind it, the test's MTD2 behind
+// MTD1, and would then wait for it for good), then the first cleared.
+func firstOnto(c, d lineUpCand) bool {
+	if c.near != d.near {
+		return c.near
+	}
+	if !c.at.Equal(d.at) {
+		return c.at.Before(d.at)
+	}
+	return c.it.Tail < d.it.Tail
 }
 
 // passedBy is list without the landing aircraft c was told by the AI's

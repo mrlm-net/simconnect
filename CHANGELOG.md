@@ -7,6 +7,18 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.213.0] - 2026-12-07
+
+Asked by VECTOR.PRO (its upstream asks #120 and the rest of #118). Minor: new API (the game's running waits).
+
+### Added
+
+- Traffic: `GET /api/game` serves `waits`, the aircraft waiting on the player now, as the game times them (#120): `world.GameWait` `{id, tail, pos, what, since, chargedFrom, nextChargeAt}`, one per aircraft whose wait is timed, `pos` and `what` as the charge's event says them ("delivery", "its IFR clearance"), the times in traffic time (`GET /api/schedule` `now`): free until `chargedFrom` (`since` + 60 s), the next point due at `nextChargeAt` (then every 30 s after the last). One held for traffic on the runway it was cleared onto, or a departure before its STD, is not timed and not listed. Before, only the event said who had cost a point, once it was gone
+
+### Fixed
+
+- Traffic: two departures cleared onto one runway while they taxied no longer both enter it when they reach their holding points between two looks of the line-up guard (#118). Of ours cleared onto a runway, one at a time goes, decided for all of them at once: one holding short before one still taxiing, then the first cleared; every other holds short (`departHeld`) and lines up once the runway is clear. Before, only one holding short held the others: at a simulation rate of 16, a look every 16 s, TFFJ WIA1486 and WIA1297 both entered 10 at B, "-100 runway incursion", twice in VECTOR.PRO's full sweep
+
 ## [0.212.0] - 2026-12-07
 
 Fixes and additions asked by VECTOR.PRO (its upstream asks #99, #107, #116 to #119). Minor: new API (a stand closed by a stand rule, a departure held boarding, a crew held short of its runway, a tug's way in bounded).
