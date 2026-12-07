@@ -690,6 +690,22 @@ func (c *TaxiController) standFacesOut() bool {
 	return alongHeading(nose, stand.Heading, j) > 0 && math.Abs(headingDiff(stand.Heading, localBearing(nose, j))) <= faceOutMaxDeg
 }
 
+// TugWayInMinMeters: a tug sent with no time left before the crew is ready
+// (or after) comes at most this far along the roads; TugAtNoseIn: the
+// time its last turn onto the nose and the attach take.
+const (
+	TugWayInMinMeters = 150.0
+	TugAtNoseIn       = 30 * time.Second
+)
+
+// tugWayInFor is how far along the roads a tug sent left before the crew
+// is ready comes from: as far as it drives at TugRoadKts in that time
+// less TugAtNoseIn, within TugWayInMinMeters and TugWayInMaxMeters.
+func tugWayInFor(left time.Duration) float64 {
+	m := (left - TugAtNoseIn).Seconds() * TugRoadKts * knot
+	return math.Min(TugWayInMaxMeters, math.Max(TugWayInMinMeters, m))
+}
+
 // TugLeadTime is how long before the pushback request the tug is sent.
 var TugLeadTime = 3 * time.Minute
 
@@ -723,6 +739,11 @@ func (c *TaxiController) updateTug(dt float64) {
 		if !c.pushCleared && c.now().Before(c.gateAt.Add(-TugLeadTime)) {
 			return
 		}
+		// Boarding until its clearance (HoldBoarding, #117): it comes once
+		// cleared, timed to the doors (below).
+		if !c.pushCleared && c.boarding {
+			return
+		}
 		if c.req.TugWait != nil && c.req.TugWait() {
 			return // comes once the jetway is home
 		}
@@ -730,6 +751,11 @@ func (c *TaxiController) updateTug(dt float64) {
 			return // all the airport's tugs out: the push waits for one
 		}
 		c.tugAttached, c.tugAttachedAt = true, c.now()
+		// At the nose by the time the crew is ready (#99 VECTOR.PRO: an
+		// approved push waited 1 to 3 minutes for a tug driving 1 km in).
+		if w, ok := t.(interface{ SetWayInMax(float64) }); ok {
+			w.SetWayInMax(tugWayInFor(c.readyAt().Sub(c.now())))
+		}
 		c.giveTraffic(t)
 		if d, ok := t.(disconnectDelayer); ok {
 			d.SetDisconnectDelay(TugDisconnectSeconds * f(c.timing.tug))
