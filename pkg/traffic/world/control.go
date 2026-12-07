@@ -524,8 +524,9 @@ type ControlView struct {
 	// equipment away), "ready" (the crew calls for its push); "" once the
 	// push is under way. TurnaroundSince: when closing or ready began.
 	// OffBlock: its planned off-block time (its STD, or when its crew is to
-	// be ready), while on its stand. A pushback given before "ready" is
-	// acted on once ready (#104 VECTOR.PRO).
+	// be ready), while on its stand. A pushback given earlier closes the
+	// doors from then: the push no sooner than traffic.DoorsCloseTime after
+	// it (#104 VECTOR.PRO).
 	Turnaround      string     `json:"turnaround,omitempty"`
 	TurnaroundSince *time.Time `json:"turnaroundSince,omitempty"`
 	OffBlock        *time.Time `json:"offBlock,omitempty"`

@@ -225,8 +225,8 @@ type TaxiEvent struct {
 	// calls "ready for push"); "" once the push is under way, or not a
 	// departure on its stand. TurnaroundSince: when that began (zero for
 	// boarding); ReadyAt: when the crew is (to be) ready, its own off-block.
-	// A pushback given before it is ready is acted on (beacon, push) once
-	// it is.
+	// A pushback given earlier starts the doors closing:
+	// the beacon and the push come DoorsCloseTime after it at the soonest.
 	Turnaround      string
 	TurnaroundSince time.Time
 	ReadyAt         time.Time
