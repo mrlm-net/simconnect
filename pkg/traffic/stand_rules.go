@@ -20,12 +20,19 @@ import (
 // StandRuleItem moves the stop on one stand, "ICAO LABEL" ("LKPR B14"):
 // ForwardM along the stand's line (negative back from the stop worked
 // out), RightM across it, for aircraft of a wingspan up to MaxSpanM (0:
-// any). Reason says why (shown, not used).
+// any). Reason says why (shown, not used). Closed closes the stand to
+// traffic altogether (VECTOR.PRO #116, a stand out of use): no flight of
+// ours is given it or put on it, scheduled, spawned or parked
+// (StandAllocator: Assign, Occupy with ErrStandClosed, Park); Reason says
+// why, the moves do not apply. A shipped closure is lifted by an item of
+// the table read over it with "closed": false (dict.Use: local wins per
+// value).
 type StandRuleItem struct {
 	Stand    string  `json:"stand"`
 	ForwardM float64 `json:"forwardM,omitempty"`
 	RightM   float64 `json:"rightM,omitempty"`
 	MaxSpanM float64 `json:"maxSpanM,omitempty"`
+	Closed   bool    `json:"closed,omitempty"`
 	Reason   string  `json:"reason,omitempty"`
 }
 
@@ -35,6 +42,7 @@ const narrowbodySpanM = 36.5
 var shippedStandRules = []StandRuleItem{
 	{Stand: "LKPR B14", ForwardM: -9, MaxSpanM: narrowbodySpanM, Reason: "35 m circle: narrowbodies stop 9 m back from the widebody stop (the user, live: CSA278 on C22, on the stop marks)"},
 	{Stand: "LKPR C22", ForwardM: -9, MaxSpanM: narrowbodySpanM, Reason: "35 m circle: narrowbodies stop 9 m back from the widebody stop (the user, live: CSA278 on C22, on the stop marks)"},
+	{Stand: "LKPR C19", Closed: true, Reason: "out of use: roped off with cars on it on the IPR Praha orthophoto flown 2024-06-08; no bridge reaches an aircraft on its stop (VECTOR.PRO #116)"},
 	{Stand: "LKPR C24", ForwardM: 7, MaxSpanM: narrowbodySpanM, Reason: "28 m circle: narrowbodies stopped 6-7 m short of the stop bar, the tail over the stand's red line (the user, live 2026-11-11: TVS799 B738 on C24)"},
 }
 
@@ -60,10 +68,27 @@ func init() {
 // wingspan spanM (0 unknown: any rule applies), if there is one.
 func StandRuleFor(icao, label string, spanM float64) (StandRuleItem, bool) {
 	r, ok := standRulesNow.Load()[standKey(icao+" "+label)]
-	if !ok || r.MaxSpanM > 0 && spanM > r.MaxSpanM {
+	if !ok || r.Closed || r.MaxSpanM > 0 && spanM > r.MaxSpanM {
 		return StandRuleItem{}, false
 	}
 	return r, true
+}
+
+// StandClosed reports whether stand label at icao is closed to traffic (a
+// rule's Closed), and why.
+func StandClosed(icao, label string) (string, bool) {
+	m := standRulesNow.Load()
+	if len(m) == 0 {
+		return "", false
+	}
+	r, ok := m[standKey(icao+" "+label)]
+	if !ok || !r.Closed {
+		return "", false
+	}
+	if r.Reason == "" {
+		return "closed", true
+	}
+	return r.Reason, true
 }
 
 // StandRules are the rules in use, by stand.

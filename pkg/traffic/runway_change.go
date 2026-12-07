@@ -162,6 +162,7 @@ func (c *TaxiController) changeRoute(runway, entry string, departure []airport.N
 		}
 	}
 	c.lineUpCleared, c.takeoffCleared, c.hasLimit, c.hasPendingLimit = false, false, false, false
+	c.lineUpAt = time.Time{}
 	c.note("runway changed to "+runway, nil)
 	c.emit(nil, true)
 	return nil

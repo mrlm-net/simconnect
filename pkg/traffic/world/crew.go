@@ -68,6 +68,20 @@ func landingBlocker(list []traffic.RunwayUser, cs string) string {
 	return ""
 }
 
+// stillOnRunway is cs when it is on the runway in list (lined up or on it
+// in any way, a departure on its roll too); "" otherwise.
+func stillOnRunway(list []traffic.RunwayUser, cs string) string {
+	if cs == "" {
+		return ""
+	}
+	for _, u := range list {
+		if u.Callsign == cs && (u.Phase == traffic.RunwayLinedUp || u.Phase == traffic.RunwayRolling) {
+			return cs
+		}
+	}
+	return ""
+}
+
 // crewDecides lets the crews of icao's arrivals in list decide.
 func (t *towers) crewDecides(icao string, list []traffic.RunwayUser, ours map[string]*controlled) {
 	for _, u := range list {
@@ -85,7 +99,7 @@ func (t *towers) crewDecides(icao string, list []traffic.RunwayUser, ours map[st
 		// landing clearance as without the AI's (#1096): only "cleared to
 		// land" permits a landing (SKYbrary, Landing without ATC Clearance).
 		it.mu.Lock()
-		staffed, landCleared := it.gates.Load() && !it.manualSet, it.landCleared
+		staffed, landCleared, landHeld := it.gates.Load() && !it.manualSet, it.landCleared, it.landHeld
 		it.mu.Unlock()
 		if it.gates.Load() && !staffed {
 			continue // the user's own, flown by the user: never sent round
@@ -109,6 +123,14 @@ func (t *towers) crewDecides(icao string, list []traffic.RunwayUser, ours map[st
 		// At a field without a tower nobody gives a landing clearance
 		// (#1596): not given, the runway is not free for it.
 		_, nobody := t.cc.uncontrolled(icao)
+		// The player's landing clearance held for one still on the runway
+		// (landHeld, #1680): the runway is not free, not a clearance not
+		// given (VECTOR.PRO #107: KLAX VOI124, "cleared to land" pressed
+		// and held for AAL1893 on its take-off roll 1 s before the
+		// decision point, charged -50 "no landing clearance").
+		if blocker == "" && !cleared {
+			blocker = stillOnRunway(list, landHeld)
+		}
 		why := ""
 		switch {
 		case blocker != "":

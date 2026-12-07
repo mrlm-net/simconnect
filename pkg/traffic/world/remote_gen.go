@@ -155,6 +155,20 @@ func (r *remoteDep) ClearToLineUp() {
 	r.c.dropped(r.c.call(r.t, "ClearToLineUp", []any{}))
 }
 
+func (r *remoteDep) LineUpClearedAt() time.Time {
+	var o0 time.Time
+	r.c.dropped(r.c.call(r.t, "LineUpClearedAt", []any{}, &o0))
+	return o0
+}
+
+func (r *remoteDep) HoldLineUp(who string) {
+	r.c.dropped(r.c.call(r.t, "HoldLineUp", []any{who}))
+}
+
+func (r *remoteDep) HoldBoarding(on bool) {
+	r.c.dropped(r.c.call(r.t, "HoldBoarding", []any{on}))
+}
+
 func (r *remoteDep) ClimbPlan(pos airport.LatLon) []traffic.RoutePoint {
 	var o0 []traffic.RoutePoint
 	r.c.dropped(r.c.call(r.t, "ClimbPlan", []any{pos}, &o0))

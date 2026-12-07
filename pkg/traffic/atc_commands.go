@@ -229,6 +229,7 @@ func (c *TaxiController) vacateAfterReject(pose TakeoffPose) error {
 	c.mover = NewGroundMoverFrom(path, moverGear(prof, c.req.Model), pose.Heading, 0)
 	c.route, c.pushJunction = route, 0
 	c.lineUpCleared, c.takeoffCleared, c.gearUp = false, false, false
+	c.lineUpAt = time.Time{}
 	// The crossings and limits of the old taxi-out do not apply to this
 	// path: its own crossings (not of the departure runway), held until
 	// cleared, and no limit.

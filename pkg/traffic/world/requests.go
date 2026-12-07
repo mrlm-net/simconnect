@@ -384,7 +384,13 @@ func (it *controlled) clearance(clr traffic.Transmission) {
 				if req != "" && req == it.request {
 					it.onRequest(req)
 				}
+				boarded := it.boardingHeld
+				it.boardingHeld = false
 				it.mu.Unlock()
+				// Cleared: boarding done, its doors close (#117 VECTOR.PRO).
+				if boarded && it.dep != nil {
+					it.dep.HoldBoarding(false)
+				}
 				if req == "" {
 					it.maybeStandDelay()
 				}

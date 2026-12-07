@@ -92,6 +92,11 @@ type TaxiRequest struct {
 	// line-up, take-off and runway crossings — until their clearance, for a
 	// runway controller (#393); pushback and taxi go by themselves.
 	HoldForRunway bool
+	// Boarding (injected): held boarding on its stand from the start until
+	// TaxiController.HoldBoarding(false), as HoldBoarding(true) would hold
+	// it (VECTOR.PRO #117): the World's departures waiting for their IFR
+	// clearance.
+	Boarding bool
 	// PushbackAt (injected, without HoldForClearances) keeps the aircraft
 	// on its stand until then, e.g. its scheduled departure time; zero
 	// pushes after the usual short wait.
@@ -314,6 +319,11 @@ type TaxiController struct {
 	// closeFrom: a pushback given before its doors would close, they close
 	// from then (readyAt, #104 VECTOR.PRO); zero none.
 	closeFrom time.Time
+	// boarding: held boarding (HoldBoarding), its crew not ready whatever
+	// its gate says; boardedAt: when that hold ended, the doors closing
+	// from then (VECTOR.PRO #117).
+	boarding  bool
+	boardedAt time.Time
 	route     *airport.Route
 	state     TaxiState
 	objectID  uint32
@@ -347,6 +357,11 @@ type TaxiController struct {
 	extended                                                bool
 	gateAt, pushAt, moveAt                                  time.Time
 	pushCleared, taxiCleared, lineUpCleared, takeoffCleared bool
+	// lineUpAt: when the line-up (or a take-off before it) was cleared,
+	// the order two cleared at one runway go in (LineUpClearedAt).
+	// lineUpHeld: who the crew, cleared, holds short for (HoldLineUp).
+	lineUpAt   time.Time
+	lineUpHeld string
 	// crossFirst is the first crossing's holding point on route (firstCrossing).
 	crossFirst struct {
 		route *airport.Route
@@ -600,7 +615,7 @@ func (c *TaxiController) Start(req TaxiRequest) error {
 
 	if req.ObjectID != 0 {
 		// Adopted: no spawn; the aircraft is already on the stand.
-		c.req, c.route = req, route
+		c.req, c.route, c.boarding = req, route, req.Boarding
 		c.pushJunction = 1
 		c.faceOut = c.faceOutOrThrough()
 		if c.req.PowerOut && !c.faceOut {
@@ -634,7 +649,7 @@ func (c *TaxiController) Start(req TaxiRequest) error {
 		return fmt.Errorf("%w: %v", ErrCreationFailed, err)
 	}
 
-	c.req, c.route = req, route
+	c.req, c.route, c.boarding = req, route, req.Boarding
 	c.pushJunction = 1
 	c.faceOut = c.faceOutOrThrough()
 	if c.req.PowerOut && !c.faceOut {
@@ -801,6 +816,9 @@ func (c *TaxiController) ClearForTakeoff() error {
 		// Injected: takes effect at the runway hold-short, during the line-up
 		// (a rolling take-off) or lined up; given earlier it waits.
 		c.takeoffCleared, c.takeoffHeld = true, false
+		if c.lineUpAt.IsZero() {
+			c.lineUpAt = c.now()
+		}
 		return nil
 	}
 	if c.state != TaxiHoldingShort {

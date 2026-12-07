@@ -2,6 +2,7 @@ package world
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -45,6 +46,9 @@ const (
 	// #106).
 	gameRetryAfter = 10 * time.Second
 	gameRetries    = 3
+	// gameFullRetry: a flight held for a free stand (the field full,
+	// #119) is tried again this often.
+	gameFullRetry = 20 * time.Second
 )
 
 type game struct {
@@ -64,6 +68,7 @@ type game struct {
 	next      time.Time
 	arrival   bool                 // the next spawn is an arrival
 	retries   int                  // spawns refused in a row (gameRetries)
+	held      *SpawnRequest        // the flight drawn, waiting for a free stand (#119)
 	done      map[int]bool         // flights scored
 	waitFrom  map[int]time.Time    // waiting for a clearance since
 	waitPaid  map[int]time.Time    // last wait penalty
@@ -188,22 +193,40 @@ func (cc *controlCenter) gameTick(now time.Time) {
 		if g.arrival {
 			kind = "arrival"
 		}
-		g.arrival = !g.arrival
 		// Runway "active": the runway in use at spawn time.
 		r := SpawnRequest{Kind: kind, ICAO: icao, Stand: -1, Runway: g.Runway,
 			Gates: true, Tug: kind == "departure", Procedure: true, Deice: "auto", game: true}
 		tail := "A flight"
 		var err error
-		if err = cc.gameFlight(&r, graph, now, used); err == nil {
-			tail = r.Tail
+		if held := g.held; held != nil {
+			// The flight waiting for a stand (#119): the same one again.
+			r, kind, tail = *held, held.Kind, held.Tail
+		} else {
+			g.arrival = !g.arrival
+			if err = cc.gameFlight(&r, graph, now, used); err == nil {
+				tail = r.Tail
+			}
 		}
+		drawn := r
 		if err == nil {
 			var it *controlled
 			if it, err = cc.spawn(graph, r); err == nil {
 				g.spawned = append(g.spawned, it)
 			}
 		}
-		if err != nil {
+		if err != nil && errors.Is(err, traffic.ErrNoStand) {
+			// The field full (VECTOR.PRO #119): the flight waits for a stand
+			// to free, said once; no new flight drawn meanwhile. Before,
+			// each refusal was tried again as another flight, TFFJ 158
+			// refused call signs in 4 sessions.
+			if g.held == nil {
+				g.event(0, "%s full: no free stand for %s (%s); it comes once a stand frees", icao, tail, kind)
+			}
+			g.held = &drawn
+			g.retries = 0
+			g.next = now.Add(gameFullRetry)
+		} else if err != nil {
+			g.held = nil
 			g.event(0, "%s %s could not be spawned: %v", tail, kind, err)
 			if g.retries < gameRetries {
 				g.retries++
@@ -214,6 +237,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			}
 		} else {
 			it := g.spawned[len(g.spawned)-1]
+			g.held = nil
 			g.retries = 0
 			g.Spawned++
 			it.mu.Lock()
@@ -540,7 +564,7 @@ func registerGame(mux *http.ServeMux, st *state) {
 			g.Score, g.Handled, g.Spawned, g.Events = 0, 0, 0, nil
 			g.done, g.waitFrom, g.waitPaid, g.conflicts = map[int]bool{}, map[int]time.Time{}, map[int]time.Time{}, map[string]time.Time{}
 			g.waitFor = map[int]gameDuty{}
-			g.Started, g.next = cc.clock.Now(), cc.clock.Now()
+			g.Started, g.next, g.held = cc.clock.Now(), cc.clock.Now(), nil
 			g.On = true
 			g.event(0, "game started at %s, runway %s, traffic every ~%s", g.ICAO, g.Runway, time.Duration(g.Interval*float64(time.Second)))
 		} else if !req.On && g.On {

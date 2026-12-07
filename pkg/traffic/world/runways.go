@@ -396,6 +396,16 @@ func (t *towers) tick(now time.Time) {
 		}
 	}
 	t.mu.Unlock()
+	// The crews cleared onto a runway look before they enter it (#118).
+	fields := map[string]bool{}
+	for _, it := range items {
+		fields[it.ICAO] = true
+	}
+	for icao := range fields {
+		if l := layout(icao); l != nil {
+			t.guardLineUps(icao, l, func(rwy string) []traffic.RunwayUser { return users[key{icao, rwy}] })
+		}
+	}
 	for k, list := range users {
 		t.mu.Lock()
 		rc := t.ctl[k.icao+" "+k.rwy]
@@ -650,7 +660,7 @@ func (t *towers) lineUpBehind(rc *traffic.RunwayController, icao, rwy string, li
 			continue
 		}
 		t.cc.log.printf("%-6s lining up behind the traffic", dep)
-		if err := t.cc.do(func() error { it.dep.ClearToLineUp(); return nil }); err != nil {
+		if err := t.cc.do(func() error { t.clearLineUp(it); return nil }); err != nil {
 			t.cc.log.printf("%-6s line-up refused: %v", dep, err)
 		}
 	}
@@ -842,12 +852,12 @@ func (t *towers) apply(icao, rwy string, c traffic.RunwayClearances, ours map[st
 	for _, cs := range c.LineUp {
 		if takeoff[cs] && !backtracks(cs) {
 			give(cs, "takeoff", takeoffSaid(cs), func(it *controlled) error {
-				it.dep.ClearToLineUp()
+				t.clearLineUp(it)
 				return it.dep.ClearForTakeoff()
 			})
 			continue
 		}
-		give(cs, "lineup", traffic.Backtracked(traffic.AtEntry(traffic.ClearedLineUp(cs, end(cs)), entry(cs)), backtracks(cs)), func(it *controlled) error { it.dep.ClearToLineUp(); return nil })
+		give(cs, "lineup", traffic.Backtracked(traffic.AtEntry(traffic.ClearedLineUp(cs, end(cs)), entry(cs)), backtracks(cs)), func(it *controlled) error { t.clearLineUp(it); return nil })
 	}
 	// Waiting only for the next arrival: line up behind it once it has
 	// passed (#509).
@@ -1110,7 +1120,8 @@ const lineUpArrivalNM = 2.0
 // arrivalLanding is the arrival cleared to land on icao's runway of end
 // rwy within lineUpArrivalNM of its threshold at the tower's last look,
 // by the tower or the player; then anyone on the runway in the way of the
-// line-up or take-off (inWayOfDeparture). "" none (#1688).
+// line-up or take-off (inWayOfDeparture); for a line-up, then one of ours
+// cleared onto it before tail and about to enter (#118). "" none (#1688).
 func (t *towers) arrivalLanding(icao, rwy, tail string, takeoff bool) string {
 	g, err := t.cc.graph(icao)
 	if err != nil {
@@ -1121,23 +1132,48 @@ func (t *towers) arrivalLanding(icao, rwy, tail string, takeoff bool) string {
 		return ""
 	}
 	t.mu.Lock()
-	list := t.users[icao+" "+r.Name()]
+	list := slices.Clone(t.users[icao+" "+r.Name()])
+	t.mu.Unlock()
+	// Entering to backtrack to its threshold, it is on the landing path the
+	// whole way: held with an arrival established within the tower's landing
+	// clearance window, cleared to land yet or not (#1680).
+	meBack, entering := false, false
+	if it := t.cc.byTail(tail); it != nil && it.dep != nil {
+		meBack = it.dep.Backtracks()
+		it.mu.Lock()
+		st := it.view.State
+		it.mu.Unlock()
+		entering = st == traffic.TaxiHoldingShort.String() || st == traffic.TaxiTaxiing.String()
+	}
+	if who := t.runwayInWay(list, tail, takeoff, meBack, entering); who != "" || !entering {
+		return who
+	}
+	// Not on it yet: not ahead of another of ours cleared before it and about
+	// to enter (VECTOR.PRO #118: EZY1391 and KLM276 told to line up 1.3 s
+	// apart, the first still holding short; both lined up).
+	cands := t.lineUpCands(t.cc.itemsAt(icao), g.Layout)
+	for _, c := range cands {
+		if c.it.Tail != tail && c.rwy == r.Name() && !c.at.IsZero() && c.near && c.held == "" {
+			return c.it.Tail
+		}
+	}
+	return ""
+}
+
+// runwayInWay is who in list (a runway's users) is in the way of tail's
+// line-up or (takeoff) take-off: an arrival cleared to land close in (or,
+// entering to backtrack, established within the landing clearance's
+// window), then anyone on the runway in its way (inWayOfDeparture).
+func (t *towers) runwayInWay(list []traffic.RunwayUser, tail string, takeoff, meBack, entering bool) string {
+	t.mu.Lock()
 	given := map[string]bool{}
 	for _, u := range list {
 		given[u.Callsign] = t.given[u.Callsign+" land"]
 	}
 	t.mu.Unlock()
-	// Entering to backtrack to its threshold, it is on the landing path the
-	// whole way: held with an arrival established within the tower's landing
-	// clearance window, cleared to land yet or not (#1680).
 	nm, back := lineUpArrivalNM, false
-	if it := t.cc.byTail(tail); it != nil && it.dep != nil && it.dep.Backtracks() {
-		it.mu.Lock()
-		st := it.view.State
-		it.mu.Unlock()
-		if st == traffic.TaxiHoldingShort.String() || st == traffic.TaxiTaxiing.String() {
-			nm, back = traffic.DefaultClearToLandNM, true
-		}
+	if meBack && entering {
+		nm, back = traffic.DefaultClearToLandNM, true
 	}
 	for _, u := range list {
 		if u.Callsign == tail {
@@ -1162,14 +1198,30 @@ func (t *towers) arrivalLanding(icao, rwy, tail string, takeoff bool) string {
 			return u.Callsign
 		}
 	}
-	meBack := false
-	if it := t.cc.byTail(tail); it != nil && it.dep != nil {
-		meBack = it.dep.Backtracks()
-	}
 	return inWayOfDeparture(list, tail, takeoff, meBack, func(cs string) bool {
 		it := t.cc.byTail(cs)
 		return it != nil && it.dep != nil && it.dep.Backtracks()
-	})
+	}, t.clearedFirst)
+}
+
+// clearedFirst reports whether departure a of ours was cleared to line up
+// before b (the call sign breaks a tie): of two lined up abreast, a goes
+// first (#118).
+func (t *towers) clearedFirst(a, b string) bool {
+	at := func(cs string) time.Time {
+		if it := t.cc.byTail(cs); it != nil && it.dep != nil {
+			return it.dep.LineUpClearedAt()
+		}
+		return time.Time{}
+	}
+	ta, tb := at(a), at(b)
+	switch {
+	case ta.IsZero() != tb.IsZero():
+		return !ta.IsZero()
+	case !ta.Equal(tb):
+		return ta.Before(tb)
+	}
+	return a < b
 }
 
 // inWayOfDeparture is who in list (the users of a runway) is on it in the
@@ -1181,8 +1233,11 @@ func (t *towers) arrivalLanding(icao, rwy, tail string, takeoff bool) string {
 // traffic crossing; other traffic on it. A departure on its take-off roll
 // is not, unless tail enters to backtrack towards it; for a take-off, one
 // lined up behind tail on its runway end (a lower AlongM) is not either
-// ("line up behind" is the conditional clearance for the one ahead).
-func inWayOfDeparture(list []traffic.RunwayUser, tail string, takeoff, backtracks bool, backtracking func(cs string) bool) string {
+// ("line up behind" is the conditional clearance for the one ahead), nor
+// one lined up abreast of it (within behindMarginM) cleared after it
+// (first, nil: none is): never two held for each other (#118: EZY1391 and
+// KLM276 lined up 20 m apart, each take-off held for the other for good).
+func inWayOfDeparture(list []traffic.RunwayUser, tail string, takeoff, backtracks bool, backtracking func(cs string) bool, first func(a, b string) bool) string {
 	var me *traffic.RunwayUser
 	for i := range list {
 		if list[i].Callsign == tail {
@@ -1195,9 +1250,13 @@ func inWayOfDeparture(list []traffic.RunwayUser, tail string, takeoff, backtrack
 		}
 		switch u.Phase {
 		case traffic.RunwayLinedUp:
-			if takeoff && me != nil && me.Phase == traffic.RunwayLinedUp && !me.LiningUp && u.End == me.End &&
-				u.AlongM+behindMarginM < me.AlongM && !backtracking(u.Callsign) {
-				continue // behind it, waiting its turn
+			if takeoff && me != nil && me.Phase == traffic.RunwayLinedUp && !me.LiningUp && u.End == me.End && !backtracking(u.Callsign) {
+				if u.AlongM+behindMarginM < me.AlongM {
+					continue // behind it, waiting its turn
+				}
+				if first != nil && math.Abs(u.AlongM-me.AlongM) <= behindMarginM && first(tail, u.Callsign) {
+					continue // abreast, cleared after it: it waits
+				}
 			}
 			return u.Callsign
 		case traffic.RunwayRolling:

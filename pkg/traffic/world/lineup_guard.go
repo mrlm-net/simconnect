@@ -1,0 +1,183 @@
+package world
+
+import (
+	"time"
+
+	"github.com/mrlm-net/simconnect/pkg/airport"
+	"github.com/mrlm-net/simconnect/pkg/traffic"
+)
+
+// The crew's own look before it enters the runway (VECTOR.PRO #118). A
+// line-up (or take-off) clearance is decided when it is given; the crew
+// moves once it reaches its holding point, which can be a minute later.
+// Meanwhile another departure may have lined up, an arrival landed or
+// traffic started across. Before, the crew entered all the same: at LKPR
+// EZY1391 and KLM276, told to line up 1.3 s apart, lined up 20 m apart,
+// each take-off then held for the other for good; the AI's tower lined a
+// departure up behind an arrival's rollout. Now each tick the crews of ours
+// cleared onto a runway and not on it yet hold short (HoldLineUp) while
+// anyone is on it or entering it in their way (runwayInWay), or another
+// of ours cleared before them holds short of it (the first cleared goes
+// first); the clearance stands, and they line up once it is clear.
+
+// lineUpCand is a departure of ours at or taxiing to its runway, not on
+// it yet.
+type lineUpCand struct {
+	it *controlled
+	// rwy: its runway ("06/24"); at: when it was cleared to line up (or
+	// for take-off), zero not cleared.
+	rwy string
+	at  time.Time
+	// near: holding short of it, about to enter once cleared. Not one
+	// taxiing to it: that one may be queued behind the one holding short
+	// (the test's MTD2 behind MTD1), which would then wait for it for good.
+	near bool
+	// back: it enters to backtrack; held: who it is held short for now.
+	back bool
+	held string
+}
+
+// itemsAt is ours at icao.
+func (cc *controlCenter) itemsAt(icao string) []*controlled {
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	out := make([]*controlled, 0, len(cc.items))
+	for _, it := range cc.items {
+		if it.ICAO == icao {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// lineUpCands is the departures in items holding short of or taxiing to
+// their runway (a holding point of a crossing runway is not theirs).
+func (t *towers) lineUpCands(items []*controlled, l *airport.Layout) []lineUpCand {
+	var out []lineUpCand
+	for _, it := range items {
+		if it.dep == nil || l == nil {
+			continue
+		}
+		it.mu.Lock()
+		v, held := it.view, it.lineUpHeld
+		it.mu.Unlock()
+		if v.Done || !v.OnGround {
+			continue
+		}
+		own, ok := runwayOf(l, v.Runway)
+		if !ok {
+			continue
+		}
+		holding := v.State == traffic.TaxiHoldingShort.String()
+		if holding && v.HoldingShortOf != "" {
+			if x, ok := runwayOf(l, v.HoldingShortOf); !ok || x.Name() != own.Name() {
+				continue // short of a runway it crosses
+			}
+		}
+		if !holding && v.State != traffic.TaxiTaxiing.String() {
+			continue
+		}
+		c := lineUpCand{it: it, rwy: own.Name(), at: it.dep.LineUpClearedAt(), held: held}
+		if !c.at.IsZero() {
+			c.near = holding
+			c.back = it.dep.Backtracks()
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// guardLineUps holds short the crews of ours at icao cleared onto a runway
+// it is not free for, list the users of each runway now (by name).
+func (t *towers) guardLineUps(icao string, l *airport.Layout, list func(rwy string) []traffic.RunwayUser) {
+	items := t.cc.itemsAt(icao)
+	cands := t.lineUpCands(items, l)
+	why := make([]string, len(cands))
+	for i, c := range cands {
+		if c.at.IsZero() {
+			continue
+		}
+		why[i] = t.runwayInWay(list(c.rwy), c.it.Tail, false, c.back, true)
+	}
+	// One at a time: behind another of ours cleared before it, not held
+	// itself and about to enter.
+	for i, c := range cands {
+		if c.at.IsZero() || why[i] != "" {
+			continue
+		}
+		for j, d := range cands {
+			if j == i || d.at.IsZero() || !d.near || why[j] != "" || d.rwy != c.rwy {
+				continue
+			}
+			if d.at.Before(c.at) || d.at.Equal(c.at) && d.it.Tail < c.it.Tail {
+				why[i] = d.it.Tail
+				break
+			}
+		}
+	}
+	seen := map[*controlled]bool{}
+	for i, c := range cands {
+		seen[c.it] = true
+		t.holdLineUp(c.it, why[i])
+	}
+	// Gone onto the runway (or anywhere else): no longer held.
+	for _, it := range items {
+		if !seen[it] && it.dep != nil {
+			t.holdLineUp(it, "")
+		}
+	}
+}
+
+// holdLineUp holds it's crew short of its runway for who ("" lets it go)
+// and shows it on ControlView.departHeld.
+func (t *towers) holdLineUp(it *controlled, who string) {
+	it.mu.Lock()
+	was := it.lineUpHeld
+	it.lineUpHeld = who
+	if who != "" {
+		it.view.DepartHeld = who
+	} else if was != "" {
+		it.view.DepartHeld = it.departHeld
+	}
+	it.mu.Unlock()
+	if was == who {
+		return
+	}
+	it.dep.HoldLineUp(who)
+	if who != "" {
+		t.cc.log.printf("%-6s crew: holding short, cleared onto the runway, %s on it or entering", it.Tail, who)
+	} else {
+		t.cc.log.printf("%-6s crew: the runway clear, lining up", it.Tail)
+	}
+}
+
+// clearLineUp is ClearToLineUp for one of ours, decided against the
+// runway as the tower last saw it first: its crew holds short if someone
+// has entered since (guardLineUps).
+func (t *towers) clearLineUp(it *controlled) {
+	t.preHold(it)
+	it.dep.ClearToLineUp()
+}
+
+// preHold decides the hold of it, about to be cleared onto its runway,
+// before the clearance reaches the crew.
+func (t *towers) preHold(it *controlled) {
+	g, err := t.cc.graph(it.ICAO)
+	if err != nil {
+		return
+	}
+	it.mu.Lock()
+	rwy := it.view.Runway
+	it.mu.Unlock()
+	r, ok := runwayOf(g.Layout, rwy)
+	if !ok {
+		return
+	}
+	t.mu.Lock()
+	list := t.users[it.ICAO+" "+r.Name()]
+	t.mu.Unlock()
+	who := t.runwayInWay(list, it.Tail, false, it.dep.Backtracks(), true)
+	if who != "" {
+		t.holdLineUp(it, who)
+	}
+}
