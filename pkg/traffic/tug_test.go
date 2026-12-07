@@ -361,9 +361,10 @@ func TestTugRetryCreate(t *testing.T) {
 func TestTugArriveWithinCoversTheWayIn(t *testing.T) {
 	l := lkprGraph(t).Layout
 	for _, c := range []struct {
-		stand string
-		min   time.Duration
-	}{{"S20A", 7 * time.Minute}, {"B9", TugArriveTimeout}} {
+		stand   string
+		min     time.Duration
+		bounded bool
+	}{{"S20A", TugArriveTimeout, true}, {"B9", TugArriveTimeout, false}} { // S20A: its depot 2.6-2.9 km of road away, the way in bounded (TugWayInMaxMeters)
 		found := false
 		defer func(stand string) {
 			if !found {
@@ -383,6 +384,9 @@ func TestTugArriveWithinCoversTheWayIn(t *testing.T) {
 				t.Fatalf("%s: no way in", c.stand)
 			}
 			tug.inPath = path
+			if tug.wayInBounded != c.bounded {
+				t.Errorf("%s: way in bounded %v, want %v", c.stand, tug.wayInBounded, c.bounded)
+			}
 			drive := time.Duration(path.Length() / (TugRoadKts * 1852 / 3600) * float64(time.Second))
 			if got := tug.ArriveWithin(); got < c.min || got < drive {
 				t.Errorf("%s: %v to arrive, its way in %.0f m takes %v", c.stand, got, path.Length(), drive)

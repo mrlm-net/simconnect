@@ -310,7 +310,10 @@ type TaxiController struct {
 	events   chan TaxiEvent
 	now      func() time.Time
 
-	req       TaxiRequest
+	req TaxiRequest
+	// closeFrom: a pushback given before its doors would close, they close
+	// from then (readyAt, #104 VECTOR.PRO); zero none.
+	closeFrom time.Time
 	route     *airport.Route
 	state     TaxiState
 	objectID  uint32

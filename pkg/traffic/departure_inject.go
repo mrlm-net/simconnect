@@ -134,9 +134,23 @@ func (c *TaxiController) setRequest(now time.Time) {
 }
 
 // crewReady: a departure on its stand is ready for its push, its doors
-// closed (TurnaroundReady): its automatic wait (gateAt) is over.
+// closed (TurnaroundReady): at readyAt.
 func (c *TaxiController) crewReady(now time.Time) bool {
-	return c.gateAt.IsZero() || !now.Before(c.gateAt)
+	r := c.readyAt()
+	return r.IsZero() || !now.Before(r)
+}
+
+// readyAt is when the crew is ready for its push: at the end of its
+// automatic wait (gateAt), or DoorsCloseTime after a pushback given
+// earlier than that (closeFrom), the doors closed from then on. c.mu held.
+func (c *TaxiController) readyAt() time.Time {
+	r := c.gateAt
+	if !c.closeFrom.IsZero() {
+		if e := c.closeFrom.Add(DoorsCloseTime); r.IsZero() || e.Before(r) {
+			r = e
+		}
+	}
+	return r
 }
 
 // setTurnaround updates where a departure on its stand is in its
@@ -145,11 +159,15 @@ func (c *TaxiController) crewReady(now time.Time) bool {
 func (c *TaxiController) setTurnaround(now time.Time) {
 	phase, since, ready := "", time.Time{}, time.Time{}
 	if c.state == TaxiAwaitingPushback && c.pushAt.IsZero() {
-		ready = c.gateAt
-		closing := c.gateAt.Add(-DoorsCloseTime)
+		// A pushback given before the doors would close: they close now.
+		if c.pushCleared && c.closeFrom.IsZero() && !c.gateAt.IsZero() && now.Before(c.gateAt.Add(-DoorsCloseTime)) {
+			c.closeFrom = now
+		}
+		ready = c.readyAt()
+		closing := ready.Add(-DoorsCloseTime)
 		switch {
 		case c.crewReady(now):
-			phase, since = TurnaroundReady, c.gateAt
+			phase, since = TurnaroundReady, ready
 		case !now.Before(closing):
 			phase, since = TurnaroundClosing, closing
 		default:

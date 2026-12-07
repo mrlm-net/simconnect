@@ -252,6 +252,10 @@ func ArrivalWithIDs(defBase, reqBase uint32) ArrivalOption {
 // Like TaxiController it never reads the engine stream: pass every message to
 // Handle and read progress from Events. A controller is single use.
 type ArrivalController struct {
+	// exitsFit: by exit, whether it fits and leads on to the stand
+	// (ExitsAhead), as looked at for exitsFitKey.
+	exitsFit    map[airport.NodeID]bool
+	exitsFitKey exitsKey
 	// services hands out the follow-me car (#890); fm is the car while it
 	// is out, fmSent once it was sent for (or given up), fmStopped since
 	// when the aircraft has stood held by it.
@@ -1299,15 +1303,31 @@ func (c *ArrivalController) ExitsAhead() []airport.RunwayExit {
 	if half := c.profile().SpanMeters / 2; half > opts.HalfSpan {
 		opts.HalfSpan = half
 	}
+	// Whether an exit fits and leads on to the stand does not change while
+	// the stand and the planned exit stay: route searches, looked at once
+	// (asked at every event, they took a third of a busy World's time).
+	key := exitsKey{parking: req.Parking, planned: c.plan.Exit.Node}
+	if c.exitsFit == nil || c.exitsFitKey != key {
+		c.exitsFit, c.exitsFitKey = map[airport.NodeID]bool{}, key
+	}
+	fits := func(x airport.RunwayExit) bool {
+		ok, seen := c.exitsFit[x.Node]
+		if !seen {
+			ok = c.exitTight(x) == ""
+			if ok {
+				_, err := g.RouteFromRunway(x, req.Parking, opts)
+				ok = err == nil
+			}
+			c.exitsFit[x.Node] = ok
+		}
+		return ok
+	}
 	var out []airport.RunwayExit
 	for i, x := range exits {
 		if x.Node == c.plan.Exit.Node && (rolling || c.plan.EndTurn) {
 			if !rolling || c.plan.EndTurn || c.canMakeExit(x) == nil {
 				out = append(out, x) // its plan: taken as it is
 			}
-			continue
-		}
-		if c.exitTight(x) != "" {
 			continue
 		}
 		if rolling {
@@ -1317,12 +1337,18 @@ func (c *ArrivalController) ExitsAhead() []airport.RunwayExit {
 		} else if landingAlong(g, c.plan.End.Name, x) < reach.rollout(ExitSpeed(x)) && i != len(exits)-1 {
 			continue
 		}
-		if _, err := g.RouteFromRunway(x, req.Parking, opts); err != nil {
+		if !fits(x) {
 			continue
 		}
 		out = append(out, x)
 	}
 	return out
+}
+
+// exitsKey: what ExitsAhead's per-exit look (exitsFit) was taken for.
+type exitsKey struct {
+	parking int
+	planned airport.NodeID
 }
 
 // vacateAt is VacateAt with c.mu held.
