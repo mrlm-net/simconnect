@@ -276,7 +276,11 @@ func (cc *controlCenter) gameTick(now time.Time) {
 		_, on := runwayOccupied(graph, v)
 		landing := v.Kind == "arrival" && (v.State == traffic.ArrivalApproaching.String() && !v.OnGround ||
 			v.State == traffic.ArrivalLanding.String() || v.State == traffic.ArrivalRollout.String())
-		if on || landing {
+		// Or on the runway's surface whatever its state: taxiing along or
+		// across it (#118 VECTOR.PRO: TFFJ WIA452 lined up, its take-off
+		// held for WIA717 taxiing in over 10/28, charged a wait every 30 s).
+		across := v.OnGround && graph.RunwayAt(v.Position, 15) >= 0 // as the towers see one on it (onRunway)
+		if on || landing || across {
 			inWay[v.Tail] = true
 		}
 	}
