@@ -7,6 +7,18 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.212.1] - 2026-12-08
+
+### Fixed
+
+- Traffic: an arrival that went around now rejoins its final at `ProcedureJoinNm` (8 NM), however far out it appeared. An arrival spawned 40 NM out on a straight-in climbed back to the glide path's height there (FL128) and flew a 97 NM circuit; now it climbs to the circuit height and flies a circuit of about 30 NM. Arrivals spawned at the default 5 NM are unchanged.
+
+### Tests
+
+- Traffic: `TestGoAroundFarSpawnRejoinsAtJoin` (new) checks that rejoin and the circuit's height.
+- Traffic: `TestDeclaredFieldMirrored` and `TestDeclaredField` allow up to `declaredAirborneLimit` (1 h) when the arrival's crew went around on its own (the rare unstable approach); the limit is 40 min otherwise. Nightly race run 47660626096: a DHC6 that appeared 40 NM out went round and was down 46 min in, after this fix.
+- Traffic: `TestGameDepartureBoardsUntilCleared` takes its crew's first call after the clearance, for the push or, on a stand the aircraft leaves under its own power, for start-up. On CI's LKPR data the game drew N55, where no push is called (race run 47931588340).
+
 ## [0.212.0] - 2026-12-07
 
 Fixes and additions asked by VECTOR.PRO (its upstream asks #99, #107, #116 to #119). Minor: new API (a stand closed by a stand rule, a departure held boarding, a crew held short of its runway, a tug's way in bounded).

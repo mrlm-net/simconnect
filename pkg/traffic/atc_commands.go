@@ -389,7 +389,11 @@ func (c *ArrivalController) goAroundLocked() error {
 		return nil
 	}
 	end := c.plan.End
-	join := math.Max(c.plan.SpawnNm, ProcedureJoinNm) * 1852
+	// Back onto the final at ProcedureJoinNm, however far out it appeared:
+	// one spawned 40 NM out on a straight-in went round at the glide
+	// path's height there (FL128) and flew a 97 NM circuit (nightly race
+	// run 47660626096).
+	join := ProcedureJoinNm * 1852
 	jp := NewApproachMover(end.LandingThreshold(), end.Heading, join, c.approachProfile()).Pose()
 	fieldFt := convert.MetersToFeet(c.req.Graph.Layout.Altitude)
 	joinFt := fieldFt + jp.HeightFt
