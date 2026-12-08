@@ -304,7 +304,7 @@ func declaredRun(t *testing.T, k declaredCase) {
 	if k.airborne {
 		limit = declaredAirborneLimit
 	}
-	finished := h.Until(limit, func() bool {
+	cond := func() bool {
 		now := h.Clock.Now()
 		depOn, arrIn = false, ""
 		if v, ob, ok := object(dep); ok {
@@ -382,7 +382,20 @@ func declaredRun(t *testing.T, k declaredCase) {
 			overlap = fmt.Sprintf("the departure on %s or short of its far end with the arrival %s, at %d s", depName, arrIn, int(now.Sub(start).Seconds()))
 		}
 		return away && parked
-	})
+	}
+	finished := h.Until(limit, cond)
+	// The arrival's crew went round on its own (the rare approach not
+	// stable, crewUnstableShare): its circuit again, up to
+	// declaredAirborneLimit then (nightly race run 47660626096: a DHC6
+	// that appeared 40 NM out went round and was down 46 min in).
+	wentAround := false
+	for _, tx := range h.Heard() {
+		wentAround = wentAround || tx.Callsign == arr && (tx.Intent == traffic.IntentGoAround || tx.Intent == traffic.IntentPilotGoAround)
+	}
+	if !finished && wentAround && limit < declaredAirborneLimit {
+		finished = h.Until(declaredAirborneLimit-limit, cond)
+		limit = declaredAirborneLimit
+	}
 	at := func(tm time.Time) string {
 		if tm.IsZero() {
 			return "never"

@@ -78,7 +78,10 @@ func TestGameDepartureBoardsUntilCleared(t *testing.T) {
 		if v.Turnaround == "ready" && readyAt.IsZero() {
 			readyAt = now
 		}
-		if v.Request == "pushback" && callAt.IsZero() {
+		// Its crew's first call: for the push, or on a stand it leaves
+		// under its own power (LKPR N55 in CI's data, nightly race run
+		// 47931588340) for start-up.
+		if v.Request != "" && callAt.IsZero() {
 			callAt = now
 		}
 		return !readyAt.IsZero() && !callAt.IsZero()
