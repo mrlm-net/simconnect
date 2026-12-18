@@ -75,6 +75,31 @@ type game struct {
 	waitFor   map[int]gameDuty     // what it waits for since waitFrom
 	conflicts map[string]time.Time // pair → last counted
 	spawned   []*controlled        // the game's flights, back to automatic control at game over
+	// waits: who waits on the player now, as the last tick charged them
+	// (GET /api/game "waits", VECTOR.PRO #120).
+	waits []GameWait
+}
+
+// GameWait is an aircraft waiting on the player for a clearance, as the
+// game charges it (GET /api/game "waits", VECTOR.PRO #120): one per
+// aircraft whose wait the game times now, not one held for traffic on the
+// runway it was cleared onto, nor a departure before its STD. Times are
+// traffic time, the clock the game charges on (GET /api/schedule "now").
+// Before, only the event said who had cost a point, once it was gone.
+type GameWait struct {
+	ID   int    `json:"id"`
+	Tail string `json:"tail"`
+	// Pos and What: the position it waits on and what for, as the
+	// charge's event says them ("delivery", "its IFR clearance").
+	Pos  string `json:"pos"`
+	What string `json:"what"`
+	// Since: waiting for this since (a new duty, a new wait).
+	Since time.Time `json:"since"`
+	// ChargedFrom: free until then (Since + 60 s); NextChargeAt: the
+	// next point is due then (ChargedFrom, then every 30 s after the
+	// last), taken at the game's first tick (once a second) after it.
+	ChargedFrom  time.Time `json:"chargedFrom"`
+	NextChargeAt time.Time `json:"nextChargeAt"`
 }
 
 func (g *game) event(points int, format string, args ...any) {
@@ -284,6 +309,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			inWay[v.Tail] = true
 		}
 	}
+	g.waits = nil
 	for i, it := range items {
 		it.mu.Lock()
 		pushAt := it.pushAt
@@ -309,6 +335,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 				g.waitPaid[v.ID] = now
 				g.event(-gameWaitPenalty, "%s waiting %s on %s for %s", v.Tail, now.Sub(g.waitFrom[v.ID]).Round(time.Second), w.pos, w.what)
 			}
+			g.waits = append(g.waits, gameWaitOf(v, w, g.waitFrom[v.ID], g.waitPaid[v.ID]))
 		} else {
 			delete(g.waitFrom, v.ID)
 			delete(g.waitFor, v.ID)
@@ -416,6 +443,17 @@ func (g *game) newConflict(kind, a, b string, now time.Time) bool {
 // gameDuty is what a flight waits for: the position that owes it and the
 // clearance, in words ("delivery", "its IFR clearance").
 type gameDuty struct{ pos, what string }
+
+// gameWaitOf is v's wait for w since since, the last point taken for a
+// wait of v's at paid (zero: none).
+func gameWaitOf(v ControlView, w gameDuty, since, paid time.Time) GameWait {
+	from := since.Add(gameWaitGrace)
+	next := from
+	if p := paid.Add(gameWaitEvery); !paid.IsZero() && p.After(next) {
+		next = p
+	}
+	return GameWait{ID: v.ID, Tail: v.Tail, Pos: w.pos, What: w.what, Since: since, ChargedFrom: from, NextChargeAt: next}
+}
 
 // playerWait is what an aircraft waits on the player for, ok false when
 // it waits on nobody the player is: a flight on a position the player does
@@ -539,6 +577,7 @@ func registerGame(mux *http.ServeMux, st *state) {
 			"on": g.On, "icao": g.ICAO, "runway": g.Runway, "intervalSec": g.Interval, "score": g.Score,
 			"handled": g.Handled, "spawned": g.Spawned, "started": g.Started, "nextInSec": g.NextIn,
 			"events": append([]string(nil), g.Events[max(0, len(g.Events)-40):]...),
+			"waits":  append([]GameWait{}, g.waits...),
 		})
 	})
 	mux.HandleFunc("POST /api/game", func(w http.ResponseWriter, r *http.Request) {
@@ -572,12 +611,12 @@ func registerGame(mux *http.ServeMux, st *state) {
 			}
 			g.Score, g.Handled, g.Spawned, g.Events = 0, 0, 0, nil
 			g.done, g.waitFrom, g.waitPaid, g.conflicts = map[int]bool{}, map[int]time.Time{}, map[int]time.Time{}, map[string]time.Time{}
-			g.waitFor = map[int]gameDuty{}
+			g.waitFor, g.waits = map[int]gameDuty{}, nil
 			g.Started, g.next, g.held = cc.clock.Now(), cc.clock.Now(), nil
 			g.On = true
 			g.event(0, "game started at %s, runway %s, traffic every ~%s", g.ICAO, g.Runway, time.Duration(g.Interval*float64(time.Second)))
 		} else if !req.On && g.On {
-			g.On = false
+			g.On, g.waits = false, nil
 			g.event(0, "game over: %d points, %d flights handled in %s", g.Score, g.Handled, cc.clock.Now().Sub(g.Started).Round(time.Second))
 			// Its flights go on under automatic control: none left waiting
 			// for a clearance nobody gives (live: RYR232 at B15 for 1 h 26 min).
