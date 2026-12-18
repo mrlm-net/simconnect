@@ -7,6 +7,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.213.1] - 2026-12-18
+
+### Fixed
+
+- Traffic: on a staffed approach, an arrival still waiting for the player's STAR clearance now holds at its clearance limit (the end of its STAR) and asks for its approach, as one cleared its STAR does. Before, it flew its flight plan on down to the final uncleared, past arrivals holding there, and could send one of them around.
+- CI: the nightly race job's Windows run of every package now has 340 minutes (job 355); pkg/traffic alone took up to 3h31m and ran out at 3h40m.
+
 ## [0.213.0] - 2026-12-18
 
 Asked by VECTOR.PRO (its upstream asks #120 and the rest of #118). Minor: new API (the game's running waits).

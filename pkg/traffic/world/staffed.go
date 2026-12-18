@@ -597,13 +597,17 @@ const limitWithin = 3.0
 // crewAtLimit has the crews of our arrivals on a staffed approach without
 // an approach clearance ask for one near the end of their STAR, their
 // clearance limit, and hold there until the player gives it (#1096).
+// One whose STAR clearance the player has not given yet flies its flight
+// plan meanwhile and holds there too: it has no clearance beyond it either
+// (nightly race run 49133613495: AUA730, never cleared, flew on down to
+// the final past AFR1288 holding at ERASU and sent it around).
 func (cc *controlCenter) crewAtLimit(items []*controlled) {
 	for _, it := range items {
 		if it.arr == nil || it.circuit != nil || !it.gates.Load() || it.arr.State() != traffic.ArrivalApproaching {
 			continue
 		}
 		it.mu.Lock()
-		skip := it.manualSet || it.approachCleared || it.limitHeld || it.arrivalDue != nil || it.atc != traffic.PosApproach
+		skip := it.manualSet || it.approachCleared || it.limitHeld || it.atc != traffic.PosApproach
 		star, _, _ := strings.Cut(it.view.Procedure, " → ")
 		rwy, fixes, id := it.view.Runway, it.fixes, it.objectID
 		it.mu.Unlock()
