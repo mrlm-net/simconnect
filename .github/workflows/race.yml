@@ -16,7 +16,10 @@ jobs:
   race:
     name: All packages under -race
     runs-on: windows-latest
-    timeout-minutes: 240
+    # pkg/traffic alone took 1h57m to 3h31m on these runners, one commit
+    # both (December 2026); 3h40m ran out in nightly race
+    # run 49657459772. Six hours is the most a job may run.
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
 
@@ -29,7 +32,7 @@ jobs:
           CGO_ENABLED: '1'
         shell: bash
         # bash runs with -eo pipefail: go test's failure fails the step.
-        run: go test -race -short ./... -count=1 -timeout 220m 2>&1 | tee full.txt
+        run: go test -race -short ./... -count=1 -timeout 340m 2>&1 | tee full.txt
 
       - name: Keep the whole output
         # A red run is read from it: every test's lines, the seeds too.
