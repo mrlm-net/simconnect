@@ -51,6 +51,110 @@ const (
 	gameFullRetry = 20 * time.Second
 )
 
+// GameRules are the game's scoring and its traffic cap (VECTOR.PRO #124):
+// what a handled flight earns, what each fault costs (a positive number,
+// taken off the score), the wait's grace and charge period, and how many
+// of its flights may be active at once. POST /api/game "rules" overrides
+// any of them for the game it starts; GET /api/game "rules" serves those
+// in force. DefaultGameRules are the game's own (the airport map's).
+type GameRules struct {
+	FlightPoints int     `json:"flightPoints"` // a departure airborne, an arrival on its stand
+	WaitGraceSec float64 `json:"waitGraceSec"` // waiting for a clearance is free this long…
+	WaitEverySec float64 `json:"waitEverySec"` // …then costs WaitPenalty this often
+	WaitPenalty  int     `json:"waitPenalty"`
+	Separation   int     `json:"separation"` // wingtip clearance lost on the ground
+	Incursion    int     `json:"incursion"`  // two aircraft on one runway
+	Spacing      int     `json:"spacing"`    // closer than the sequence's spacing on final
+	NoLanding    int     `json:"noLanding"`  // a go-around for want of a landing clearance
+	MaxActive    int     `json:"maxActive"`  // no new flight while this many are active
+}
+
+// DefaultGameRules are the game's rules unless a POST /api/game overrides
+// them.
+func DefaultGameRules() GameRules {
+	return GameRules{
+		FlightPoints: gameFlightPoints,
+		WaitGraceSec: gameWaitGrace.Seconds(),
+		WaitEverySec: gameWaitEvery.Seconds(),
+		WaitPenalty:  gameWaitPenalty,
+		Separation:   gameSeparation,
+		Incursion:    gameIncursion,
+		Spacing:      gameSpacing,
+		NoLanding:    gameNoLanding,
+		MaxActive:    gameMaxActive,
+	}
+}
+
+func (r GameRules) waitGrace() time.Duration {
+	return time.Duration(r.WaitGraceSec * float64(time.Second))
+}
+
+func (r GameRules) waitEvery() time.Duration {
+	return time.Duration(r.WaitEverySec * float64(time.Second))
+}
+
+// gameRulesOverride is POST /api/game "rules": only those given change.
+type gameRulesOverride struct {
+	FlightPoints *int     `json:"flightPoints"`
+	WaitGraceSec *float64 `json:"waitGraceSec"`
+	WaitEverySec *float64 `json:"waitEverySec"`
+	WaitPenalty  *int     `json:"waitPenalty"`
+	Separation   *int     `json:"separation"`
+	Incursion    *int     `json:"incursion"`
+	Spacing      *int     `json:"spacing"`
+	NoLanding    *int     `json:"noLanding"`
+	MaxActive    *int     `json:"maxActive"`
+}
+
+// over is base with o's overrides, or why they are not rules: points and
+// penalties are not negative (a penalty is taken off), the grace not
+// negative, a wait charged at most once a second, at least one flight.
+func (o *gameRulesOverride) over(base GameRules) (GameRules, error) {
+	if o == nil {
+		return base, nil
+	}
+	r := base
+	for _, f := range []struct {
+		name string
+		to   *int
+		from *int
+	}{
+		{"flightPoints", &r.FlightPoints, o.FlightPoints},
+		{"waitPenalty", &r.WaitPenalty, o.WaitPenalty},
+		{"separation", &r.Separation, o.Separation},
+		{"incursion", &r.Incursion, o.Incursion},
+		{"spacing", &r.Spacing, o.Spacing},
+		{"noLanding", &r.NoLanding, o.NoLanding},
+	} {
+		if f.from == nil {
+			continue
+		}
+		if *f.from < 0 {
+			return base, fmt.Errorf("rules: %s %d: points are given as a positive number", f.name, *f.from)
+		}
+		*f.to = *f.from
+	}
+	if o.WaitGraceSec != nil {
+		if *o.WaitGraceSec < 0 {
+			return base, fmt.Errorf("rules: waitGraceSec %v below 0", *o.WaitGraceSec)
+		}
+		r.WaitGraceSec = *o.WaitGraceSec
+	}
+	if o.WaitEverySec != nil {
+		if *o.WaitEverySec < 1 {
+			return base, fmt.Errorf("rules: waitEverySec %v: the game charges at most once a second", *o.WaitEverySec)
+		}
+		r.WaitEverySec = *o.WaitEverySec
+	}
+	if o.MaxActive != nil {
+		if *o.MaxActive < 1 {
+			return base, fmt.Errorf("rules: maxActive %d below 1", *o.MaxActive)
+		}
+		r.MaxActive = *o.MaxActive
+	}
+	return r, nil
+}
+
 type game struct {
 	log      *trafficLog
 	mu       sync.Mutex
@@ -64,6 +168,9 @@ type game struct {
 	Started  time.Time
 	NextIn   float64
 	Events   []string
+	// Rules: those in force, DefaultGameRules unless POST /api/game
+	// overrode them (#124).
+	Rules GameRules
 
 	next      time.Time
 	arrival   bool                 // the next spawn is an arrival
@@ -212,7 +319,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 		used[it.Tail] = true
 		it.mu.Unlock()
 	}
-	if g.Interval > 0 && !now.Before(g.next) && active < gameMaxActive {
+	if g.Interval > 0 && !now.Before(g.next) && active < g.Rules.MaxActive {
 		g.next = now.Add(time.Duration(g.Interval * float64(time.Second) * (0.7 + 0.6*traffic.RandomFloat64())))
 		kind := "departure"
 		if g.arrival {
@@ -324,18 +431,18 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			if v.Kind == "arrival" {
 				verb = "on stand " + v.Stand
 			}
-			g.event(gameFlightPoints, "%s %s", v.Tail, verb)
+			g.event(g.Rules.FlightPoints, "%s %s", v.Tail, verb)
 		}
 		if w, ok := playerWait(v); ok && pastTime(pushAt, now) && !inWay[v.DepartHeld] {
 			// A new duty is a new wait: the clearance given, the pushback asked for.
 			if g.waitFrom[v.ID].IsZero() || g.waitFor[v.ID] != w {
 				g.waitFrom[v.ID], g.waitFor[v.ID] = now, w
 			}
-			if now.Sub(g.waitFrom[v.ID]) > gameWaitGrace && now.Sub(g.waitPaid[v.ID]) >= gameWaitEvery {
+			if now.Sub(g.waitFrom[v.ID]) > g.Rules.waitGrace() && now.Sub(g.waitPaid[v.ID]) >= g.Rules.waitEvery() {
 				g.waitPaid[v.ID] = now
-				g.event(-gameWaitPenalty, "%s waiting %s on %s for %s", v.Tail, now.Sub(g.waitFrom[v.ID]).Round(time.Second), w.pos, w.what)
+				g.event(-g.Rules.WaitPenalty, "%s waiting %s on %s for %s", v.Tail, now.Sub(g.waitFrom[v.ID]).Round(time.Second), w.pos, w.what)
 			}
-			g.waits = append(g.waits, gameWaitOf(v, w, g.waitFrom[v.ID], g.waitPaid[v.ID]))
+			g.waits = append(g.waits, gameWaitOf(v, w, g.waitFrom[v.ID], g.waitPaid[v.ID], g.Rules))
 		} else {
 			delete(g.waitFrom, v.ID)
 			delete(g.waitFor, v.ID)
@@ -352,7 +459,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			// is no incursion of the player's (#118 VECTOR.PRO: -100 on a
 			// player working ground only, as #107 charges waits by duty).
 			if occupying[i].rwy == occupying[j].rwy && (occupying[i].manual || occupying[j].manual) && g.newConflict("rwy", occupying[i].tail, occupying[j].tail, now) {
-				g.event(-gameIncursion, "runway incursion: %s and %s on runway %s", occupying[i].tail, occupying[j].tail, graph.Layout.Runways[occupying[i].rwy].Name())
+				g.event(-g.Rules.Incursion, "runway incursion: %s and %s on runway %s", occupying[i].tail, occupying[j].tail, graph.Layout.Runways[occupying[i].rwy].Name())
 			}
 		}
 	}
@@ -369,7 +476,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			d := calc.HaversineMeters(a.Latitude, a.Longitude, b.Latitude, b.Longitude)
 			if d < a.Span/2+b.Span/2+gameSafeMarginM && (a.GroundKts > 1 || b.GroundKts > 1) &&
 				g.newConflict("sep", a.Tail, b.Tail, now) {
-				g.event(-gameSeparation, "separation lost on the ground: %s and %s %.0f m apart", a.Tail, b.Tail, d)
+				g.event(-g.Rules.Separation, "separation lost on the ground: %s and %s %.0f m apart", a.Tail, b.Tail, d)
 			}
 		}
 	}
@@ -386,7 +493,7 @@ func (cc *controlCenter) scoreNoLandingClearance(icao, tail string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.On && g.ICAO == icao {
-		g.event(-gameNoLanding, "%s went around: no landing clearance", tail)
+		g.event(-g.Rules.NoLanding, "%s went around: no landing clearance", tail)
 	}
 }
 
@@ -420,7 +527,7 @@ func (g *game) finalSpacing(cc *controlCenter, icao string, items []*controlled,
 				continue
 			}
 			if gap, short := spacingShort(a, b); short && g.newConflict("final", a.Callsign, b.Callsign, now) {
-				g.event(-gameSpacing, "spacing on final %s: %s %.1f NM behind %s, %.0f NM needed", rwy, b.Callsign, gap, a.Callsign, b.SpacingNM)
+				g.event(-g.Rules.Spacing, "spacing on final %s: %s %.1f NM behind %s, %.0f NM needed", rwy, b.Callsign, gap, a.Callsign, b.SpacingNM)
 			}
 		}
 	}
@@ -445,11 +552,11 @@ func (g *game) newConflict(kind, a, b string, now time.Time) bool {
 type gameDuty struct{ pos, what string }
 
 // gameWaitOf is v's wait for w since since, the last point taken for a
-// wait of v's at paid (zero: none).
-func gameWaitOf(v ControlView, w gameDuty, since, paid time.Time) GameWait {
-	from := since.Add(gameWaitGrace)
+// wait of v's at paid (zero: none), under rules.
+func gameWaitOf(v ControlView, w gameDuty, since, paid time.Time, rules GameRules) GameWait {
+	from := since.Add(rules.waitGrace())
 	next := from
-	if p := paid.Add(gameWaitEvery); !paid.IsZero() && p.After(next) {
+	if p := paid.Add(rules.waitEvery()); !paid.IsZero() && p.After(next) {
 		next = p
 	}
 	return GameWait{ID: v.ID, Tail: v.Tail, Pos: w.pos, What: w.what, Since: since, ChargedFrom: from, NextChargeAt: next}
@@ -553,8 +660,9 @@ func runwayOccupied(g *airport.Graph, v ControlView) (int, bool) {
 }
 
 // registerGame adds the game API: GET /api/game, POST /api/game
-// {"on":true,"icao":"LKPR","runway":"24","intervalSec":180}; "intervalSec": 0
-// scores the traffic the host makes and spawns none.
+// {"on":true,"icao":"LKPR","runway":"24","intervalSec":180,"rules":{…}};
+// "intervalSec": 0 scores the traffic the host makes and spawns none;
+// "rules" overrides some of DefaultGameRules for the game started.
 func registerGame(mux *http.ServeMux, st *state) {
 	get := func(w http.ResponseWriter) *controlCenter {
 		st.mu.Lock()
@@ -578,6 +686,7 @@ func registerGame(mux *http.ServeMux, st *state) {
 			"handled": g.Handled, "spawned": g.Spawned, "started": g.Started, "nextInSec": g.NextIn,
 			"events": append([]string(nil), g.Events[max(0, len(g.Events)-40):]...),
 			"waits":  append([]GameWait{}, g.waits...),
+			"rules":  g.Rules,
 		})
 	})
 	mux.HandleFunc("POST /api/game", func(w http.ResponseWriter, r *http.Request) {
@@ -592,15 +701,28 @@ func registerGame(mux *http.ServeMux, st *state) {
 			// IntervalSec omitted: gameDefaultInterval; 0: scored, never spawns
 			// (the host drives the traffic, #1152).
 			Interval *float64 `json:"intervalSec"`
+			// Rules: overrides of DefaultGameRules for the game started
+			// (#124); those not given keep their default.
+			Rules *gameRulesOverride `json:"rules"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		rules, err := req.Rules.over(DefaultGameRules())
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		g := cc.game
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		if req.Rules != nil && req.On && g.On {
+			http.Error(w, "game running: its rules are set as it starts", http.StatusConflict)
+			return
+		}
 		if req.On && !g.On {
+			g.Rules = rules
 			g.ICAO, g.Runway = strings.ToUpper(req.ICAO), req.Runway
 			if g.Runway == "" {
 				g.Runway = "active"

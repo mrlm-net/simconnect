@@ -11,6 +11,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 Asked by VECTOR.PRO (its upstream asks #122 to #126, #130 and #131).
 
+### Added
+
+- Traffic: the game's rules can be set per game (#124). `POST /api/game` takes `"rules": {…}`, overrides of `world.DefaultGameRules` (`flightPoints`, `waitGraceSec`, `waitEverySec`, `waitPenalty`, `separation`, `incursion`, `spacing`, `noLanding`, `maxActive`) for the game it starts, the rest keeping their defaults, which are unchanged; `GET /api/game` serves `rules`, those in force. A rule out of range is refused (400), rules sent to a running game too (409)
+
 ### Fixed
 
 - Traffic: `GET /api/separation` serves a speed resolution's given speed (Mach or IAS, `traffic.SaidSpeed`) as `saidSpeed`, beside the spoken `said` (#126). Before, the view's spoken `said` shadowed `Resolution.Said` in JSON, so the Mach or IAS was never sent

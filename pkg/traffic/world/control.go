@@ -810,7 +810,7 @@ func newControlCenter(client engine.Client, k *core) *controlCenter {
 		ids:      traffic.NewIDBlocks(controlDefBase, controlReqBase, controlIDBlock, controlBlocks),
 		detail:   traffic.NewDetail(),
 		stands:   map[string]*traffic.StandAllocator{},
-		game:     &game{log: log},
+		game:     &game{log: log, Rules: DefaultGameRules()},
 	}
 	// The rescue crews' route searches off the connection's goroutine
 	// (#1670).
