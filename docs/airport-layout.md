@@ -184,7 +184,7 @@ Hold-short nodes are associated with the runway whose centreline is nearest (wit
 
 - `Edge.Clearance` is the free half-width beside each taxiway edge: the distance from its centreline to the nearest stand circle (`Parking.Radius`, the space of the largest aircraft the stand takes). An edge fits with `WingtipMargin` (default 3 m) to spare. `OwnStands`, the stands the aircraft leaves or enters, are not obstacles; the stand-based routing functions add theirs.
 - `TaxiwayMaxSpan` limits taxiways by name to a largest span, for published restrictions the scenery does not carry. It defaults to the airport's entry in `KnownTaxiwayMaxSpan` (a first seed of the airport limits): LKPR's apron taxilanes JO and JB are code C (36 m), so a 777 leaves B14 by J while an A320 from C17 takes JB.
-- When no route fits, the route is found without the size check and marked `Route.Tight`. A [custom route](#custom-routes-via-points-and-taxiways) returns `ErrTooNarrow` instead.
+- When no route fits, the route is found without the size check and marked `Route.Tight`: of those, the one over the fewest published span limits (`KnownTaxiwayMaxSpan`), then the shortest. A [custom route](#custom-routes-via-points-and-taxiways) returns `ErrTooNarrow` instead.
 
 `pkg/traffic` controllers set `HalfSpan` from the aircraft's `MotionProfile`.
 

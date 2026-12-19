@@ -46,7 +46,7 @@ func StandardPush(g *airport.Graph, stand int, model string) (PushRoute, bool) {
 	for _, r := range rwys[:min(2, len(rwys))] {
 		for _, end := range []airport.RunwayEnd{r.Primary, r.Secondary} {
 			p, err := PlanPush(TaxiRequest{Graph: g, Parking: stand, Model: model, Runway: end.Name})
-			if err != nil || localDist(p.Pose, std.nose) > 10 || math.Abs(headingDiff(p.Heading, std.heading)) > 30 {
+			if err != nil || p.Junction || localDist(p.Pose, std.nose) > 10 || math.Abs(headingDiff(p.Heading, std.heading)) > 30 {
 				continue
 			}
 			return pushRouteOf(p.Push, p.Tow, p.Pose, p.Heading), true

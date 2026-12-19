@@ -1416,10 +1416,19 @@ type PlannedPush struct {
 	Push, Tow, Taxi []airport.LatLon
 	Pose            airport.LatLon
 	Heading         float64
+	// Junction: no pose fits the aircraft (pushPoses skips every lane
+	// over its span limit), and this is the push the departure flies
+	// instead (planPushback): to the stand's junction onto the taxiway
+	// branch its taxi-out is cheapest from, or a push-and-turn on the
+	// apron. Push is its main gear's way back, Pose and Heading its nose
+	// at the end, Taxi the route on from the junction (#131 VECTOR.PRO).
+	Junction bool
 }
 
-// ErrNoPushPose is returned by PlanPush when the stand has no pushback to
-// a pose (it faces out, or no pose fits).
+// ErrNoPushPose is returned by PlanPush when the stand has no pushback:
+// it faces out (the aircraft taxis out forward), or no push at all could
+// be planned. A stand that faces in with no pose that fits gets the
+// junction push (PlannedPush.Junction), not this.
 var ErrNoPushPose = errors.New("traffic: no pushback to a pose")
 
 // PlanPush plans the pushback of a departure from req's stand to its
@@ -1435,11 +1444,36 @@ func PlanPush(req TaxiRequest) (PlannedPush, error) {
 		return PlannedPush{}, err
 	}
 	t := &TaxiController{req: req, route: route, origRoute: route, pushJunction: 1}
-	if t.standFacesOut() || !t.planPushPose() || t.pushPose == nil {
+	if t.standFacesOut() {
 		return PlannedPush{}, ErrNoPushPose
 	}
-	return PlannedPush{Push: t.pushPts, Tow: t.towPts, Taxi: t.route.Points, Pose: t.pushPose.nose, Heading: t.pushPose.heading}, nil
+	if t.planPushPose() && t.pushPose != nil {
+		return PlannedPush{Push: t.pushPts, Tow: t.towPts, Taxi: t.route.Points, Pose: t.pushPose.nose, Heading: t.pushPose.heading}, nil
+	}
+	// No pose fits: the push a live departure flies (#131 VECTOR.PRO).
+	// Before, ErrNoPushPose, as for a stand that faces out: a tool could
+	// not see the push the departure flies nor its taxi-out.
+	t.route, t.pushJunction = route, 1
+	t.planPushback()
+	path, err := t.pushPath()
+	if err != nil || path == nil || path.Length() < 1 || t.pushJunction >= len(t.route.Points) {
+		return PlannedPush{}, ErrNoPushPose
+	}
+	var push []airport.LatLon
+	for s := 0.0; s < path.Length(); s += plannedPushStep {
+		push = append(push, path.PointAt(s))
+	}
+	end := path.PointAt(path.Length())
+	push = append(push, end)
+	// Pushed tail first: the nose points back along the way it came.
+	heading := localBearing(end, path.PointAt(math.Max(0, path.Length()-1)))
+	nose := offsetHeading(end, heading, t.profile().RefAheadMeters)
+	return PlannedPush{Push: push, Taxi: slices.Clone(t.route.Points[t.pushJunction:]), Pose: nose, Heading: heading, Junction: true}, nil
 }
+
+// plannedPushStep: a junction push (PlannedPush.Junction) is given as its
+// main gear's way back sampled this often, in meters.
+const plannedPushStep = 2.0
 
 // pushBlockBodyMeters: a junction of another taxiway counts as blocked by a
 // pose (poseBlocks) within this of the aircraft's axis, the fuselage and a

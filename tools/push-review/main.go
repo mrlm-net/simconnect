@@ -98,7 +98,7 @@ func review(g *airport.Graph, model string, before, after float64, top int, name
 		traffic.PushWideRadiusCost = w
 		defer func() { traffic.PushWideRadiusCost = wide }()
 		p, err := traffic.PlanPush(traffic.TaxiRequest{Graph: g, Parking: stand, Runway: rwy, Model: model})
-		return p, err == nil
+		return p, err == nil && !p.Junction // pushes to a pose only
 	}
 	var cands []cand
 	for i, st := range l.Parking {

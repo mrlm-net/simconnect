@@ -104,6 +104,29 @@ type RouteOptions struct {
 	// off the edges where the aircraft (HalfSpan) could not pass them. When
 	// no route does, it is found without them, marked Route.Occupied.
 	Occupied []Occupied
+
+	// overLimitHalf: the search for a Tight route (fitOrTight), with no
+	// span check, prices each taxiway joined whose published span limit
+	// (TaxiwayMaxSpan) an aircraft of this half span exceeds at
+	// OverLimitPenalty (#131 VECTOR.PRO); 0 none.
+	overLimitHalf float64
+}
+
+// OverLimitPenalty is what joining a taxiway whose published span limit
+// the aircraft exceeds costs a Tight route, in meters of route
+// (fitOrTight): when no route fits, the one over the fewest limits, then
+// the shortest, rather than the shortest with no regard to the limits.
+// LKPR, a code D type to C24 from runway 06: B D J H H1, over one limit
+// (H1), not B D J JO H H1, over two (JO and H1) (VECTOR.PRO #131). Not a
+// published figure: longer than any taxi route, so that a shorter way
+// over more limits never wins.
+const OverLimitPenalty = 100_000.0
+
+// overLimit reports whether e is a taxiway whose published span limit an
+// aircraft of half span half exceeds.
+func (o RouteOptions) overLimit(e Edge, half float64) bool {
+	max, ok := o.TaxiwayMaxSpan[e.Name]
+	return ok && e.Name != "" && 2*half > max
 }
 
 // DefaultIntersectionTolerance is the RouteOptions.IntersectionTolerance used
@@ -713,6 +736,9 @@ func (g *Graph) shortestPaths(src, srcPrev NodeID, opts RouteOptions) *search {
 			if pen := opts.crossingPenalty(); pen > 0 {
 				d += pen * float64(g.edgeCrossing(node, ei))
 			}
+			if opts.overLimitHalf > 0 && opts.overLimit(e, opts.overLimitHalf) && !strings.EqualFold(e.Name, s.name[st]) {
+				d += OverLimitPenalty // a Tight route: over the fewest limits (#131)
+			}
 			if g.valid(prev) {
 				d += g.turnCost(prev, node, s.name[st], e, opts)
 			}
@@ -964,7 +990,7 @@ func (o RouteOptions) fits(e Edge) bool {
 	if o.HalfSpan <= 0 {
 		return true
 	}
-	if max, ok := o.TaxiwayMaxSpan[e.Name]; ok && e.Name != "" && 2*o.HalfSpan > max {
+	if o.overLimit(e, o.HalfSpan) {
 		return false
 	}
 	free := e.Clearance
@@ -1009,7 +1035,7 @@ func (g *Graph) fitOrTight(opts RouteOptions, find func(RouteOptions) (*Route, e
 	}
 	if opts.HalfSpan > 0 {
 		loose := opts
-		loose.HalfSpan = 0
+		loose.HalfSpan, loose.overLimitHalf = 0, opts.HalfSpan
 		if r2, err2 := find(loose); err2 == nil {
 			if opts.custom() && !opts.EngineVia {
 				return nil, g.tooNarrow(r2, opts)
