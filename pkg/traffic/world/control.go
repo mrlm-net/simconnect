@@ -97,6 +97,8 @@ type controlled struct {
 	// groundStop: held on the stand by the schedule's ground stop; ground
 	// does not clear its push meanwhile.
 	groundStop bool
+	// groundStopWhy: the manager's reason for it, said in GroundHeld.
+	groundStopWhy string
 	// boardWaitSince: when it began waiting for its jetway to dock.
 	boardWaitSince time.Time
 	// standServices makes a departure's stairs, GPU and buses as on a
@@ -745,6 +747,9 @@ type controlCenter struct {
 	followed func(icao, tail, lead string)
 	// forgetTower drops what the tower gave a call sign (spawned again).
 	forgetTower func(tail string)
+	// leftRunways takes a call sign gone (removed, cancelled) off every
+	// runway's users the towers last saw (VECTOR.PRO #122).
+	leftRunways func(tail string)
 	// forgetFlight drops what approach and the conflict watch remember of a
 	// call sign, spawned again as a new flight (#75).
 	forgetFlight func(tail string)
@@ -4921,6 +4926,7 @@ func (cc *controlCenter) forget(it *controlled) {
 	}
 	v := cc.vehATC
 	cc.mu.Unlock()
+	cc.leaveHolds(it)
 	// Its vehicles' calls go with it: an object ID used again is a new
 	// vehicle, asking anew (#64).
 	if v != nil {
@@ -4929,6 +4935,47 @@ func (cc *controlCenter) forget(it *controlled) {
 		}
 		if it.fuel != nil {
 			v.forget(it.fuel.ObjectID())
+		}
+	}
+}
+
+// leaveHolds has gone (removed, cancelled, failed: forgotten) leave every
+// hold and runway it was in at once (VECTOR.PRO #122): off the runways'
+// users the towers last saw, and no aircraft of ours held for it any
+// longer, the player's line-up, take-off or landing clearance held for it
+// (departHeld, landHeld: given again, it is decided anew) and a crew held
+// short of its runway for it (lineUpHeld: it lines up on the clearance it
+// has). Before, they named it until the next look, and departHeld and
+// landHeld for good: TFFJ, departures held for an arrival the schedule
+// had taken out of its rollout. Not while another of ours flies the same
+// call sign (a turnaround's departure).
+func (cc *controlCenter) leaveHolds(gone *controlled) {
+	tail := gone.Tail
+	if tail == "" || cc.byTail(tail) != nil {
+		return
+	}
+	if cc.leftRunways != nil {
+		cc.leftRunways(tail)
+	}
+	for _, it := range cc.snapshotItems() {
+		it.mu.Lock()
+		release := it.lineUpHeld == tail && it.dep != nil
+		if release {
+			it.lineUpHeld = ""
+		}
+		if it.departHeld == tail {
+			it.departHeld = ""
+		}
+		if it.view.DepartHeld == tail {
+			it.view.DepartHeld = it.departHeld
+		}
+		if it.landHeld == tail {
+			it.landHeld, it.landHeldSaid, it.view.LandHeld = "", "", ""
+		}
+		it.mu.Unlock()
+		if release {
+			it.dep.HoldLineUp("")
+			cc.log.printf("%-6s crew: %s gone, lining up", it.Tail, tail)
 		}
 	}
 }

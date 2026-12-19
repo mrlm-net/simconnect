@@ -233,6 +233,7 @@ func (it *controlled) holdPushForPassing(req string) bool {
 	}
 	first := !it.spoken["standby passing"]
 	it.spoken["standby passing"] = true
+	it.view.GroundHeld = groundHeldPassingWhat + o.Tail // said why (#122 VECTOR.PRO)
 	it.mu.Unlock()
 	if first {
 		it.cc.log.printf("%-6s ground: pushback held — %s taxiing through the push", it.Tail, o.Tail)

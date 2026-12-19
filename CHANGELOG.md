@@ -20,6 +20,8 @@ Asked by VECTOR.PRO (its upstream asks #122 to #126, #130 and #131).
 
 ### Fixed
 
+- Traffic: an aircraft removed or cancelled leaves every hold it was in at once (#122 a): no other aircraft of ours is held for it any longer, the player's line-up, take-off or landing clearance held for it (`departHeld`, `landHeld`) names nobody (given again, it is decided anew), a crew held short of its runway for it lines up on the clearance it has, and it is off the runways' users the towers decide on before their next look. Before, `departHeld` and `landHeld` named it for good: TFFJ, departures held for arrivals the schedule had taken out of their rollout
+- Traffic: the AI's ground holding a requested push says why, in `groundHeld` (#122 b): `traffic passing behind: …`, `its jetway retracting`, `ground stop` with the schedule's reason, `traffic pushing behind: the user aircraft`, as well as the backtracking arrival's `landing traffic to pass: …` it said before; cleared once it is answered. Before, only the last said anything (TNCM KLM217, LOWI LOT1844: 10 minutes and more on the AI's ground with no reason)
 - Traffic: `GET /api/separation` serves a speed resolution's given speed (Mach or IAS, `traffic.SaidSpeed`) as `saidSpeed`, beside the spoken `said` (#126). Before, the view's spoken `said` shadowed `Resolution.Said` in JSON, so the Mach or IAS was never sent
 
 ## [0.213.1] - 2026-12-18

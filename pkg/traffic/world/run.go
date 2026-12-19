@@ -533,6 +533,7 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 	cc.numberFor = seqs.numberFor
 	// A call sign spawned again (a scene replayed): no clearance remembered.
 	cc.forgetTower = tw.forgetTail
+	cc.leftRunways = tw.leftRunways
 	cc.forgetFlight = func(tail string) { seqs.forget(tail); cw.forget(tail) }
 	cc.lineUpBehind = tw.behindNext
 	cc.behindSaid = func(it *controlled) string { return tw.arrivalSaid(tw.nextArrival(it)) }
