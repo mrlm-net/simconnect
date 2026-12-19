@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -185,6 +186,86 @@ type game struct {
 	// waits: who waits on the player now, as the last tick charged them
 	// (GET /api/game "waits", VECTOR.PRO #120).
 	waits []GameWait
+	// The game's events as data (#123): seq numbers them across games,
+	// log keeps the last gameEventsKept, tally sums every scoring kind
+	// of the game, ended is when it was over (zero: running or none).
+	seq      int
+	eventLog []GameEvent
+	tally    map[string]GameTally
+	ended    time.Time
+}
+
+// Game event kinds (GameEvent.Kind). The scoring ones are tallied
+// (GameTally), in this order.
+const (
+	GameEventFlight     = "flight"     // a departure airborne, an arrival on its stand
+	GameEventWait       = "wait"       // a flight kept waiting for a clearance
+	GameEventSeparation = "separation" // wingtip separation lost on the ground
+	GameEventIncursion  = "incursion"  // two aircraft on one runway
+	GameEventSpacing    = "spacing"    // spacing on final short
+	GameEventNoLanding  = "noLanding"  // a go-around for want of a landing clearance
+	GameEventStarted    = "started"
+	GameEventOver       = "over"
+	GameEventSpawned    = "spawned" // a new flight
+	GameEventFull       = "full"    // no free stand for the flight drawn
+	GameEventRefused    = "refused" // a flight that could not be spawned
+)
+
+// gameTallied are the scoring kinds, in the order GET /api/game "tally"
+// serves them, with their labels.
+var gameTallied = []struct{ kind, label string }{
+	{GameEventFlight, "Flights handled"},
+	{GameEventWait, "Waiting for a clearance"},
+	{GameEventSeparation, "Separation lost on the ground"},
+	{GameEventIncursion, "Runway incursions"},
+	{GameEventSpacing, "Spacing on final"},
+	{GameEventNoLanding, "Go-arounds for want of a landing clearance"},
+}
+
+// gameEventsKept: GET /api/game "eventLog" pages through this many of the
+// game's latest events (the tally counts them all).
+const gameEventsKept = 1000
+
+// GameEvent is one thing that happened in the game, as data (GET
+// /api/game "eventLog", VECTOR.PRO #123): what the "events" lines say,
+// for a debrief to read rather than parse.
+type GameEvent struct {
+	// Seq numbers the events, rising across games: ?since=<seq> pages.
+	Seq int `json:"seq"`
+	// At is traffic time (GET /api/schedule "now").
+	At     time.Time `json:"at"`
+	Kind   string    `json:"kind"`
+	Points int       `json:"points"`
+	// Tails: the call signs it is about (two for a conflict, the one
+	// behind on final second).
+	Tails []string `json:"tails,omitempty"`
+	Text  string   `json:"text"`
+}
+
+// GameTally is one scoring kind's count and points in a game (GET
+// /api/game "tally", #123): the tally's points sum to the score.
+type GameTally struct {
+	Kind   string `json:"kind"`
+	Label  string `json:"label"`
+	Count  int    `json:"count"`
+	Points int    `json:"points"`
+}
+
+// tallied is the game's tally, one per scoring kind in gameTallied order
+// (a kind that did not happen counts 0). g.mu held.
+func (g *game) tallied() []GameTally {
+	out := make([]GameTally, 0, len(gameTallied))
+	for _, k := range gameTallied {
+		t := g.tally[k.kind]
+		out = append(out, GameTally{Kind: k.kind, Label: k.label, Count: t.Count, Points: t.Points})
+	}
+	return out
+}
+
+// eventsSince are the kept events after seq. g.mu held.
+func (g *game) eventsSince(seq int) []GameEvent {
+	i := sort.Search(len(g.eventLog), func(i int) bool { return g.eventLog[i].Seq > seq })
+	return append([]GameEvent{}, g.eventLog[i:]...)
 }
 
 // GameWait is an aircraft waiting on the player for a clearance, as the
@@ -209,9 +290,28 @@ type GameWait struct {
 	NextChargeAt time.Time `json:"nextChargeAt"`
 }
 
-func (g *game) event(points int, format string, args ...any) {
+// event scores points for what happened at now (traffic time), of kind
+// and about tails, said as format: a line in Events and in the traffic
+// log, a GameEvent, and in the tally for a scoring kind. g.mu held.
+func (g *game) event(now time.Time, kind string, points int, tails []string, format string, args ...any) {
 	g.Score += points
 	msg := fmt.Sprintf(format, args...)
+	g.seq++
+	g.eventLog = append(g.eventLog, GameEvent{Seq: g.seq, At: now, Kind: kind, Points: points, Tails: tails, Text: msg})
+	if len(g.eventLog) > gameEventsKept {
+		g.eventLog = g.eventLog[len(g.eventLog)-gameEventsKept:]
+	}
+	for _, k := range gameTallied {
+		if k.kind == kind {
+			if g.tally == nil {
+				g.tally = map[string]GameTally{}
+			}
+			t := g.tally[kind]
+			t.Count++
+			t.Points += points
+			g.tally[kind] = t
+		}
+	}
 	if points != 0 {
 		msg = fmt.Sprintf("%+d  %s", points, msg)
 	}
@@ -220,6 +320,17 @@ func (g *game) event(points int, format string, args ...any) {
 		g.Events = g.Events[len(g.Events)-200:]
 	}
 	g.log.printf("GAME %s (score %d)", msg, g.Score)
+}
+
+// tailsOf is the call signs given, those empty left out (nil: none).
+func tailsOf(tails ...string) []string {
+	var out []string
+	for _, t := range tails {
+		if t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // gameFlights is how many draws a game's flight gets to find one the simulator
@@ -352,14 +463,14 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			// each refusal was tried again as another flight, TFFJ 158
 			// refused call signs in 4 sessions.
 			if g.held == nil {
-				g.event(0, "%s full: no free stand for %s (%s); it comes once a stand frees", icao, tail, kind)
+				g.event(now, GameEventFull, 0, tailsOf(drawn.Tail), "%s full: no free stand for %s (%s); it comes once a stand frees", icao, tail, kind)
 			}
 			g.held = &drawn
 			g.retries = 0
 			g.next = now.Add(gameFullRetry)
 		} else if err != nil {
 			g.held = nil
-			g.event(0, "%s %s could not be spawned: %v", tail, kind, err)
+			g.event(now, GameEventRefused, 0, tailsOf(drawn.Tail), "%s %s could not be spawned: %v", tail, kind, err)
 			if g.retries < gameRetries {
 				g.retries++
 				g.arrival = kind == "arrival" // the same kind again
@@ -378,7 +489,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 				what = "inbound on " + it.view.Procedure
 			}
 			it.mu.Unlock()
-			g.event(0, "%s %s", tail, what)
+			g.event(now, GameEventSpawned, 0, tailsOf(tail), "%s %s", tail, what)
 		}
 	}
 	g.NextIn = 0
@@ -431,7 +542,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			if v.Kind == "arrival" {
 				verb = "on stand " + v.Stand
 			}
-			g.event(g.Rules.FlightPoints, "%s %s", v.Tail, verb)
+			g.event(now, GameEventFlight, g.Rules.FlightPoints, tailsOf(v.Tail), "%s %s", v.Tail, verb)
 		}
 		if w, ok := playerWait(v); ok && pastTime(pushAt, now) && !inWay[v.DepartHeld] {
 			// A new duty is a new wait: the clearance given, the pushback asked for.
@@ -440,7 +551,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			}
 			if now.Sub(g.waitFrom[v.ID]) > g.Rules.waitGrace() && now.Sub(g.waitPaid[v.ID]) >= g.Rules.waitEvery() {
 				g.waitPaid[v.ID] = now
-				g.event(-g.Rules.WaitPenalty, "%s waiting %s on %s for %s", v.Tail, now.Sub(g.waitFrom[v.ID]).Round(time.Second), w.pos, w.what)
+				g.event(now, GameEventWait, -g.Rules.WaitPenalty, tailsOf(v.Tail), "%s waiting %s on %s for %s", v.Tail, now.Sub(g.waitFrom[v.ID]).Round(time.Second), w.pos, w.what)
 			}
 			g.waits = append(g.waits, gameWaitOf(v, w, g.waitFrom[v.ID], g.waitPaid[v.ID], g.Rules))
 		} else {
@@ -459,7 +570,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			// is no incursion of the player's (#118 VECTOR.PRO: -100 on a
 			// player working ground only, as #107 charges waits by duty).
 			if occupying[i].rwy == occupying[j].rwy && (occupying[i].manual || occupying[j].manual) && g.newConflict("rwy", occupying[i].tail, occupying[j].tail, now) {
-				g.event(-g.Rules.Incursion, "runway incursion: %s and %s on runway %s", occupying[i].tail, occupying[j].tail, graph.Layout.Runways[occupying[i].rwy].Name())
+				g.event(now, GameEventIncursion, -g.Rules.Incursion, tailsOf(occupying[i].tail, occupying[j].tail), "runway incursion: %s and %s on runway %s", occupying[i].tail, occupying[j].tail, graph.Layout.Runways[occupying[i].rwy].Name())
 			}
 		}
 	}
@@ -476,7 +587,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			d := calc.HaversineMeters(a.Latitude, a.Longitude, b.Latitude, b.Longitude)
 			if d < a.Span/2+b.Span/2+gameSafeMarginM && (a.GroundKts > 1 || b.GroundKts > 1) &&
 				g.newConflict("sep", a.Tail, b.Tail, now) {
-				g.event(-g.Rules.Separation, "separation lost on the ground: %s and %s %.0f m apart", a.Tail, b.Tail, d)
+				g.event(now, GameEventSeparation, -g.Rules.Separation, tailsOf(a.Tail, b.Tail), "separation lost on the ground: %s and %s %.0f m apart", a.Tail, b.Tail, d)
 			}
 		}
 	}
@@ -493,7 +604,7 @@ func (cc *controlCenter) scoreNoLandingClearance(icao, tail string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.On && g.ICAO == icao {
-		g.event(-g.Rules.NoLanding, "%s went around: no landing clearance", tail)
+		g.event(cc.clock.Now(), GameEventNoLanding, -g.Rules.NoLanding, tailsOf(tail), "%s went around: no landing clearance", tail)
 	}
 }
 
@@ -527,7 +638,7 @@ func (g *game) finalSpacing(cc *controlCenter, icao string, items []*controlled,
 				continue
 			}
 			if gap, short := spacingShort(a, b); short && g.newConflict("final", a.Callsign, b.Callsign, now) {
-				g.event(-g.Rules.Spacing, "spacing on final %s: %s %.1f NM behind %s, %.0f NM needed", rwy, b.Callsign, gap, a.Callsign, b.SpacingNM)
+				g.event(now, GameEventSpacing, -g.Rules.Spacing, tailsOf(a.Callsign, b.Callsign), "spacing on final %s: %s %.1f NM behind %s, %.0f NM needed", rwy, b.Callsign, gap, a.Callsign, b.SpacingNM)
 			}
 		}
 	}
@@ -678,10 +789,36 @@ func registerGame(mux *http.ServeMux, st *state) {
 		if cc == nil {
 			return
 		}
+		// ?since=<seq>: every kept event after it; else the last 40.
+		since := -1
+		if q := r.URL.Query().Get("since"); q != "" {
+			n, err := strconv.Atoi(q)
+			if err != nil {
+				http.Error(w, "since: "+err.Error(), http.StatusBadRequest)
+				return
+			}
+			since = n
+		}
+		now := cc.clock.Now()
 		g := cc.game
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		log := g.eventsSince(since)
+		if since < 0 {
+			log = log[max(0, len(log)-40):]
+		}
+		var ended *time.Time
+		dur := 0.0
+		if !g.Started.IsZero() {
+			end := now
+			if !g.ended.IsZero() {
+				end = g.ended
+				ended = &g.ended
+			}
+			dur = end.Sub(g.Started).Seconds()
+		}
 		writeJSON(w, map[string]any{
+			"tally": g.tallied(), "eventLog": log, "lastSeq": g.seq, "endedAt": ended, "durationSec": dur,
 			"on": g.On, "icao": g.ICAO, "runway": g.Runway, "intervalSec": g.Interval, "score": g.Score,
 			"handled": g.Handled, "spawned": g.Spawned, "started": g.Started, "nextInSec": g.NextIn,
 			"events": append([]string(nil), g.Events[max(0, len(g.Events)-40):]...),
@@ -735,11 +872,11 @@ func registerGame(mux *http.ServeMux, st *state) {
 			g.done, g.waitFrom, g.waitPaid, g.conflicts = map[int]bool{}, map[int]time.Time{}, map[int]time.Time{}, map[string]time.Time{}
 			g.waitFor, g.waits = map[int]gameDuty{}, nil
 			g.Started, g.next, g.held = cc.clock.Now(), cc.clock.Now(), nil
-			g.On = true
-			g.event(0, "game started at %s, runway %s, traffic every ~%s", g.ICAO, g.Runway, time.Duration(g.Interval*float64(time.Second)))
+			g.On, g.tally, g.eventLog, g.ended = true, nil, nil, time.Time{}
+			g.event(g.Started, GameEventStarted, 0, nil, "game started at %s, runway %s, traffic every ~%s", g.ICAO, g.Runway, time.Duration(g.Interval*float64(time.Second)))
 		} else if !req.On && g.On {
-			g.On, g.waits = false, nil
-			g.event(0, "game over: %d points, %d flights handled in %s", g.Score, g.Handled, cc.clock.Now().Sub(g.Started).Round(time.Second))
+			g.On, g.waits, g.ended = false, nil, cc.clock.Now()
+			g.event(g.ended, GameEventOver, 0, nil, "game over: %d points, %d flights handled in %s", g.Score, g.Handled, g.ended.Sub(g.Started).Round(time.Second))
 			// Its flights go on under automatic control: none left waiting
 			// for a clearance nobody gives (live: RYR232 at B15 for 1 h 26 min).
 			for _, it := range g.spawned {

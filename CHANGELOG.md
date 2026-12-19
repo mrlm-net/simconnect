@@ -14,6 +14,7 @@ Asked by VECTOR.PRO (its upstream asks #122 to #126, #130 and #131).
 ### Added
 
 - Traffic: the game's rules can be set per game (#124). `POST /api/game` takes `"rules": {…}`, overrides of `world.DefaultGameRules` (`flightPoints`, `waitGraceSec`, `waitEverySec`, `waitPenalty`, `separation`, `incursion`, `spacing`, `noLanding`, `maxActive`) for the game it starts, the rest keeping their defaults, which are unchanged; `GET /api/game` serves `rules`, those in force. A rule out of range is refused (400), rules sent to a running game too (409)
+- Traffic: `GET /api/game` serves the score for a debrief (#123): `tally`, `world.GameTally` `{kind, label, count, points}` for each of the six scoring kinds (`flight`, `wait`, `separation`, `incursion`, `spacing`, `noLanding`), summing to `score`; `eventLog`, the game's events as data (`world.GameEvent` `{seq, at, kind, points, tails, text}`, `at` in traffic time), the last 40, or every one after a `seq` with `?since=<seq>` (1000 kept), and `lastSeq`; `endedAt` (traffic time, `null` while it runs) and `durationSec`. The `events` lines are unchanged
 
 ### Fixed
 
