@@ -7,9 +7,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [Unreleased]
+## [0.214.0] - 2026-12-20
 
-Asked by VECTOR.PRO (its upstream asks #122 to #126, #130 and #131).
+Asked by VECTOR.PRO (its upstream asks #122 to #126, #130 and #131). Minor: new API (the game's rules, tally, event log, emergencies and one flight on request; `PlannedPush.Junction`, `Layout.StandInLimits`, `Layout.StandsWithin`).
 
 ### Added
 
