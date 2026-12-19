@@ -7,6 +7,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [Unreleased]
+
+Asked by VECTOR.PRO (its upstream asks #122 to #126, #130 and #131).
+
+### Fixed
+
+- Traffic: `GET /api/separation` serves a speed resolution's given speed (Mach or IAS, `traffic.SaidSpeed`) as `saidSpeed`, beside the spoken `said` (#126). Before, the view's spoken `said` shadowed `Resolution.Said` in JSON, so the Mach or IAS was never sent
+
 ## [0.213.1] - 2026-12-18
 
 ### Fixed
