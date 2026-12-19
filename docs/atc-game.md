@@ -134,4 +134,6 @@ For a debrief, `GET /api/game` serves the score as data:
 
 The `events` lines are unchanged.
 
+**Emergencies.** `POST /api/game` with `"emergencyMeanMin": 8` has the game's airport's arrivals declare emergencies by themselves, one every 8 traffic minutes on average; omitted or 0, none (the default). None comes in the first 3 traffic minutes of a game; the first within the mean after that, each next 0.5 to 1.5 means after the last (as the 2D Vector timed them). When one is due, an arrival on its way in (`approaching`) not already squawking 7700 is drawn and declares one of the six kinds as `POST /api/emergency` would, its MAYDAY or PAN PAN by the kind ([Emergencies](traffic-emergencies.md)); with none on its way in, the next is timed anew. Each is an `emergency` event (`tails` its call sign, no points). `GET /api/game` serves `emergencyMeanMin`. The 2D Vector's rates were rare 25 and occasional 8.
+
 The game spawns its own flights and gives you every clearance. For traffic that runs by itself from a timetable, with you on some stations only, use staffed stations with the [Traffic Manager](traffic-manager.md)'s schedule.

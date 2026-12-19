@@ -21,7 +21,7 @@ An aircraft in an emergency gets **priority**:
 
 ### One of ours declares one
 
-`POST /api/emergency {"tail": "CSA123", "kind": "engine-failure", "level": "", "on": true}` (or a scenario's `emergency` action) has one of our arrivals on its way in declare an emergency. For now only arrivals approaching can. The kinds are `traffic.EmergencyKind`:
+`POST /api/emergency {"tail": "CSA123", "kind": "engine-failure", "level": "", "on": true}` (or a scenario's `emergency` action, or the [game](atc-game.md#the-airport-maps-game) started with `emergencyMeanMin`) has one of our arrivals on its way in declare an emergency. For now only arrivals approaching can. The kinds are `traffic.EmergencyKind`:
 
 | Kind | Call (`traffic.EmergencyLevel`) | Rescue |
 |---|---|---|

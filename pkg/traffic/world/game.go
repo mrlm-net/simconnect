@@ -187,12 +187,16 @@ type game struct {
 	// (GET /api/game "waits", VECTOR.PRO #120).
 	waits []GameWait
 	// The game's events as data (#123): seq numbers them across games,
-	// log keeps the last gameEventsKept, tally sums every scoring kind
-	// of the game, ended is when it was over (zero: running or none).
+	// eventLog keeps the last gameEventsKept, tally sums every scoring
+	// kind of the game, ended is when it was over (zero: running or none).
 	seq      int
 	eventLog []GameEvent
 	tally    map[string]GameTally
 	ended    time.Time
+	// EmergencyMeanMin: the mean traffic minutes between the game's
+	// emergencies (#125), 0 none; emergencyAt: the next one is due then.
+	EmergencyMeanMin float64
+	emergencyAt      time.Time
 }
 
 // Game event kinds (GameEvent.Kind). The scoring ones are tallied
@@ -206,9 +210,10 @@ const (
 	GameEventNoLanding  = "noLanding"  // a go-around for want of a landing clearance
 	GameEventStarted    = "started"
 	GameEventOver       = "over"
-	GameEventSpawned    = "spawned" // a new flight
-	GameEventFull       = "full"    // no free stand for the flight drawn
-	GameEventRefused    = "refused" // a flight that could not be spawned
+	GameEventSpawned    = "spawned"   // a new flight
+	GameEventFull       = "full"      // no free stand for the flight drawn
+	GameEventRefused    = "refused"   // a flight that could not be spawned
+	GameEventEmergency  = "emergency" // an arrival declared an emergency (#125)
 )
 
 // gameTallied are the scoring kinds, in the order GET /api/game "tally"
@@ -417,6 +422,8 @@ func (cc *controlCenter) gameTick(now time.Time) {
 	cc.mu.Unlock()
 	sort.Slice(items, func(a, b int) bool { return items[a].ID < items[b].ID })
 
+	cc.gameEmergency(now, items)
+
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	// New traffic.
@@ -592,6 +599,80 @@ func (cc *controlCenter) gameTick(now time.Time) {
 		}
 	}
 	g.finalSpacing(cc, icao, items, now)
+}
+
+// The game's emergencies (VECTOR.PRO #125), as the 2D Vector rolled them
+// in its page (outlays website/vector src/lib/core/emergency.ts
+// dueEmergency), now the engine's: none in the first gameEmergencySettle
+// of a game, the first at a random time within the mean after that, each
+// next within 0.5 to 1.5 means of the last; due, one of the game
+// airport's arrivals on its way in (declareEmergency's rule) declares
+// one of the six kinds, its level by the kind (traffic.EmergencyLevel).
+// With none on its way in, the next is rolled anew rather than kept due
+// (kept due, it would fire on the first arrival to reach final). The 2D
+// rates: rare 25, occasional 8 traffic minutes (EMERGENCY_MEAN_MIN).
+const gameEmergencySettle = 3 * time.Minute // emergency.ts SETTLE_MIN
+
+// gameEmergencyKinds are the kinds a game's emergency is drawn from,
+// in the 2D's order (emergency.ts EMERGENCIES).
+var gameEmergencyKinds = []traffic.EmergencyKind{
+	traffic.EmergencyEngineFailure, traffic.EmergencyFire, traffic.EmergencyPressurisation,
+	traffic.EmergencyMedical, traffic.EmergencyFuel, traffic.EmergencyHydraulic,
+}
+
+// firstEmergency is when a game started at start with a mean of meanMin
+// minutes has its first emergency, r in [0, 1) the roll.
+func firstEmergency(start time.Time, meanMin, r float64) time.Time {
+	return start.Add(gameEmergencySettle + time.Duration(meanMin*r*float64(time.Minute)))
+}
+
+// nextEmergency is when the one after one due at now is.
+func nextEmergency(now time.Time, meanMin, r float64) time.Time {
+	return now.Add(time.Duration(meanMin * (0.5 + r) * float64(time.Minute)))
+}
+
+// emergencyEligible: an arrival on its way in (the state declareEmergency
+// takes) not already squawking 7700.
+func emergencyEligible(v ControlView) bool {
+	return v.Kind == "arrival" && !v.Done && v.State == traffic.ArrivalApproaching.String() && v.Squawk != traffic.EmergencySquawk
+}
+
+// gameEmergency has one of items (the game airport's) declare an
+// emergency when one is due. Declared outside g.mu: the crew's words go
+// out through the radio.
+func (cc *controlCenter) gameEmergency(now time.Time, items []*controlled) {
+	g := cc.game
+	g.mu.Lock()
+	mean, due := g.EmergencyMeanMin, g.emergencyAt
+	if mean <= 0 || now.Before(due) {
+		g.mu.Unlock()
+		return
+	}
+	g.emergencyAt = nextEmergency(now, mean, traffic.RandomFloat64())
+	g.mu.Unlock()
+	var can []*controlled
+	for _, it := range items {
+		it.mu.Lock()
+		v := it.view
+		it.mu.Unlock()
+		if it.arr != nil && emergencyEligible(v) {
+			can = append(can, it)
+		}
+	}
+	if len(can) == 0 {
+		return
+	}
+	it := can[traffic.RandomIntN(len(can))]
+	kind := gameEmergencyKinds[traffic.RandomIntN(len(gameEmergencyKinds))]
+	if err := cc.declareEmergency(it, kind, "", false); err != nil {
+		cc.log.printf("GAME %s: no emergency declared: %v", it.Tail, err)
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.On {
+		g.event(now, GameEventEmergency, 0, tailsOf(it.Tail), "%s declared an emergency: %s (%s)", it.Tail, kind, traffic.EmergencyLevel(kind))
+	}
 }
 
 // scoreNoLandingClearance costs a go-around for a landing clearance not
@@ -821,9 +902,10 @@ func registerGame(mux *http.ServeMux, st *state) {
 			"tally": g.tallied(), "eventLog": log, "lastSeq": g.seq, "endedAt": ended, "durationSec": dur,
 			"on": g.On, "icao": g.ICAO, "runway": g.Runway, "intervalSec": g.Interval, "score": g.Score,
 			"handled": g.Handled, "spawned": g.Spawned, "started": g.Started, "nextInSec": g.NextIn,
-			"events": append([]string(nil), g.Events[max(0, len(g.Events)-40):]...),
-			"waits":  append([]GameWait{}, g.waits...),
-			"rules":  g.Rules,
+			"events":           append([]string(nil), g.Events[max(0, len(g.Events)-40):]...),
+			"waits":            append([]GameWait{}, g.waits...),
+			"rules":            g.Rules,
+			"emergencyMeanMin": g.EmergencyMeanMin,
 		})
 	})
 	mux.HandleFunc("POST /api/game", func(w http.ResponseWriter, r *http.Request) {
@@ -841,6 +923,10 @@ func registerGame(mux *http.ServeMux, st *state) {
 			// Rules: overrides of DefaultGameRules for the game started
 			// (#124); those not given keep their default.
 			Rules *gameRulesOverride `json:"rules"`
+			// EmergencyMeanMin: the game's arrivals declare emergencies,
+			// one every this many traffic minutes on average (#125);
+			// omitted or 0, none.
+			EmergencyMeanMin *float64 `json:"emergencyMeanMin"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -851,11 +937,15 @@ func registerGame(mux *http.ServeMux, st *state) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		if m := req.EmergencyMeanMin; m != nil && *m < 0 {
+			http.Error(w, fmt.Sprintf("emergencyMeanMin %v below 0", *m), http.StatusBadRequest)
+			return
+		}
 		g := cc.game
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		if req.Rules != nil && req.On && g.On {
-			http.Error(w, "game running: its rules are set as it starts", http.StatusConflict)
+		if (req.Rules != nil || req.EmergencyMeanMin != nil) && req.On && g.On {
+			http.Error(w, "game running: its rules and emergencies are set as it starts", http.StatusConflict)
 			return
 		}
 		if req.On && !g.On {
@@ -872,6 +962,11 @@ func registerGame(mux *http.ServeMux, st *state) {
 			g.done, g.waitFrom, g.waitPaid, g.conflicts = map[int]bool{}, map[int]time.Time{}, map[int]time.Time{}, map[string]time.Time{}
 			g.waitFor, g.waits = map[int]gameDuty{}, nil
 			g.Started, g.next, g.held = cc.clock.Now(), cc.clock.Now(), nil
+			g.EmergencyMeanMin = 0
+			if m := req.EmergencyMeanMin; m != nil {
+				g.EmergencyMeanMin = *m
+			}
+			g.emergencyAt = firstEmergency(g.Started, g.EmergencyMeanMin, traffic.RandomFloat64())
 			g.On, g.tally, g.eventLog, g.ended = true, nil, nil, time.Time{}
 			g.event(g.Started, GameEventStarted, 0, nil, "game started at %s, runway %s, traffic every ~%s", g.ICAO, g.Runway, time.Duration(g.Interval*float64(time.Second)))
 		} else if !req.On && g.On {
