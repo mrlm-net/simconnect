@@ -851,6 +851,94 @@ func runwayOccupied(g *airport.Graph, v ControlView) (int, bool) {
 	return r, r >= 0
 }
 
+// GameFlightRequest is POST /api/game/flight (VECTOR.PRO #130): one
+// flight of the game's, spawned now rather than when its interval is due,
+// at the game's airport and runway and counted as the game's own (spawned,
+// handled, its events, back to automatic control at game over). Kind is
+// required; the rest are optional, drawn as the game draws its flights
+// when not given.
+type GameFlightRequest struct {
+	Kind string `json:"kind"` // departure | arrival
+	// Model: the simulator title ("" the drawn flight's).
+	Model string `json:"model,omitempty"`
+	// Tail: the call sign wanted, taken when it is one (2 to 8 letters
+	// and digits) and no aircraft of ours flies it; else the drawn
+	// flight's (the reply says which).
+	Tail string `json:"tail,omitempty"`
+	// SpawnNm (arrival): it appears this far out on final, straight in,
+	// rather than at its STAR's first fix (SpawnRequest.SpawnNm); 0 on
+	// its STAR, as the game's own.
+	SpawnNm float64 `json:"spawnNm,omitempty"`
+}
+
+// gameFlightNow spawns req as one of the game's flights (#130): drawn as
+// gameTick draws one, req's model, call sign and spawn distance over the
+// draw's. Run on the connection goroutine (cc.do), g.mu not held.
+func (cc *controlCenter) gameFlightNow(req GameFlightRequest) (*controlled, error) {
+	g := cc.game
+	g.mu.Lock()
+	on, icao, runway := g.On, g.ICAO, g.Runway
+	g.mu.Unlock()
+	if !on {
+		return nil, errGameOff
+	}
+	graph, err := cc.graph(icao)
+	if err != nil {
+		return nil, err
+	}
+	used := map[string]bool{}
+	cc.mu.Lock()
+	for _, it := range cc.items {
+		used[it.Tail] = true
+	}
+	cc.mu.Unlock()
+	now := cc.clock.Now()
+	r := SpawnRequest{Kind: req.Kind, ICAO: icao, Stand: -1, Runway: runway,
+		Gates: true, Tug: req.Kind == "departure", Procedure: true, Deice: "auto", game: true}
+	if err := cc.gameFlight(&r, graph, now, used); err != nil && (req.Model == "" || req.Tail == "") {
+		return nil, err
+	}
+	if req.Model != "" {
+		r.Model = req.Model
+	}
+	if tail := strings.ToUpper(strings.TrimSpace(req.Tail)); tail != "" && validTail(tail) && cc.byTail(tail) == nil {
+		r.Tail = tail
+	}
+	if req.SpawnNm > 0 {
+		r.SpawnNm, r.Procedure = req.SpawnNm, false
+	}
+	it, err := cc.spawn(graph, r)
+	if err != nil {
+		return nil, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.On || g.ICAO != icao { // over while it spawned: back to automatic
+		it.setManual(false)
+		return it, nil
+	}
+	g.spawned = append(g.spawned, it)
+	g.Spawned++
+	it.mu.Lock()
+	what := "ready for pushback at " + it.view.Stand
+	if r.Kind == "arrival" {
+		what = "inbound on " + it.view.Procedure
+		if r.SpawnNm > 0 {
+			what = fmt.Sprintf("inbound %.0f NM out on final %s", r.SpawnNm, it.view.Runway)
+		}
+	}
+	it.mu.Unlock()
+	g.event(now, GameEventSpawned, 0, tailsOf(r.Tail), "%s %s", r.Tail, what)
+	return it, nil
+}
+
+var errGameOff = errors.New("no game running: POST /api/game {\"on\": true} first")
+
+// validTail: a call sign as spawn takes one, 2 to 8 letters and digits.
+func validTail(t string) bool {
+	return len(t) >= 2 && len(t) <= 8 && strings.IndexFunc(t, func(c rune) bool { return (c < 'A' || c > 'Z') && (c < '0' || c > '9') }) < 0
+}
+
 // registerGame adds the game API: GET /api/game, POST /api/game
 // {"on":true,"icao":"LKPR","runway":"24","intervalSec":180,"rules":{…}};
 // "intervalSec": 0 scores the traffic the host makes and spawns none;
@@ -907,6 +995,38 @@ func registerGame(mux *http.ServeMux, st *state) {
 			"rules":            g.Rules,
 			"emergencyMeanMin": g.EmergencyMeanMin,
 		})
+	})
+	// POST /api/game/flight: one of the game's flights now (#130).
+	mux.HandleFunc("POST /api/game/flight", func(w http.ResponseWriter, r *http.Request) {
+		cc := get(w)
+		if cc == nil {
+			return
+		}
+		var req GameFlightRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		switch {
+		case req.Kind != "arrival" && req.Kind != "departure":
+			http.Error(w, fmt.Sprintf("kind %q: arrival or departure", req.Kind), http.StatusBadRequest)
+			return
+		case req.SpawnNm < 0 || req.SpawnNm > 0 && req.Kind != "arrival":
+			http.Error(w, fmt.Sprintf("spawnNm %v: an arrival's distance out on final", req.SpawnNm), http.StatusBadRequest)
+			return
+		}
+		var it *controlled
+		if err := cc.do(func() (e error) { it, e = cc.gameFlightNow(req); return e }); err != nil {
+			code := http.StatusUnprocessableEntity
+			if errors.Is(err, errGameOff) {
+				code = http.StatusConflict
+			}
+			http.Error(w, err.Error(), code)
+			return
+		}
+		it.mu.Lock()
+		defer it.mu.Unlock()
+		writeJSON(w, it.view)
 	})
 	mux.HandleFunc("POST /api/game", func(w http.ResponseWriter, r *http.Request) {
 		cc := get(w)
