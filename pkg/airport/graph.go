@@ -159,6 +159,10 @@ type Graph struct {
 	// one changes once the graph is built.
 	crossOnce sync.Once
 	crossBy   [][]int32
+	// nearestHold: by runway, the offset of its nearest runway holding
+	// point from the centreline (NearerThanHolds), worked out on first use.
+	holdsOnce   sync.Once
+	nearestHold []float64
 }
 
 // Taxiway, runway and parking path types taken into the graph. CLOSED,
