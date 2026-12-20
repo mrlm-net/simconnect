@@ -459,6 +459,7 @@ func (t *towers) tick(now time.Time) {
 			}
 		}
 		t.apply(k.icao, k.rwy, c, ours, rolling)
+		t.showTowerHeld(list, c, ours)
 		t.cc.vehicles().crossCleared(k.icao, c.Cross)
 		t.mu.Lock()
 		t.next[k.icao+" "+k.rwy] = c.NextArrival
@@ -1023,6 +1024,33 @@ func (t *towers) apply(icao, rwy string, c traffic.RunwayClearances, ours map[st
 		if changed && ours[cs] != nil && !ours[cs].gates.Load() && !slices.Contains(c.GoAround, cs) {
 			t.cc.log.printf("%-6s tower %s: waits — %s", cs, rwy, why)
 		}
+	}
+}
+
+// showTowerHeld shows on ControlView.DepartHeld what the AI's tower holds
+// each of ours lined up on the runway of list for, not cleared for
+// take-off (c.Waiting); cleared, rolling or the player's, nothing. Before,
+// one held lined up said nothing (VECTOR.PRO #132 c: LROP AFR107 lined up
+// on 26R, "waits — DLH1988 / THY1346 / TVS1103 on its way in" in the log
+// only). A hold of the player's clearance or of its crew (departHeld,
+// lineUpHeld) is shown first.
+func (t *towers) showTowerHeld(list []traffic.RunwayUser, c traffic.RunwayClearances, ours map[string]*controlled) {
+	for _, u := range list {
+		it := ours[u.Callsign]
+		if it == nil || it.dep == nil || u.Arrival || u.Crossing {
+			continue
+		}
+		held := ""
+		if u.Phase == traffic.RunwayLinedUp && !u.LiningUp && !it.gates.Load() && !t.givenTakeoff(u.Callsign) {
+			held = c.Waiting[u.Callsign]
+		}
+		it.mu.Lock()
+		was := it.towerHeld
+		it.towerHeld = held
+		if was != held && it.departHeld == "" && it.lineUpHeld == "" {
+			it.view.DepartHeld = held
+		}
+		it.mu.Unlock()
 	}
 }
 

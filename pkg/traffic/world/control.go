@@ -229,6 +229,9 @@ type controlled struct {
 	// lineUpHeld: cleared onto the runway, its crew held short for this
 	// one on or entering it (guardLineUps, VECTOR.PRO #118). it.mu.
 	lineUpHeld string
+	// towerHeld: lined up on the AI's tower and not cleared for take-off,
+	// what the tower holds it for (showTowerHeld, VECTOR.PRO #132 c). it.mu.
+	towerHeld string
 	// approach: an arrival's STAR and approach points (the sequencer, #390).
 	approach []airport.LatLon
 	// atc is the position working it now (#416); atisSaid: its pilot has
@@ -525,6 +528,10 @@ type ControlView struct {
 	// LandHeld, DepartHeld: the player's landing, or line-up or take-off,
 	// clearance taken but not given, the runway not free: the aircraft it
 	// waits for (#1680, #1688). The player gives it again; "" none.
+	// DepartHeld too, lined up on the AI's tower and not cleared for
+	// take-off: what the tower holds it for, in the tower's words
+	// ("DLH1665 on its way in", "AUA1752 lands in 1m10s"; VECTOR.PRO
+	// #132 c).
 	LandHeld   string `json:"landHeld,omitempty"`
 	DepartHeld string `json:"departHeld,omitempty"`
 	// Turnaround: a departure on its stand, where it is in the end of its
