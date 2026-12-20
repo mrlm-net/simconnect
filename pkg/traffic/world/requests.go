@@ -171,13 +171,23 @@ func (it *controlled) onRequest(req string) {
 }
 
 // setManual puts it under the user's control (on) or back to automatic
-// control; back to automatic, a request still waiting is answered.
+// control; back to automatic, a request still waiting is answered. An
+// arrival spawned gated waits clear of the runway for its taxi clearance
+// under the user's control only, as checkStaffed sets it: before, one
+// handed back to automatic kept waiting, and no one cleared it (VECTOR.PRO
+// #132 e: LROP, the player on approach alone, TVS1103 "awaiting taxi" for
+// 45 minutes after the game handed it back at spawn). A departure needs
+// no such change: its clearances are asked for on request either way, and
+// the AI answers them (askGround).
 func (it *controlled) setManual(on bool) {
 	it.gates.Store(on)
 	it.mu.Lock()
 	it.view.Manual, it.manualSet = on, on
 	req := it.request
 	it.mu.Unlock()
+	if it.arr != nil && it.gatedSpawn {
+		it.arr.SetHoldForClearance(on)
+	}
 	tlog.printf("%-6s %s", it.Tail, map[bool]string{true: "under your control", false: "back to automatic control"}[on])
 	if !on && req != "" {
 		it.askGround(req)
