@@ -2099,11 +2099,15 @@ func (it *controlled) update(ev TaxiOrArrival) {
 				it.cc.log.printf("%-6s %s: clear behind, pushing back", v.Tail, v.Kind)
 			}
 		}
-		// Off the stand once taxiing; the route is done when airborne. Not
-		// before: a push held for traffic can sit on the stand for minutes,
-		// and pushed back (AwaitingTaxi) it is still on or just behind it —
-		// the next aircraft would be spawned on top of it.
-		if !it.left && e.State >= traffic.TaxiTaxiing {
+		// Off the stand once taxiing and away from it (onStand: onStandM),
+		// or done; the route is done when airborne. Not before: a push held
+		// for traffic can sit on the stand for minutes, pushed back
+		// (AwaitingTaxi) it is still on or just behind it, and taxiing out
+		// of a stand it faces out of it can stop at the stand's mouth giving
+		// way — the next aircraft would be spawned on top of it. At TFFJ one
+		// was, on 7W behind WIA913 stopped there, and each stood behind the
+		// other for good (VECTOR.PRO #133, #122 d).
+		if !it.left && (e.State >= traffic.TaxiTaxiing && it.onStand() == "" || e.State.Terminal()) {
 			it.left = true
 			it.stands.Release(it.stand)
 		}
