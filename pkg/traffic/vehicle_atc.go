@@ -127,6 +127,21 @@ func vehicleGates(l *airport.Layout, path *GroundPath) []vehicleGate {
 	return out
 }
 
+// reachesRunway reports whether path comes onto a runway's pavement
+// between from and to (meters along it).
+func reachesRunway(l *airport.Layout, path *GroundPath, from, to float64) bool {
+	if l == nil || path == nil {
+		return false
+	}
+	for s := from; s < to; s += vehicleGateStep {
+		if _, on := l.RunwayAt(path.PointAt(s), 0); on {
+			return true
+		}
+	}
+	_, on := l.RunwayAt(path.PointAt(to), 0)
+	return on
+}
+
 // gateStop is where on m's path the vehicle must stop for the first gate
 // not cleared (false: none ahead), asking ATC as it comes; a runway
 // crossed behind it is reported vacated.
@@ -140,8 +155,19 @@ func (y *vehicleYield) gateStop(m *GroundMover) (float64, bool) {
 		// Starting on a taxiway (a tug at the nose after the push): part of
 		// the push, no call; holding it where it stands jerked it (#769).
 		for i := range y.gates {
-			if y.gates[i].at <= VehicleHoldTaxiwayM && y.gates[i].Gate == GateTaxiway {
-				y.gates[i].cleared = true
+			g := &y.gates[i]
+			switch {
+			case g.at <= VehicleHoldTaxiwayM && g.Gate == GateTaxiway:
+				g.cleared = true
+			// Starting inside a runway's holding distance on a way that
+			// never comes onto it (a tug backing off the nose of one pushed
+			// out beside the runway): leaving it, not crossing it, so
+			// nothing to ask or report (VECTOR.PRO #133: at TFFJ the tug of
+			// each departure pushed onto B beside 10/28 asked to cross it,
+			// held at the nose while the runway was busy, and the crew,
+			// waiting for its tug, never asked to taxi).
+			case g.Gate == GateRunway && g.at < vehicleGateStep && !reachesRunway(y.layout, m.Path(), g.at, g.end):
+				g.cleared, g.vacated = true, true
 			}
 		}
 	}
