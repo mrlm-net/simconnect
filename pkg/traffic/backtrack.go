@@ -2,6 +2,7 @@ package traffic
 
 import (
 	"math"
+	"time"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
 )
@@ -86,12 +87,7 @@ func (c *TaxiController) startBacktrack(pose GroundPose, prof MotionProfile) boo
 	}
 	thr, hdg := c.end.Threshold, c.end.Heading
 	at := func(x, y float64) airport.LatLon { return offsetHeading(offsetHeading(thr, hdg, x), hdg+90, y) }
-	onRunway := entry[len(entry)-1]
-	along := alongHeading(thr, hdg, onRunway)
-	r := math.Min(math.Max(c.runway.Width/2-backtrackEdge, backtrackMinRadius), backtrackMaxRadius)
-	// The turn's centre down the runway from the threshold, from the
-	// take-off start when it is declared further in (#1660).
-	a0 := r + 5 + math.Max(0, c.end.TakeoffStartM)
+	along, r, a0 := c.backtrackShape(entry)
 	nose := NoseGear(pose.Position, pose.Heading, prof)
 	pts := append([]airport.LatLon{nose}, entry...)
 	// Back along the centreline, over to one side for the turn's start.
@@ -137,4 +133,39 @@ func (c *TaxiController) startBacktrack(pose GroundPose, prof MotionProfile) boo
 	c.note("backtracking to the threshold", nil)
 	c.setState(TaxiLiningUp, nil)
 	return true
+}
+
+// backtrackShape is the backtrack from entry (backtrackEntry): along, how
+// far down the runway from the threshold it comes onto it; r, the turn
+// round's radius; a0, the turn's centre down the runway from the
+// threshold, from the take-off start when it is declared further in
+// (#1660).
+func (c *TaxiController) backtrackShape(entry []airport.LatLon) (along, r, a0 float64) {
+	along = alongHeading(c.end.Threshold, c.end.Heading, entry[len(entry)-1])
+	r = math.Min(math.Max(c.runway.Width/2-backtrackEdge, backtrackMinRadius), backtrackMaxRadius)
+	a0 = r + 5 + math.Max(0, c.end.TakeoffStartM)
+	return along, r, a0
+}
+
+// backtrackLeft is how long the line-up with the backtrack takes from the
+// holding point at nose (the nose gear): moving off, onto the runway at
+// line-up speed, back along it at BacktrackKts, round at TurnSpeedKts and
+// aligned at line-up speed, as startBacktrack shapes it; 0 when there is
+// no way to backtrack. Before, a backtracking departure at its holding
+// point was given the tower's plain LineUpTime (a minute), and the AI's
+// tower let one enter LOWI 26 with an arrival 2m46s out that it then
+// could not clear to land (VECTOR.PRO #132 a).
+func (c *TaxiController) backtrackLeft(nose airport.LatLon) time.Duration {
+	entry := c.backtrackEntry()
+	if len(entry) == 0 {
+		return 0
+	}
+	along, r, a0 := c.backtrackShape(entry)
+	onto := pathLen(append([]airport.LatLon{nose}, entry...))
+	back := math.Max(0, along-a0)
+	turn := math.Pi * r
+	align := 2.5*r + 15
+	s := lineUpStartIn.Seconds() +
+		(onto+align)/(LineUpSpeedKts*knot) + back/(BacktrackKts*knot) + turn/(TurnSpeedKts*knot)
+	return time.Duration(s * float64(time.Second))
 }

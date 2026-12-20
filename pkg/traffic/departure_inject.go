@@ -2322,7 +2322,7 @@ func (c *TaxiController) ClearToTaxi() {
 
 // LineUpLeft is how long an injected departure still takes to line up: at
 // the holding point of its departure runway its whole way on (the entry
-// and the alignment), lining up what is left of it, at LineUpSpeedKts and
+// and the alignment; backtracking, the backtrack too, backtrackLeft), lining up what is left of it, at LineUpSpeedKts and
 // lineUpStartIn to move off; 0 when neither or not known (the tower then
 // takes RunwayControllerOptions.LineUpTime). The entries differ a lot
 // (offline LKPR: 66–83 s from the clearance to the roll at the
@@ -2341,6 +2341,9 @@ func (c *TaxiController) LineUpLeft() time.Duration {
 		along = math.Max(along, c.end.TakeoffStartM) // where the take-off starts (#1660)
 		pts = append(pts, offsetHeading(c.end.Threshold, c.end.Heading, along+LineUpAlignMeters))
 		m = pathLen(pts) + lineUpStartIn.Seconds()*LineUpSpeedKts*knot
+	case c.state == TaxiHoldingShort && c.last.HoldingShortOf == c.runway.Name() && c.mover != nil && c.route != nil && len(c.route.Nodes) > 0:
+		pose := c.mover.Pose()
+		return c.backtrackLeft(NoseGear(pose.Position, pose.Heading, c.profile()))
 	default:
 		return 0
 	}

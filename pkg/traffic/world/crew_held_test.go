@@ -30,6 +30,7 @@ func TestCrewNoClearanceHeldForTraffic(t *testing.T) {
 		w := New(Options{DataDir: t.TempDir()})
 		cc := newControlCenter(nil, w.st.core)
 		cc.game.On, cc.game.ICAO = true, "KLAX"
+		w.SetStaffed([]StaffedStation{{ICAO: "KLAX", Position: "tower"}}) // the player's tower (#132 a)
 		tw := newTowers(cc, nil)
 		it := &controlled{ID: 1, Tail: "VOI124", ICAO: "KLAX", cc: cc, arr: heldArr{}, spoken: map[string]bool{}, removed: make(chan struct{})}
 		it.gates.Store(true) // the player's tower
@@ -49,6 +50,46 @@ func TestCrewNoClearanceHeldForTraffic(t *testing.T) {
 		}
 		tw.mu.Lock()
 		round := tw.given["VOI124 goaround"]
+		tw.mu.Unlock()
+		if !round {
+			t.Errorf("%s: no go-around", c.name)
+		}
+	}
+}
+
+// TestCrewNoClearanceAITower (VECTOR.PRO #132 a): a go-around for want of
+// a landing clearance is the player's to pay for only with the tower
+// working it staffed. LOWI, the player on approach alone: EZY1972 handed
+// to the AI's tower, never cleared to land, goes around uncharged; with
+// the player on tower the same go-around is charged as before.
+func TestCrewNoClearanceAITower(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		staffed []StaffedStation
+		charged bool
+	}{
+		{"the AI's tower, the player on approach", []StaffedStation{{ICAO: "LOWI", Position: "approach"}}, false},
+		{"nobody staffed", nil, false},
+		{"the player's tower", []StaffedStation{{ICAO: "LOWI", Position: "tower"}}, true},
+	} {
+		w := New(Options{DataDir: t.TempDir()})
+		cc := newControlCenter(nil, w.st.core)
+		cc.game.On, cc.game.ICAO = true, "LOWI"
+		w.SetStaffed(c.staffed)
+		tw := newTowers(cc, nil)
+		it := &controlled{ID: 1, Tail: "EZY1972", ICAO: "LOWI", cc: cc, arr: heldArr{}, spoken: map[string]bool{}, removed: make(chan struct{})}
+		it.gates.Store(c.charged) // on a staffed tower, the player's (checkStaffed)
+		cc.items[1] = it
+		list := []traffic.RunwayUser{{Callsign: "EZY1972", Arrival: true, Phase: traffic.RunwayFinal, Established: true, DistanceNM: 0.5, End: "26"}}
+		tw.crewDecides("LOWI", list, map[string]*controlled{"EZY1972": it})
+		cc.game.mu.Lock()
+		events := strings.Join(cc.game.Events, "\n")
+		cc.game.mu.Unlock()
+		if charged := strings.Contains(events, "EZY1972 went around: no landing clearance"); charged != c.charged {
+			t.Errorf("%s: charged %v, want %v (%q)", c.name, charged, c.charged, events)
+		}
+		tw.mu.Lock()
+		round := tw.given["EZY1972 goaround"]
 		tw.mu.Unlock()
 		if !round {
 			t.Errorf("%s: no go-around", c.name)
