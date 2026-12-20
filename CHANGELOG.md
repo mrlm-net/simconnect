@@ -7,6 +7,21 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.214.1] - 2026-12-20
+
+Asked by VECTOR.PRO (its upstream ask #132, a sweep over every set of positions a player can staff).
+
+### Fixed
+
+- Traffic: a go-around for want of a landing clearance is charged only when the player staffs the tower working the arrival (#132 a); the AI's tower's own misses cost the player nothing. Before, LOWI with the player on approach alone: −50 for an arrival the AI's tower never cleared
+- Traffic: a backtracking departure's line-up time counts its backtrack (`LineUpLeft`, `backtrackLeft`), and "line up and wait" counts that time, not one minute (#132 a). Before, the AI's tower released a backtracking departure ahead of an arrival it then could not clear to land (LOWI 26: about 1m45s of line-up counted as none)
+- Traffic: a ground separation is charged only when one of the pair moves under the player's control and the other is not standing on its stand (#132 b). Before, every pair within half-spans plus the margin, the AI's taxiing aircraft and parked or boarding ones included, and with nobody staffed (TFFJ: 58 of 94 charges in a 16-session sweep)
+- Traffic: the AI's tower holds short a departure whose take-off it would hold for an arrival, and one it holds lined up says why in `departHeld` (the tower's words, e.g. "WIA389 on the runway") (#132 c). Before, departures stood lined up for 10 minutes with arrivals landing past them and `departHeld` empty (LOWI, KJFK, LROP)
+- Traffic: a line-up is decided against every aircraft lining up or lined up on the runway now, not only those cleared in the same tick (#132 d, #118). Before, a departure cleared two seconds after another was taken onto the runway the first was still lining up on (LKPR 24, TNCM 10/28, TFFJ 10/28)
+- Traffic: `POST /api/control/{id}/manual?on=0` sets a gated arrival's hold for its taxi clearance as staffing does (#132 e). Before, with nobody staffed, a game arrival handed back to automatic stopped "awaiting taxi" for good (LROP: no arrival on a stand in 45 minutes)
+- Traffic: an arrival spawns only to a stand its runway has a taxi-in to, otherwise another is drawn (#132 f). Before, KJFK: "arrival could not be spawned: airport: no route" (8 of 248 stands have none)
+- Traffic: at a field without a tower, a VFR departure leaves the tower when its departure is done whether or not the player staffs a position there (#132 g). Before, with nobody staffed, TFFJ departures stayed on tower after leaving
+
 ## [0.214.0] - 2026-12-20
 
 Asked by VECTOR.PRO (its upstream asks #122 to #126, #130 and #131). Minor: new API (the game's rules, tally, event log, emergencies and one flight on request; `PlannedPush.Junction`, `Layout.StandInLimits`, `Layout.StandsWithin`).

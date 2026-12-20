@@ -836,8 +836,11 @@ func (r *RunwayController) Decide(now time.Time, users []RunwayUser) RunwayClear
 		// Lining up to a stop takes LineUpWaitTime, not the line-up-and-go
 		// LineUpTime (live, OKWMV at B lined up 100 s after its clearance,
 		// AFR765 on final went around).
-		case departureBlocked(u, max(r.intervalLeft(now, u), r.opts.LineUpWaitTime)+RunwayOccupancyIn(u.Wake, false, r.opts.Surface)+takeoffSaidIn) == "" && r.intervalLeft(now, u) <= r.opts.LineUpTime+LineUpWaitMax &&
-			arrivalClear(max(r.intervalLeft(now, u), r.opts.LineUpWaitTime)+RunwayOccupancyIn(u.Wake, false, r.opts.Surface)+takeoffSaidIn+r.opts.Margin, entryNM(u)) == "":
+		// Its own line-up when longer (LineUpIn: a backtrack to the
+		// threshold, VECTOR.PRO #132 a, c: lined up short of it, it could not
+		// go before the arrival and the arrival could not be cleared).
+		case departureBlocked(u, max(r.intervalLeft(now, u), r.opts.LineUpWaitTime, u.LineUpIn)+RunwayOccupancyIn(u.Wake, false, r.opts.Surface)+takeoffSaidIn) == "" && r.intervalLeft(now, u) <= r.opts.LineUpTime+LineUpWaitMax &&
+			arrivalClear(max(r.intervalLeft(now, u), r.opts.LineUpWaitTime, u.LineUpIn)+RunwayOccupancyIn(u.Wake, false, r.opts.Surface)+takeoffSaidIn+r.opts.Margin, entryNM(u)) == "":
 			// Only the interval runs: line up and wait.
 			out.LineUp = append(out.LineUp, u.Callsign)
 			out.Waiting[u.Callsign] = why

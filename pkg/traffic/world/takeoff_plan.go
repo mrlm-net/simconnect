@@ -194,8 +194,9 @@ func (t *towers) takeoffFilter(g *airport.Graph, tails []string, c *traffic.Runw
 }
 
 // lineUpFilter is tails cleared to line up less those whose take-off would
-// wait for an arrival to the other end of their runway (oppositeTurn) or
-// priority traffic, said waiting in c, as takeoffFilter does: lined up it
+// wait for an arrival to the other end of their runway (oppositeTurn),
+// priority traffic or an arrival its way out meets (takeoffMeets, no
+// climb restriction clearing it), said waiting in c, as takeoffFilter does: lined up it
 // would stand on that arrival's runway, which could not be cleared to land
 // and went around (XDEC: XDD1 lined up on 09 with XDA1 19.7 NM out on the
 // 27 approach, its take-off held for it). One cleared already goes on.
@@ -207,12 +208,11 @@ func (t *towers) lineUpFilter(g *airport.Graph, tails []string, c *traffic.Runwa
 			keep = append(keep, tail)
 			continue
 		}
-		why := ""
-		if who := t.cc.priorityClose(g.Layout.ICAO); who != "" {
-			why = "priority traffic " + who
-		} else if _, who := t.cc.oppositeTurn(g, it); who != "" {
-			why = who + " landing on the other end"
-		}
+		why := lineUpHeldFor(
+			func() string { return t.cc.priorityClose(g.Layout.ICAO) },
+			func() string { _, who := t.cc.oppositeTurn(g, it); return who },
+			func() string { return t.cc.takeoffMeets(g, it) },
+			func() bool { return t.cc.afterDepartureClears(g, it) })
 		if why == "" {
 			keep = append(keep, tail)
 			continue
@@ -228,6 +228,46 @@ func (t *towers) lineUpFilter(g *airport.Graph, tails []string, c *traffic.Runwa
 // afterDepartureSteps are the restrictions tried after departure, in
 // thousands of feet above the field rounded up (lowest first).
 var afterDepartureSteps = []float64{3000, 4000, 5000}
+
+// lineUpHeldFor is why a departure is not lined up, as its take-off would
+// be held (takeoffFilter), "" it lines up: priority traffic close in
+// (priority), an arrival to the other end of its runway (opposite), or an
+// arrival on its way in its way out meets (meets) with no climb
+// restriction after departure clearing it (capClears). The last: before,
+// it lined up and waited on the runway, its take-off held (VECTOR.PRO
+// #132 c: KJFK DAL576 lined up on 22L for 10 minutes, "DLH1665 /
+// JBU1354 / JBU1801 on its way in"; LROP AFR107 on 26R the same).
+func lineUpHeldFor(priority, opposite, meets func() string, capClears func() bool) string {
+	if who := priority(); who != "" {
+		return "priority traffic " + who
+	}
+	if who := opposite(); who != "" {
+		return who + " landing on the other end"
+	}
+	if who := meets(); who != "" && !capClears() {
+		return who + " on its way in"
+	}
+	return ""
+}
+
+// afterDepartureClears reports whether afterDepartureCap would find a
+// climb restriction after departure that keeps departure it clear of the
+// arrivals' ways in; nothing set or said.
+func (cc *controlCenter) afterDepartureClears(g *airport.Graph, it *controlled) bool {
+	it.mu.Lock()
+	had := it.afterDepFt
+	it.mu.Unlock()
+	if had > 0 {
+		return cc.takeoffMeetsCapped(g, it, had) == ""
+	}
+	field := g.Layout.Altitude / 0.3048
+	for _, step := range afterDepartureSteps {
+		if cc.takeoffMeetsCapped(g, it, math.Ceil((field+step)/1000)*1000) == "" {
+			return true
+		}
+	}
+	return false
+}
 
 // afterDepartureCap is the lowest climb restriction after departure that
 // keeps departure it clear of the arrivals' ways in (feet MSL), given now

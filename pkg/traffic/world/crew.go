@@ -165,7 +165,12 @@ func (t *towers) crewDecides(icao string, list []traffic.RunwayUser, ours map[st
 		}
 		t.cc.log.printf("%-6s crew: going around — %s", cs, why)
 		it.say(traffic.GoingAroundFor(cs, why))
-		if !cleared && !nobody && blocker == "" {
+		// The player's error only on the player's tower: with the AI's
+		// tower working it, the AI gave no clearance (VECTOR.PRO #132 a:
+		// LOWI, the player on approach alone, -50 for EZY1972 the AI's
+		// tower never cleared), as finalSpacing charges approach's spacing
+		// only with approach staffed.
+		if !cleared && !nobody && blocker == "" && it.staffedNow(traffic.PosTower) {
 			t.cc.scoreNoLandingClearance(icao, cs)
 		}
 		go func() {

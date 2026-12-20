@@ -459,6 +459,7 @@ func (t *towers) tick(now time.Time) {
 			}
 		}
 		t.apply(k.icao, k.rwy, c, ours, rolling)
+		t.showTowerHeld(list, c, ours)
 		t.cc.vehicles().crossCleared(k.icao, c.Cross)
 		t.mu.Lock()
 		t.next[k.icao+" "+k.rwy] = c.NextArrival
@@ -1026,6 +1027,33 @@ func (t *towers) apply(icao, rwy string, c traffic.RunwayClearances, ours map[st
 	}
 }
 
+// showTowerHeld shows on ControlView.DepartHeld what the AI's tower holds
+// each of ours lined up on the runway of list for, not cleared for
+// take-off (c.Waiting); cleared, rolling or the player's, nothing. Before,
+// one held lined up said nothing (VECTOR.PRO #132 c: LROP AFR107 lined up
+// on 26R, "waits — DLH1988 / THY1346 / TVS1103 on its way in" in the log
+// only). A hold of the player's clearance or of its crew (departHeld,
+// lineUpHeld) is shown first.
+func (t *towers) showTowerHeld(list []traffic.RunwayUser, c traffic.RunwayClearances, ours map[string]*controlled) {
+	for _, u := range list {
+		it := ours[u.Callsign]
+		if it == nil || it.dep == nil || u.Arrival || u.Crossing {
+			continue
+		}
+		held := ""
+		if u.Phase == traffic.RunwayLinedUp && !u.LiningUp && !it.gates.Load() && !t.givenTakeoff(u.Callsign) {
+			held = c.Waiting[u.Callsign]
+		}
+		it.mu.Lock()
+		was := it.towerHeld
+		it.towerHeld = held
+		if was != held && it.departHeld == "" && it.lineUpHeld == "" {
+			it.view.DepartHeld = held
+		}
+		it.mu.Unlock()
+	}
+}
+
 // grantFresh: a clearance the runway controller granted no longer ago than
 // this (it decides every second) is still granted.
 const grantFresh = 2500 * time.Millisecond
@@ -1162,10 +1190,37 @@ func (t *towers) arrivalLanding(icao, rwy, tail string, takeoff bool) string {
 	// Not on it yet: not ahead of another of ours cleared before it and about
 	// to enter (VECTOR.PRO #118: EZY1391 and KLM276 told to line up 1.3 s
 	// apart, the first still holding short; both lined up).
-	cands := t.lineUpCands(t.cc.itemsAt(icao), g.Layout)
+	items := t.cc.itemsAt(icao)
+	cands := t.lineUpCands(items, g.Layout)
 	for _, c := range cands {
 		if c.it.Tail != tail && c.rwy == r.Name() && !c.at.IsZero() && c.near && c.held == "" {
 			return c.it.Tail
+		}
+	}
+	return enteringNow(items, g.Layout, r.Name(), tail)
+}
+
+// enteringNow is one of ours in items other than tail lining up or lined
+// up on runway rwy (by name) now, by its own state rather than the
+// towers' last look; "" none. Between two looks one that has just begun
+// to line up is neither holding short any more (lineUpCands) nor on the
+// runway yet in the users last seen: a line-up given then was taken onto
+// the runway it entered (VECTOR.PRO #132 d: LKPR 24, BAW503 lining up,
+// WZZ703 cleared 2 s later and lined up beside it; -100 for the
+// incursion 19 times).
+func enteringNow(items []*controlled, l *airport.Layout, rwy, tail string) string {
+	for _, it := range items {
+		if it.dep == nil || it.Tail == tail {
+			continue
+		}
+		it.mu.Lock()
+		v := it.view
+		it.mu.Unlock()
+		if v.Done || v.State != traffic.TaxiLiningUp.String() && v.State != traffic.TaxiLinedUp.String() {
+			continue
+		}
+		if own, ok := runwayOf(l, v.Runway); ok && own.Name() == rwy {
+			return it.Tail
 		}
 	}
 	return ""

@@ -1,6 +1,7 @@
 package traffic
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -31,5 +32,39 @@ func TestNoLineUpBehindLongInterval(t *testing.T) {
 		if c.LineUpBehindDeparting["TVS1109"] != "" {
 			t.Errorf("arrival on a %.0f NM final, %s to wait behind OKNRF: TVS1109 lined up behind it", nm, iv.Round(time.Second))
 		}
+	}
+}
+
+// TestNoLineUpWaitShortOfBacktrack (VECTOR.PRO #132 a, c): a departure
+// that backtracks to its threshold (LOWI 26) is told to line up and wait
+// only with the time its own line-up takes (RunwayUser.LineUpIn) before
+// the next arrival, not the plain LineUpWaitTime: lined up with too little
+// time, it could not go before the arrival, and the arrival could not be
+// cleared to land (SWR794 and EZY1972; AFR1371 lined up for 10 minutes).
+func TestNoLineUpWaitShortOfBacktrack(t *testing.T) {
+	now := time.Now()
+	given := 0
+	for nm := 6.0; nm <= 14; nm += 0.25 {
+		r := NewRunwayController(RunwayControllerOptions{})
+		// One just off before it, on another way out: its short interval
+		// runs, so it may only line up and wait.
+		ahead := dep("AUA1", "A320", RunwayRolling)
+		ahead.Route = "RTT2J"
+		r.Decide(now, []RunwayUser{ahead})
+		back := dep("SWR794", "BCS3", RunwayHoldingShort)
+		back.Backtracks, back.LineUpIn = true, 150*time.Second // a long backtrack
+		arr := final("EZY1972", nm)
+		c := r.Decide(now.Add(5*time.Second), []RunwayUser{back, arr})
+		if !slices.Contains(c.LineUp, "SWR794") || slices.Contains(c.Takeoff, "SWR794") {
+			continue
+		}
+		given++
+		need := back.LineUpIn + RunwayOccupancyIn(back.Wake, false, r.opts.Surface) + takeoffSaidIn + r.landMargin(&arr)
+		if arr.LandsIn() < need {
+			t.Errorf("EZY1972 on a %.2f NM final, landing in %s: SWR794 told to line up and wait, its backtrack, roll and margin %s", nm, arr.LandsIn().Round(time.Second), need.Round(time.Second))
+		}
+	}
+	if given == 0 {
+		t.Fatal("never told to line up and wait: the case is not tested")
 	}
 }

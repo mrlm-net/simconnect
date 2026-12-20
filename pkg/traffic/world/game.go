@@ -581,7 +581,16 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			}
 		}
 	}
-	// Wingtips on the ground.
+	// Wingtips on the ground: charged when the player moves one of the two
+	// into the other, as the runway incursion is charged only with one of
+	// the player's (VECTOR.PRO #132 b: LOWI, AFR1328 taxiing on the AI's
+	// ground past LOT250 boarding on the player's delivery, -50; TFFJ, two
+	// on the AI's ground with nobody staffed, -50). Never for a parked or
+	// boarding one: standing on its stand, it is nobody's to move.
+	byTail := make(map[string]ControlView, len(views))
+	for _, v := range views {
+		byTail[v.Tail] = v
+	}
 	var ground []Traffic
 	for _, t := range scan {
 		if t.OnGround && t.Span > 0 && !t.User {
@@ -592,7 +601,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 		for j := i + 1; j < len(ground); j++ {
 			a, b := ground[i], ground[j]
 			d := calc.HaversineMeters(a.Latitude, a.Longitude, b.Latitude, b.Longitude)
-			if d < a.Span/2+b.Span/2+gameSafeMarginM && (a.GroundKts > 1 || b.GroundKts > 1) &&
+			if d < a.Span/2+b.Span/2+gameSafeMarginM && groundSepCharged(a, b, byTail) &&
 				g.newConflict("sep", a.Tail, b.Tail, now) {
 				g.event(now, GameEventSeparation, -g.Rules.Separation, tailsOf(a.Tail, b.Tail), "separation lost on the ground: %s and %s %.0f m apart", a.Tail, b.Tail, d)
 			}
@@ -673,6 +682,33 @@ func (cc *controlCenter) gameEmergency(now time.Time, items []*controlled) {
 	if g.On {
 		g.event(now, GameEventEmergency, 0, tailsOf(it.Tail), "%s declared an emergency: %s (%s)", it.Tail, kind, traffic.EmergencyLevel(kind))
 	}
+}
+
+// groundSepCharged reports whether a and b, on the ground within their
+// wingtips' margin, are the player's to pay for (#132 b): one of them
+// moving under the player's control (ControlView.Manual) and the other
+// not on its stand (onStand).
+func groundSepCharged(a, b Traffic, views map[string]ControlView) bool {
+	movedBy := func(x, y Traffic) bool {
+		v, ok := views[x.Tail]
+		return ok && v.Manual && x.GroundKts > 1 && !standingOnStand(y, views)
+	}
+	return movedBy(a, b) || movedBy(b, a)
+}
+
+// standingOnStand reports whether t stands on its stand: one of ours parked,
+// boarding or not yet pushed (its view's state); one not ours standing
+// still (a parked aircraft of the field's, #132 b).
+func standingOnStand(t Traffic, views map[string]ControlView) bool {
+	v, ok := views[t.Tail]
+	if !ok {
+		return t.GroundKts <= 1
+	}
+	switch v.State {
+	case traffic.TaxiAwaitingPushback.String(), traffic.ArrivalParked.String(), "spawning":
+		return true
+	}
+	return false
 }
 
 // scoreNoLandingClearance costs a go-around for a landing clearance not

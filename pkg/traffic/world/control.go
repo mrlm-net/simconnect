@@ -229,6 +229,9 @@ type controlled struct {
 	// lineUpHeld: cleared onto the runway, its crew held short for this
 	// one on or entering it (guardLineUps, VECTOR.PRO #118). it.mu.
 	lineUpHeld string
+	// towerHeld: lined up on the AI's tower and not cleared for take-off,
+	// what the tower holds it for (showTowerHeld, VECTOR.PRO #132 c). it.mu.
+	towerHeld string
 	// approach: an arrival's STAR and approach points (the sequencer, #390).
 	approach []airport.LatLon
 	// atc is the position working it now (#416); atisSaid: its pilot has
@@ -525,6 +528,10 @@ type ControlView struct {
 	// LandHeld, DepartHeld: the player's landing, or line-up or take-off,
 	// clearance taken but not given, the runway not free: the aircraft it
 	// waits for (#1680, #1688). The player gives it again; "" none.
+	// DepartHeld too, lined up on the AI's tower and not cleared for
+	// take-off: what the tower holds it for, in the tower's words
+	// ("DLH1665 on its way in", "AUA1752 lands in 1m10s"; VECTOR.PRO
+	// #132 c).
 	LandHeld   string `json:"landHeld,omitempty"`
 	DepartHeld string `json:"departHeld,omitempty"`
 	// Turnaround: a departure on its stand, where it is in the end of its
@@ -1343,6 +1350,16 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 			if s, err = assignStand(alloc, req, use); err == nil {
 				cc.log.printf("%-6s arrival: stand %s beside a runway entry, no other fits", r.Tail, g.Layout.Parking[s].Label())
 			}
+		}
+		// An arrival's stand its runway has a way in to, or another: never
+		// one only to be refused when its taxi-in is planned (VECTOR.PRO
+		// #132 f: KJFK, "arrival DAL817 could not be spawned: airport: no
+		// route: node 252 to node 3298"; 8 of its 248 stands no runway
+		// reaches).
+		if r.Kind == "arrival" && err == nil {
+			s, err = reachableStand(alloc, req, use, s, r.Runway, func(s int) {
+				cc.log.printf("%-6s arrival: no way in from runway %s to stand %s, another", r.Tail, r.Runway, g.Layout.Parking[s].Label())
+			})
 		}
 		if err != nil {
 			return nil, err
@@ -5527,8 +5544,18 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 	switch {
 	case ev.dep != nil:
 		own := ev.dep.HoldingShortOf != "" && strings.Contains(ev.dep.HoldingShortOf, it.view.Runway)
-		// VFR leaving a field without a tower: no one to check in with (#1314).
+		// VFR leaving a field without a tower: no one to check in with
+		// (#1314). It leaves the tower all the same, as from a field with
+		// a station staffed, said by nobody: before, it stayed the tower's
+		// for good (VECTOR.PRO #132 g: TFFJ with nobody staffed, WIA1570
+		// and WIA643 "departing → complete" still with tower minutes on).
 		if _, nobody := it.cc.uncontrolled(it.ICAO); nobody && it.view.Rules == "VFR" && ev.dep.State == traffic.TaxiComplete {
+			if it.atc != "" && it.atc != traffic.PosDeparture {
+				_, freq := it.station(traffic.PosDeparture)
+				it.atc, it.handoffGiven, it.handoffDue = traffic.PosDeparture, false, ""
+				it.view.ATC, it.view.Frequency = string(traffic.PosDeparture), freq
+				it.offerHandoff()
+			}
 			return
 		}
 		pos = traffic.DeparturePosition(ev.dep.State, own)

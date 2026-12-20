@@ -103,3 +103,57 @@ func TestBacktrackPhrase(t *testing.T) {
 		t.Errorf("without %q", got)
 	}
 }
+
+// TestBacktrackLineUpLeft (VECTOR.PRO #132 a): at its holding point a
+// departure that backtracks tells the tower its whole line-up, the
+// backtrack and the turn round with it, not nothing (the tower then took a
+// minute, and the AI's tower let SWR794 enter LOWI 26 with EZY1972 2m46s
+// out, which it then could not clear to land). The time told is within a
+// quarter of the line-up flown.
+func TestBacktrackLineUpLeft(t *testing.T) {
+	for _, endName := range []string{"08", "26"} {
+		t.Run(endName, func(t *testing.T) {
+			g := lowiGraph(t)
+			ec := &eventClient{}
+			inj := NewInjector(ec)
+			ctl := NewTaxiController(NewFleet(ec), TaxiWithInjector(inj))
+			stand, err := g.Layout.ParkingIndex("14")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ctl.Start(TaxiRequest{Graph: g, Parking: stand, Runway: endName, Model: "FSLTL A320 Air France SL", Tail: "TVS1", HoldForRunway: true}); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			ctl.now = func() time.Time { return now }
+			ctl.Handle(assignedMsg(DefaultTaxiRequestBase+reqOffSpawn, 77))
+			inj.Handle(groundMsg(DefaultInjectRequestBase+1, 77, 1900, 12))
+			mon := DefaultTaxiRequestBase + reqOffMonitor
+			pos := g.Layout.Parking[stand].Position
+			frame := func() { now = now.Add(time.Second / 60); ctl.Handle(positionMsg(mon, 77, pos, 0, 0, true)) }
+			for i := 0; i < 60*60*30 && ctl.State() != TaxiHoldingShort; i++ {
+				frame()
+			}
+			if ctl.State() != TaxiHoldingShort {
+				t.Fatalf("state %v, not at the holding point", ctl.State())
+			}
+			told := ctl.LineUpLeft()
+			if told <= 60*time.Second {
+				t.Fatalf("backtrack line-up told %v: no more than the tower's plain minute", told)
+			}
+			start := now
+			ctl.ClearToLineUp()
+			for i := 0; i < 60*600 && ctl.State() != TaxiLinedUp; i++ {
+				frame()
+			}
+			if ctl.State() != TaxiLinedUp {
+				t.Fatalf("state %v, not lined up", ctl.State())
+			}
+			flown := now.Sub(start)
+			t.Logf("%s: told %v, flown %v", endName, told.Round(time.Second), flown.Round(time.Second))
+			if d := math.Abs(told.Seconds() - flown.Seconds()); d > flown.Seconds()/4 {
+				t.Errorf("told %v, flown %v", told.Round(time.Second), flown.Round(time.Second))
+			}
+		})
+	}
+}

@@ -99,6 +99,11 @@ func (t *towers) guardLineUps(icao string, l *airport.Layout, list func(rwy stri
 			continue
 		}
 		why[i] = t.runwayInWay(t.passedBy(c, list(c.rwy), l), c.it.Tail, false, c.back, true)
+		if why[i] == "" {
+			// Every one of ours lining up or lined up there, as it is now:
+			// not only those this look saw on it (#132 d).
+			why[i] = enteringNow(items, l, c.rwy, c.it.Tail)
+		}
 	}
 	// One at a time, decided for each runway at once: of ours cleared onto
 	// it and not held for anyone on it, one goes (firstOnto) and every
@@ -233,6 +238,9 @@ func (t *towers) preHold(it *controlled) {
 	list := t.users[it.ICAO+" "+r.Name()]
 	t.mu.Unlock()
 	who := t.runwayInWay(list, it.Tail, false, it.dep.Backtracks(), true)
+	if who == "" {
+		who = enteringNow(t.cc.itemsAt(it.ICAO), g.Layout, r.Name(), it.Tail) // since the last look (#132 d)
+	}
 	if who != "" {
 		t.holdLineUp(it, who)
 	}
