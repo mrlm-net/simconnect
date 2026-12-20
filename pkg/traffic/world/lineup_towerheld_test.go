@@ -2,7 +2,9 @@ package world
 
 import (
 	"testing"
+	"time"
 
+	"github.com/mrlm-net/simconnect/pkg/airport"
 	"github.com/mrlm-net/simconnect/pkg/traffic"
 )
 
@@ -77,5 +79,69 @@ func TestShowTowerHeld(t *testing.T) {
 	tw.showTowerHeld(list, c, ours)
 	if dep.view.DepartHeld != "AUA1752" {
 		t.Errorf("the player's hold overwritten: departHeld %q", dep.view.DepartHeld)
+	}
+}
+
+// entryDep is a departure cleared (or not) onto its runway, entering it
+// from an intersection.
+type entryDep struct {
+	departureCtl
+	at   time.Time
+	held *[]string
+}
+
+func (d entryDep) LineUpClearedAt() time.Time { return d.at }
+func (d entryDep) Backtracks() bool           { return false }
+func (d entryDep) HoldLineUp(who string)      { *d.held = append(*d.held, who) }
+
+// TestLineUpAgainstOneLiningUpNow (VECTOR.PRO #132 d, #118): LKPR 24,
+// BAW503 cleared and lining up since the towers' last look (that look
+// still saw it holding short), WZZ703 cleared to line up 2 s later: the
+// player's line-up is held for BAW503, so is the AI's (preHold), and the
+// crew's own look (guardLineUps) holds it short. Before, both lined up.
+func TestLineUpAgainstOneLiningUpNow(t *testing.T) {
+	w := New(Options{DataDir: t.TempDir()})
+	cc := newControlCenter(nil, w.st.core)
+	g, err := airport.BuildGraph(lkprLayout(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc.graph = func(string) (*airport.Graph, error) { return g, nil }
+	tw := newTowers(cc, nil)
+	cc.arrivalLanding = tw.arrivalLanding
+	t0 := time.Date(2026, 12, 19, 8, 24, 41, 0, time.UTC)
+	var held []string
+	first := &controlled{ID: 1, Tail: "BAW503", ICAO: "LKPR", Kind: "departure", cc: cc, dep: entryDep{at: t0, held: &held}, removed: make(chan struct{})}
+	first.view = ControlView{ID: 1, Tail: "BAW503", ICAO: "LKPR", Kind: "departure", Runway: "24", State: traffic.TaxiLiningUp.String(), OnGround: true}
+	second := &controlled{ID: 2, Tail: "WZZ703", ICAO: "LKPR", Kind: "departure", cc: cc, dep: entryDep{held: &held}, removed: make(chan struct{})}
+	second.view = ControlView{ID: 2, Tail: "WZZ703", ICAO: "LKPR", Kind: "departure", Runway: "24", State: traffic.TaxiHoldingShort.String(), OnGround: true, HoldingShortOf: "24"}
+	cc.items[1], cc.items[2] = first, second
+	// The towers' last look: BAW503 still at its holding point.
+	stale := []traffic.RunwayUser{
+		{Callsign: "BAW503", Phase: traffic.RunwayHoldingShort, End: "24", LineUpCleared: true},
+		{Callsign: "WZZ703", Phase: traffic.RunwayHoldingShort, End: "24"},
+	}
+	r, _ := runwayOf(g.Layout, "24")
+	tw.users = map[string][]traffic.RunwayUser{"LKPR " + r.Name(): stale}
+
+	if who := tw.arrivalLanding("LKPR", "24", "WZZ703", false); who != "BAW503" {
+		t.Errorf("the player's line-up of WZZ703: held for %q, want BAW503", who)
+	}
+	tw.preHold(second)
+	if second.lineUpHeld != "BAW503" || second.view.DepartHeld != "BAW503" {
+		t.Errorf("the AI's line-up of WZZ703: held for %q (view %q), want BAW503", second.lineUpHeld, second.view.DepartHeld)
+	}
+	// The crew's own look, cleared 2 s later, the users as last seen.
+	second.lineUpHeld, second.view.DepartHeld = "", ""
+	second.dep = entryDep{at: t0.Add(2 * time.Second), held: &held}
+	tw.guardLineUps("LKPR", g.Layout, func(string) []traffic.RunwayUser { return stale })
+	if second.lineUpHeld != "BAW503" {
+		t.Errorf("WZZ703's crew: held short for %q, want BAW503", second.lineUpHeld)
+	}
+	// BAW503 gone onto its roll: WZZ703 lines up.
+	first.view.State = traffic.TaxiDeparting.String()
+	tw.guardLineUps("LKPR", g.Layout, func(string) []traffic.RunwayUser { return nil })
+	if second.lineUpHeld != "" {
+		t.Errorf("BAW503 rolling: WZZ703 still held short for %q", second.lineUpHeld)
 	}
 }
