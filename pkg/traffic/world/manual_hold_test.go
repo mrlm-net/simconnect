@@ -1,6 +1,10 @@
 package world
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/mrlm-net/simconnect/pkg/traffic"
+)
 
 // holdArr records SetHoldForClearance.
 type holdArr struct {
@@ -36,3 +40,5 @@ func TestSetManualHold(t *testing.T) {
 		t.Errorf("not spawned gated: holds %v, want none", none)
 	}
 }
+
+func (holdArr) State() traffic.ArrivalState { return traffic.ArrivalAwaitingTaxi }
