@@ -779,7 +779,13 @@ func (s *scheduler) nearEntry(p airport.NavPoint) string {
 func (s *scheduler) Hold(f traffic.ManagedFlight, on bool) {
 	if it := s.cc.byTail(f.Callsign); it != nil && it.dep != nil {
 		it.mu.Lock()
-		it.groundStop = on
+		it.groundStop, it.groundStopWhy = on, ""
+		if on {
+			it.groundStopWhy = f.Note // the manager's reason ("departure queue …")
+		}
+		if !on && strings.HasPrefix(it.view.GroundHeld, "ground stop") {
+			it.view.GroundHeld = ""
+		}
 		it.mu.Unlock()
 		it.dep.HoldPushback(on)
 	}

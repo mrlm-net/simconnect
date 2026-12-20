@@ -226,6 +226,7 @@ func (it *controlled) answer(req string) {
 	// told once, and answers when the user is done.
 	// Its jetway home first (#572): ground answers once it is.
 	if req == "pushback" && it.jetwayHolds() {
+		it.view.GroundHeld = groundHeldJetway // said why (#122 VECTOR.PRO)
 		it.mu.Unlock()
 		it.cc.pending.later(it.cc.clock.Now().Add(5*time.Second), func() { it.askGround(req) })
 		return
@@ -236,6 +237,10 @@ func (it *controlled) answer(req string) {
 	if req == "pushback" && it.groundStop {
 		first := !it.spoken["ground stop"]
 		it.spoken["ground stop"] = true
+		it.view.GroundHeld = "ground stop"
+		if it.groundStopWhy != "" {
+			it.view.GroundHeld += ": " + it.groundStopWhy
+		}
 		it.mu.Unlock()
 		if first {
 			it.say(traffic.Transmission{Position: traffic.PosGround, Callsign: it.Tail, Intent: traffic.IntentStandby,
@@ -247,6 +252,7 @@ func (it *controlled) answer(req string) {
 	if req == "pushback" && it.cc.core.playerPushingNear(it.ICAO, it.view.Position, playerPushClearM) {
 		first := !it.spoken["standby push"]
 		it.spoken["standby push"] = true
+		it.view.GroundHeld = groundHeldPlayerPush
 		it.mu.Unlock()
 		if first {
 			it.say(traffic.Transmission{Position: traffic.PosGround, Callsign: it.Tail, Intent: traffic.IntentStandby,
@@ -255,7 +261,8 @@ func (it *controlled) answer(req string) {
 		it.cc.pending.later(it.cc.clock.Now().Add(15*time.Second), func() { it.askGround(req) })
 		return
 	}
-	it.spoken[req] = true // said here: the state change is not said again
+	it.view.GroundHeld = "" // answered: held for nothing
+	it.spoken[req] = true   // said here: the state change is not said again
 	for _, k := range impliedBy(req) {
 		it.spoken[k] = true
 	}
@@ -348,6 +355,18 @@ func (it *controlled) answer(req string) {
 	it.say(tx)
 	it.actAfterReadback(traffic.PosGround, req, func() error { return it.act(req, -1) })
 }
+
+// What ground holds a push for, said in ControlView.GroundHeld while it
+// does (#122 VECTOR.PRO: TNCM KLM217, LOWI LOT1844 asked for their push
+// for 10 minutes and more on the AI's ground with no reason shown). The
+// traffic held for is said with its call sign ("traffic passing behind:
+// …", "landing traffic to pass: …"), a ground stop with the schedule's
+// reason.
+const (
+	groundHeldJetway      = "its jetway retracting"
+	groundHeldPlayerPush  = "traffic pushing behind: the user aircraft"
+	groundHeldPassingWhat = "traffic passing behind: "
+)
 
 // pushAndStartShare is the share of crews that ask for the pushback and
 // the start-up in one call; the others ask for each on its own.

@@ -117,8 +117,12 @@ func levelOn(planned []traffic.RoutePoint, stopFt float64, climb bool) (float64,
 type resolutionView struct {
 	At time.Time `json:"at"`
 	traffic.Resolution
-	Said      string `json:"said"`
-	SafetyNet bool   `json:"safetyNet,omitempty"` // on a staffed station, the player too late (#1096)
+	// Said: the instruction as spoken. It shadows Resolution.Said (the
+	// speed given, Mach or IAS) in JSON, so that is served beside it as
+	// SaidSpeed (VECTOR.PRO #126).
+	Said      string            `json:"said"`
+	SaidSpeed traffic.SaidSpeed `json:"saidSpeed,omitzero"`
+	SafetyNet bool              `json:"safetyNet,omitempty"` // on a staffed station, the player too late (#1096)
 }
 
 func newConflictWatch(s *scheduler) *conflictWatch {
@@ -463,7 +467,7 @@ func (w *conflictWatch) tick(now time.Time, aircraft []traffic.TrackedAircraft) 
 				w.stopped[r.Callsign] = stoppedLevel{icao: icao, pos: pos, altFt: on, climb: up, other: otherOf(c, r.Callsign), planned: planned, since: w.s.cc.clock.Now(), net: net, atFt: r.AltFt}
 			}
 		}
-		w.done = append(w.done, resolutionView{At: now, Resolution: r, Said: said, SafetyNet: net})
+		w.done = append(w.done, resolutionView{At: now, Resolution: r, Said: said, SaidSpeed: r.Said, SafetyNet: net})
 		if len(w.done) > 50 {
 			w.done = w.done[len(w.done)-50:]
 		}

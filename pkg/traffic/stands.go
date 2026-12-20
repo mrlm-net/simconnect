@@ -645,7 +645,8 @@ func (a *StandAllocator) AssignNear(req StandRequirements, pos airport.LatLon, m
 	l := a.g.Layout
 	best, bestM := -1, maxMeters
 	a.mu.Lock()
-	for _, i := range l.SuitableStands(half) {
+	// Where it is seen standing: by the circle alone, however it got there.
+	for _, i := range l.StandsWithin(half) {
 		p := l.Parking[i].Position
 		if m := calc.HaversineNM(pos.Lat, pos.Lon, p.Lat, p.Lon) * 1852; m <= bestM && a.blockedBy(i, half, req.Owner) == "" {
 			best, bestM = i, m

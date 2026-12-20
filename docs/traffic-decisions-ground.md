@@ -163,7 +163,7 @@ The early-turn cost decides between two poses that are both aligned: the one alr
 
 ### When no pose is reachable
 
-A few stands have no reachable pose (for example remote stands far from a taxiway). They use the older plans in `departure_inject.go` (`choosePushback`, described in [Injected pushback](traffic-taxi.md#injected-pushback)). Their numbers:
+A few stands have no reachable pose (for example remote stands far from a taxiway). They use the older plans in `departure_inject.go` (`choosePushback`, described in [Injected pushback](traffic-taxi.md#injected-pushback)). So does a type over the span limit of every lane a pose lies on (LKPR: a B757 on A6, A7, B9 to B11 and C26 to C31, where B1, B2 and H1 take code C only). `PlanPush` returns that push too, marked `PlannedPush.Junction` (its main gear's way back, the nose and heading at its end, the taxi-out from the junction), and `ErrNoPushPose` only for a stand that faces out or where no push can be planned. Their numbers:
 
 | Rule | Value | Constant |
 |---|---|---|
@@ -390,7 +390,7 @@ Taxi routes come from a turn-aware Dijkstra search over (node, arrived-from) sta
 
 For example, a 90° turn from B1 onto H at a junction costs 50 + 40 = 90 m of taxiing. Going straight on where the name changes costs nothing. A 150° U-turn onto another taxiway at a junction costs 2000 + 90 + 40.
 
-**Fit.** With `HalfSpan` set, an edge is used only if its clearance is at least the half-span plus `DefaultWingtipMargin` (3 m). The aircraft's own stands do not count as obstacles. The edge is also refused if the taxiway's span limit is exceeded (`KnownTaxiwayMaxSpan`). If no route fits, the search runs again without the check and the route is marked `Tight`. A custom route (`Via`, `Taxiways`) returns `ErrTooNarrow` instead.
+**Fit.** With `HalfSpan` set, an edge is used only if its clearance is at least the half-span plus `DefaultWingtipMargin` (3 m). The aircraft's own stands do not count as obstacles. The edge is also refused if the taxiway's span limit is exceeded (`KnownTaxiwayMaxSpan`). If no route fits, the search runs again without the check and the route is marked `Tight`; that search prices each taxiway it joins whose span limit the aircraft exceeds at `OverLimitPenalty` (100 km of route), so the `Tight` route breaks the fewest published limits, then is the shortest (LKPR, a code D type to C24 from 06: B D J H H1, not B D J JO H H1). A custom route (`Via`, `Taxiways`) returns `ErrTooNarrow` instead.
 
 **Round aircraft in the way** (`RouteOptions.Occupied`, `occupied.go`). A departure cleared to push, pushing, or pushed back and waiting for its taxi takes a place on the taxiways: its push path still ahead, or where it stands (`TaxiController.Occupies`). A route search with `Occupied` refuses every edge that comes within both half-spans plus `DefaultWingtipMargin` (3 m) of one, since the two wings could not pass. If no route keeps clear, the search runs again without them and marks the route `Occupied`. The rule is the same at every airport; the span limits decide who has a way round.
 

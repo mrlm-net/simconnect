@@ -1359,6 +1359,16 @@ func (t *towers) forgetTail(tail string) {
 	delete(t.waiting, tail)
 }
 
+// leftRunways takes tail, gone, off every runway's users as last seen
+// (users), so nobody is held for it before the next look (#122).
+func (t *towers) leftRunways(tail string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for k, list := range t.users {
+		t.users[k] = slices.DeleteFunc(slices.Clone(list), func(u traffic.RunwayUser) bool { return u.Callsign == tail })
+	}
+}
+
 // crewGoAround marks tail's go-around given, its crew's own (#1681): the
 // tower does not send it round again; false when one was given already.
 func (t *towers) crewGoAround(tail string) bool {

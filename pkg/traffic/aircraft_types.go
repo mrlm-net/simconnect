@@ -80,7 +80,25 @@ var knownTypes = []typeSpec{
 		vapp: 140, pitch: 2.5, flarePitch: 5, flareFt: 35, tdFpm: -150, takeoff: toA330, brake: 2.0, taxi: 14, flaps: flapsAirbus, heavy: true},
 	{match: []string{"A333", "A338", "A339", "A330"}, Type: "A333", Category: CategoryJet, span: 60.3, length: 63.7, wheelbase: 25.4, cg: 5.4, tod: 2770,
 		vapp: 140, pitch: 2.5, flarePitch: 5, flareFt: 35, tdFpm: -150, takeoff: toA330, brake: 2.0, taxi: 14, flaps: flapsAirbus, heavy: true},
+	// Boeing 767-300 and MD-11 (VECTOR.PRO #131): span, length and wheelbase
+	// from the manufacturers' airport planning documents (Boeing D6-58328
+	// Rev K 2.2.2: 47.57, 54.94, 22.76 m; McDonnell Douglas MDC K0388 Rev F
+	// 2.2: 51.97, 61.6, 24.6 m, CF6-80C2D1F as the freighter fleets, and
+	// take-off field length 3.3.1: 3,140 m at 620,000 lb, standard day, sea
+	// level). No other figure is published there: the rest is a similar
+	// type's of this table, the 767 the B772's (a Boeing twin, the 777's flap
+	// detents), the MD-11 the B77L's (a heavy long-range freighter).
+	{match: []string{"B763", "767-300"}, Type: "B763", Category: CategoryJet, span: 47.57, length: 54.94, wheelbase: 22.76, cg: 5.6, tod: 3100,
+		vapp: 145, pitch: 2.5, flarePitch: 5, flareFt: 35, tdFpm: -150, takeoff: toB772, brake: 2.0, taxi: 14, flaps: flaps777, heavy: true},
+	{match: []string{"MD11", "MD-11"}, Type: "MD11", Category: CategoryJet, span: 51.97, length: 61.6, wheelbase: 24.6, cg: 5.6, tod: 3140,
+		vapp: 150, pitch: 2.5, flarePitch: 5, flareFt: 35, tdFpm: -150, takeoff: toB772, brake: 2.0, taxi: 14, flaps: flaps777, heavy: true},
 	// Narrowbodies.
+	// Boeing 757-200 (VECTOR.PRO #131): span, length and wheelbase from
+	// Boeing D6-58327 Rev H 2.2.1 (38.05, 47.32, 18.29 m, without winglets);
+	// the rest the B739's of this table (a Boeing narrowbody), none of it
+	// published in the planning document.
+	{match: []string{"B752", "757-200"}, Type: "B752", Category: CategoryJet, span: 38.05, length: 47.32, wheelbase: 18.29, cg: 3.5, tod: 2700,
+		vapp: 150, pitch: 1.5, flarePitch: 4.5, flareFt: 30, tdFpm: -130, takeoff: toB739, brake: 2.5, taxi: 15, flaps: flaps737},
 	{match: []string{"A21N", "A321NEO", "A321 NEO", "A321-NEO"}, Type: "A21N", Category: CategoryJet, span: 35.8, length: 44.5, wheelbase: 16.9, cg: 3.7, tod: 2200,
 		vapp: 138, pitch: 2.5, flarePitch: 5, flareFt: 30, tdFpm: -120, takeoff: toA321, brake: 2.5, taxi: 15, flaps: flapsAirbus},
 	{match: []string{"A321"}, Type: "A321", Category: CategoryJet, span: 35.8, length: 44.5, wheelbase: 16.9, cg: 3.7, tod: 2400,
