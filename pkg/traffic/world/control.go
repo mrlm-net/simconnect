@@ -5544,8 +5544,18 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 	switch {
 	case ev.dep != nil:
 		own := ev.dep.HoldingShortOf != "" && strings.Contains(ev.dep.HoldingShortOf, it.view.Runway)
-		// VFR leaving a field without a tower: no one to check in with (#1314).
+		// VFR leaving a field without a tower: no one to check in with
+		// (#1314). It leaves the tower all the same, as from a field with
+		// a station staffed, said by nobody: before, it stayed the tower's
+		// for good (VECTOR.PRO #132 g: TFFJ with nobody staffed, WIA1570
+		// and WIA643 "departing → complete" still with tower minutes on).
 		if _, nobody := it.cc.uncontrolled(it.ICAO); nobody && it.view.Rules == "VFR" && ev.dep.State == traffic.TaxiComplete {
+			if it.atc != "" && it.atc != traffic.PosDeparture {
+				_, freq := it.station(traffic.PosDeparture)
+				it.atc, it.handoffGiven, it.handoffDue = traffic.PosDeparture, false, ""
+				it.view.ATC, it.view.Frequency = string(traffic.PosDeparture), freq
+				it.offerHandoff()
+			}
 			return
 		}
 		pos = traffic.DeparturePosition(ev.dep.State, own)
