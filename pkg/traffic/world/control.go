@@ -1351,6 +1351,16 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 				cc.log.printf("%-6s arrival: stand %s beside a runway entry, no other fits", r.Tail, g.Layout.Parking[s].Label())
 			}
 		}
+		// An arrival's stand its runway has a way in to, or another: never
+		// one only to be refused when its taxi-in is planned (VECTOR.PRO
+		// #132 f: KJFK, "arrival DAL817 could not be spawned: airport: no
+		// route: node 252 to node 3298"; 8 of its 248 stands no runway
+		// reaches).
+		if r.Kind == "arrival" && err == nil {
+			s, err = reachableStand(alloc, req, use, s, r.Runway, func(s int) {
+				cc.log.printf("%-6s arrival: no way in from runway %s to stand %s, another", r.Tail, r.Runway, g.Layout.Parking[s].Label())
+			})
+		}
 		if err != nil {
 			return nil, err
 		}

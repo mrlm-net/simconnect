@@ -1,6 +1,8 @@
 package world
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
@@ -96,4 +98,25 @@ func assignStand(alloc *traffic.StandAllocator, req traffic.StandRequirements, u
 		}
 	}
 	return -1, err
+}
+
+// reachableStand is stand s, assigned to req.Owner for an arrival off
+// runway (an end), if runway has a way in to it (StandAllocator.TaxiIn),
+// else another assigned as assignStand does with s and every other
+// without one avoided, each told to skipped; an error when none is left.
+// Never a stand only to be refused when its taxi-in is planned
+// (VECTOR.PRO #132 f: KJFK, "arrival DAL817 could not be spawned:
+// airport: no route: node 252 to node 3298"; 8 of its 248 stands no
+// runway reaches).
+func reachableStand(alloc *traffic.StandAllocator, req traffic.StandRequirements, use string, s int, runway string, skipped func(int)) (int, error) {
+	for alloc.TaxiIn(runway, s) < 0 {
+		skipped(s)
+		alloc.ReleaseOwner(req.Owner)
+		req.Avoid = append(slices.Clone(req.Avoid), s)
+		var err error
+		if s, err = assignStand(alloc, req, use); err != nil {
+			return -1, fmt.Errorf("no stand runway %s has a way in to: %w", runway, err)
+		}
+	}
+	return s, nil
 }
