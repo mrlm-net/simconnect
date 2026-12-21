@@ -54,7 +54,7 @@ func TestTakeoffNotOfferedLiningUpBeforeArrival(t *testing.T) {
 	}
 	offeredOf := func(action string) bool {
 		tw.takeoffArrivals([]*controlled{dep}, func(string) *airport.Layout { return g.Layout })
-		return slices.Contains(dep.takeoffOffer([]string{"lineup", "takeoff", "abort"}), action)
+		return slices.Contains(dep.takeoffOffer([]string{"lineup", "lineupbehind", "takeoff", "abort"}), action)
 	}
 	offered := func() bool { return offeredOf("takeoff") }
 	arrival(140 * 70 / 3600.0) // 70 s out
@@ -90,6 +90,14 @@ func TestTakeoffNotOfferedLiningUpBeforeArrival(t *testing.T) {
 	if dep.view.DepartHeld != "" {
 		t.Errorf("CSA1416 12 NM out: departHeld %q still", dep.view.DepartHeld)
 	}
+	// Told to line up behind CSA1416: that is not offered again, and it
+	// waits for CSA1416 as told, not on the player.
+	tw.behind["TVS1292"] = behindClearance{arrival: "CSA1416", icao: "LKPR", rwy: "24"}
+	if offeredOf("lineupbehind") || dep.view.DepartHeld != "CSA1416" {
+		t.Errorf("told to line up behind CSA1416: offered again %v, departHeld %q", offeredOf("lineupbehind"), dep.view.DepartHeld)
+	}
+	delete(tw.behind, "TVS1292")
+	offeredOf("lineup")
 	dep.gates.Store(false)
 	if !offeredOf("lineup") || dep.departureHeld("lineup") {
 		t.Errorf("holding short, the arrival 12 NM out: line-up not offered or held (%q)", dep.view.DepartHeld)

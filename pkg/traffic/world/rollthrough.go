@@ -119,7 +119,11 @@ func (t *towers) takeoffArrivals(items []*controlled, layout func(string) *airpo
 		}
 		it.takeoffArr.Store(&takeoff)
 		it.lineUpArr.Store(&lineUp)
-		it.showArrivalHeld(takeoff, lineUp)
+		t.mu.Lock()
+		b, behind := t.behind[it.Tail]
+		t.mu.Unlock()
+		it.behindGiven.Store(behind)
+		it.showArrivalHeld(takeoff, lineUp, b.arrival)
 	}
 }
 
@@ -131,11 +135,17 @@ func (t *towers) takeoffArrivals(items []*controlled, layout func(string) *airpo
 // Before, the player was charged for a departure kept short by the very
 // rule that took "lineup" and "takeoff" off its offer. What it said is
 // taken back once the arrival is no longer in its way.
-func (it *controlled) showArrivalHeld(takeoff, lineUp string) {
+func (it *controlled) showArrivalHeld(takeoff, lineUp, behind string) {
 	it.mu.Lock()
 	defer it.mu.Unlock()
 	held := ""
-	if it.gates.Load() && it.view.State == traffic.TaxiHoldingShort.String() && takeoff != "" && lineUp != "" {
+	switch {
+	case !it.gates.Load() || it.view.State != traffic.TaxiHoldingShort.String():
+	case behind != "":
+		// Told by the player to line up behind it: waiting for that
+		// arrival as told, not on the player.
+		held = behind
+	case takeoff != "" && lineUp != "":
 		held = lineUp
 	}
 	switch {
@@ -208,5 +218,11 @@ func (t *towers) departureArrival(it *controlled, l *airport.Layout, action stri
 func (it *controlled) takeoffOffer(actions []string) []string {
 	held := func(p *string) bool { return p != nil && *p != "" }
 	takeoff, lineUp := held(it.takeoffArr.Load()), held(it.lineUpArr.Load())
-	return slices.DeleteFunc(actions, func(a string) bool { return a == "takeoff" && takeoff || a == "lineup" && lineUp })
+	// Told to line up behind an arrival already: not said again (the
+	// towers keep that clearance, the departure's controller does not
+	// know it; offered again, it was given every second, TNCM WIA682).
+	behind := it.behindGiven.Load()
+	return slices.DeleteFunc(actions, func(a string) bool {
+		return a == "takeoff" && takeoff || a == "lineup" && lineUp || a == "lineupbehind" && behind
+	})
 }

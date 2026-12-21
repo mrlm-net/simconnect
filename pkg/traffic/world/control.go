@@ -156,6 +156,9 @@ type controlled struct {
 	// arrHeldShown: the arrival showArrivalHeld put in view.DepartHeld,
 	// "" none (it.mu).
 	arrHeldShown string
+	// behindGiven: told to line up behind an arrival (towers' behind),
+	// as at the towers' last look.
+	behindGiven atomic.Bool
 	// finished: its controller is done (view.Done), read without it.mu;
 	// doneAt when.
 	finished atomic.Bool
