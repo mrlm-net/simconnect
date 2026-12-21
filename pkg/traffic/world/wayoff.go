@@ -81,10 +81,10 @@ func (cc *controlCenter) lookWayOff(it *controlled, p wayOffPlanner, items []*co
 		return l
 	}
 	if !(plan.EndTurn || plan.Backtrack) {
-		// Off by an exit ahead (#1719): that exit clear of where departures
-		// hold short already (one taxiing there stops short of it, the
-		// ground picture's way off); the apron not looked at.
-		l.exitOnly, l.occ = true, holdingTaken(it, items)
+		// Off by an exit ahead (#1719): that exit clear of where aircraft
+		// stand already (standingTaken; one taxiing there stops short of
+		// it, the ground picture's way off); the apron not looked at.
+		l.exitOnly, l.occ = true, standingTaken(it, items)
 		l.clear, l.apronClear = len(l.occ) == 0 || p.WayOffClear(l.occ), true
 		return l
 	}
@@ -202,7 +202,14 @@ func (cc *controlCenter) wayOffStale(it *controlled, from int, occ []airport.Occ
 	if it.standNow() != from {
 		return "given another stand"
 	}
-	if !sameTaken(occ, takenFor(it, cc.snapshotItems(), plainExit(it))) {
+	// Off by an exit ahead, what stands on its exits may have moved: it is
+	// looked at again a second later, and a clear look lets it land by its
+	// exit, so what was found holds till then. Otherwise a search for one
+	// there (each exit a route search) outlasted every next step of the
+	// queue it looked at, and none was ever put in place: at TFFJ an
+	// arrival landed by B, departures standing on it, never sent round
+	// (VECTOR.PRO #133).
+	if plain := plainExit(it); !plain && !sameTaken(occ, takenFor(it, cc.snapshotItems(), plain)) {
 		return "the departures have moved on"
 	}
 	return ""
@@ -316,6 +323,9 @@ func (cc *controlCenter) planWayOff(it *controlled, p wayOffPlanner, occ []airpo
 		}
 		rolls = plan.EndTurn
 	}
+	// aloft: not down yet, so it can still be sent round (read here, off
+	// the director's loop: over the link a round trip).
+	aloft := exitOnly && apply == nil && beforeTouchdown(it)
 	// take: over the link, the stand kept for it and the take still to come,
 	// off the director's loop (#1673): it and the plan read after it are a
 	// round trip each.
@@ -341,11 +351,25 @@ func (cc *controlCenter) planWayOff(it *controlled, p wayOffPlanner, occ []airpo
 		if apply == nil {
 			it.wayOffRetryAt.Store(cc.clock.Now().Add(wayOffRetry).UnixNano())
 			if exitOnly {
-				it.wayOffBlocked.Store(false) // its exit kept: looked at again
+				// Every exit it makes taken by one standing on it (standingTaken):
+				// landed, it would stand on the runway at its exit's mouth, and
+				// whoever stands there, or holds short behind, would wait for it
+				// (VECTOR.PRO #133, TFFJ). Not down yet, it is not cleared to
+				// land and the AI's tower sends it round while it can, as one
+				// rolling to the end (#1640); looked at again, it lands once an
+				// exit is clear. Down, it keeps its exit.
+				if !aloft {
+					it.wayOffBlocked.Store(false)
+					return nil
+				}
+				if !it.wayOffBlocked.Swap(true) {
+					cc.log.printf("%-6s ground: no exit off the runway clear of the traffic standing on it", tail)
+				}
 				return nil
 			}
-			// Sent round for a departure only where it rolls to the end
-			// (#1640); elsewhere it keeps its exit and is held short of.
+			// Back along the runway: sent round for a departure only where it
+			// rolls to the end (#1640); a backtrack keeps its exit and is
+			// held short of.
 			if !linked {
 				rolls = endTurns()
 			}

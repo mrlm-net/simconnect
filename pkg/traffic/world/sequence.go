@@ -1138,6 +1138,7 @@ func (q *sequences) tick(now time.Time) {
 	// of it, lining up, lined up) each get a gap in its arrivals. A runway
 	// for departures only has no arrivals to open one in.
 	waiting := map[key]int{}
+	backtrack := map[key]time.Duration{} // the longest line-up of those that backtrack
 	// A runway change: departures still going from the other end of a
 	// runway the arrivals now land on finish there (the user: the
 	// departures leave, the arrivals are given the spacing); by the arrival
@@ -1169,7 +1170,11 @@ func (q *sequences) tick(now time.Time) {
 		// it waits at the runway and the ones close in are fixed.
 		soon := v.State == "taxiing" && v.TaxiRemainingM > 0 && v.TaxiRemainingM <= departureGapLeadM
 		if atRunway || soon {
-			waiting[key{it.ICAO, v.Runway}]++
+			k := key{it.ICAO, v.Runway}
+			waiting[k]++
+			if it.dep.Backtracks() {
+				backtrack[k] = max(backtrack[k], it.dep.LineUpLeft())
+			}
 		}
 	}
 	for k, list := range feed {
@@ -1178,6 +1183,7 @@ func (q *sequences) tick(now time.Time) {
 		}
 		s := q.sequencer(k.icao, k.rwy)
 		s.SetDepartureSlots(q.heldSlots(now, k.icao+" "+k.rwy, waiting[k]))
+		s.SetDepartureBacktrack(backtrack[k])
 		s.SetPriorities(q.cc.core.prio.all()) // emergencies: number one (emergency.go)
 		s.SetNotBefore(maxTime(q.runwayChangeGap(now, k.icao+" "+k.rwy, against[k]), q.oppositeGap(now, k.icao+" "+k.rwy, opposite[k])))
 		if wx != nil {

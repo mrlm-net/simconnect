@@ -158,6 +158,7 @@ func (c *TaxiController) pushPoses(gear airport.LatLon) []pushPose {
 		limits = airport.KnownTaxiwayMaxSpan[g.Layout.ICAO]
 	}
 	span := 2 * c.halfSpan()
+	prof := c.profile()
 	leadIns := forkedLeadIns(g, gear, pushPoseReachMeters+300)
 	near := nearLanes(g, gear, pushPoseReachMeters+laneEndPoseMeters)
 	var poses []pushPose
@@ -182,7 +183,7 @@ func (c *TaxiController) pushPoses(gear airport.LatLon) []pushPose {
 			for x := -laneEndPoseMeters; x <= l; x += pushPoseStepMeters {
 				nose := offsetHeading(pa, h, x)
 				d := localDist(nose, gear)
-				if d > pushPoseReachMeters || x < 0 && acrossLane(near, nose, h, e.Name) {
+				if d > pushPoseReachMeters || x < 0 && acrossLane(near, nose, h, e.Name) || pastHolds(g, prof, nose, h, from, e.To) {
 					continue
 				}
 				if lane == "" {
@@ -199,6 +200,50 @@ func (c *TaxiController) pushPoses(gear airport.LatLon) []pushPose {
 	}
 	slices.SortFunc(poses, func(p, q pushPose) int { return cmp.Compare(p.lb, q.lb) })
 	return poses
+}
+
+// pastHolds reports whether an aircraft of prof whose nose gear stands at nose,
+// facing h on the lane from → to, reaches past a runway holding point
+// toward the runway with any of its body (nose gear, nose and tail end):
+// past a holding point at either end of the lane (Graph.PastHold), or
+// nearer a runway than all its holding points (Graph.NearerThanHolds). A
+// push never ends there: at TFFJ one from 2P was pushed onto B 3 m past
+// the holding point of 10/28, its tail 10 m off the runway's edge, then
+// taxied back to it; two others onto the runway itself (VECTOR.PRO #133).
+func pastHolds(g *airport.Graph, prof MotionProfile, nose airport.LatLon, h float64, from, to airport.NodeID) bool {
+	body := []airport.LatLon{
+		nose,
+		offsetHeading(nose, h, (pushNoseFactor-1)*prof.WheelbaseMeters),
+		offsetHeading(nose, h+180, prof.WheelbaseMeters+prof.TailMeters),
+	}
+	for _, p := range body {
+		if g.NearerThanHolds(p) || g.PastHold(from, p) || g.PastHold(to, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// crossesHolds reports whether a push from gear along pts passes inside a
+// runway's holding points (Graph.NearerThanHolds) where its stand is not:
+// at TFFJ one from 17N, north of 10/28, was pushed across the runway to a
+// lane south of it (VECTOR.PRO #133).
+func crossesHolds(g *airport.Graph, gear airport.LatLon, pts []airport.LatLon) bool {
+	if len(pts) == 0 || g.NearerThanHolds(gear) {
+		return false
+	}
+	// pts lie close together (pushTo samples its turns every half meter):
+	// one every pushPoseStepMeters and the last are looked at.
+	run := 0.0
+	for i := 1; i < len(pts); i++ {
+		if run += localDist(pts[i-1], pts[i]); run >= pushPoseStepMeters {
+			run = 0
+			if g.NearerThanHolds(pts[i]) {
+				return true
+			}
+		}
+	}
+	return g.NearerThanHolds(pts[len(pts)-1])
 }
 
 // Before the start of its line a pose's nose must not lie on another named
@@ -1236,7 +1281,7 @@ func (c *TaxiController) planPushPoseWith(radiusCost float64) bool {
 				continue
 			}
 			push := pathLen(pts)*pushCostFactor + radiusCost*(PushbackArcMeters-r)
-			if best != nil && push >= best.push {
+			if best != nil && push >= best.push || crossesHolds(g, gear, pts) {
 				continue
 			}
 			if off, ok := pushFits(pts, prof, pv, pushOffPavementWideMeters, base); ok {

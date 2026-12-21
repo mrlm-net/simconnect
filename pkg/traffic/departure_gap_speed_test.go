@@ -1,6 +1,9 @@
 package traffic
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // A departure gap behind a slower leader is set up wider by the closing
 // the speeds make, as the normal spacing is: it must still be there at the
@@ -31,5 +34,39 @@ func TestDepartureGapUnderTenMiles(t *testing.T) {
 	b := ApproachAircraft{Callsign: "CSA2", Wake: Wake{WakeMedium, RecatD}, FinalKts: 140}
 	if _, nm := s.departureGap(a, b, ApproachConditions{}, 1); nm > 8.5 {
 		t.Errorf("departure gap between two A320s %.1f NM", nm)
+	}
+}
+
+// TestDepartureGapBacktrack (VECTOR.PRO #133): a gap for a departure that
+// backtracks counts the leader off the runway and then the departure's
+// whole line-up (SetDepartureBacktrack), at least what the tower then
+// needs to let it go (its line-up, its take-off run, the clearance said
+// and the margin, before the follower lands); it never lines up behind a
+// landing arrival (#1680). Before, the gap counted LineUpBehindReady, the
+// tower the backtrack (about 1m45s at LOWI 26, v0.214.1), and no gap was
+// ever wide enough: at LOWI WZZ1228 held short 31 minutes with arrivals
+// landing in every gap made for it. Without one that backtracks the gap
+// is as before.
+func TestDepartureGapBacktrack(t *testing.T) {
+	a := ApproachAircraft{Callsign: "EZY1", Wake: Wake{WakeMedium, RecatD}, FinalKts: 140}
+	b := ApproachAircraft{Callsign: "EZY2", Wake: Wake{WakeMedium, RecatD}, FinalKts: 140}
+	dep := Wake{WakeMedium, RecatD}
+	const back = 105 * time.Second // LOWI 26's backtrack as the tower counted it (CHANGELOG 0.214.1)
+	plain := NewApproachSequencer("26", SequencerOptions{})
+	g0, nm0 := plain.departureGap(a, b, ApproachConditions{}, 1)
+	s := NewApproachSequencer("26", SequencerOptions{})
+	s.SetDepartureBacktrack(back)
+	g, nm := s.departureGap(a, b, ApproachConditions{}, 1)
+	tower := NewRunwayController(RunwayControllerOptions{})
+	need := a.occupancy(RunwaySurface(0)) + max(tower.opts.LineUpWaitTime, back) + RunwayOccupancyIn(dep, false, RunwaySurface(0)) + takeoffSaidIn + tower.opts.Margin
+	if g < need {
+		t.Errorf("gap for a backtracking departure %v (%.1f NM), the tower needs %v", g, nm, need)
+	}
+	if g <= g0 {
+		t.Errorf("gap for a backtracking departure %v not wider than for one lining up behind %v", g, g0)
+	}
+	s.SetDepartureBacktrack(0)
+	if g1, nm1 := s.departureGap(a, b, ApproachConditions{}, 1); g1 != g0 || nm1 != nm0 {
+		t.Errorf("none backtracking: gap %v (%.1f NM), want as before %v (%.1f NM)", g1, nm1, g0, nm0)
 	}
 }

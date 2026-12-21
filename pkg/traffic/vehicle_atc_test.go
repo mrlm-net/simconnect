@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/mrlm-net/simconnect/pkg/airport"
 )
 
 // fakeVehicleATC clears a request after asks calls and records them.
@@ -167,5 +169,59 @@ func TestVehicleAsksWhenNear(t *testing.T) {
 	}
 	if asked == 0 {
 		t.Fatal("no EGLL vehicle route with a gate far from its start")
+	}
+}
+
+// A vehicle starting beside a runway, inside its holding distance, on a
+// way that leaves it (a tug backing off the nose of one pushed out next
+// to the runway) asks no crossing and reports none vacated: it does not
+// cross the runway (VECTOR.PRO #133: at TFFJ the tug of each departure
+// pushed onto B asked to cross 10/28, was held at the nose while the
+// runway was busy, and the departure waiting for its tug never asked to
+// taxi). From the same place onto and across the runway it asks.
+func TestVehicleLeavingRunwaySideAsksNothing(t *testing.T) {
+	l := airportGraph(t, "LKPR").Layout
+	rw := l.Runways[0]
+	side := rw.Heading + 90
+	at := offsetHeading(rw.Center, side, rw.Width/2+VehicleHoldRunwayM/2) // inside the holding distance
+	if _, on := l.RunwayAt(at, VehicleHoldRunwayM); !on {
+		t.Fatalf("%s: start %.0f m off the centreline not inside the holding distance", rw.Name(), rw.Width/2+VehicleHoldRunwayM/2)
+	}
+	ways := []struct {
+		name string
+		to   airport.LatLon
+		asks bool
+	}{
+		{"backing off, away from the runway", offsetHeading(at, side, 2*VehicleHoldRunwayM), false},
+		{"across the runway", offsetHeading(at, side+180, rw.Width+2*VehicleHoldRunwayM), true},
+	}
+	for _, w := range ways {
+		t.Run(w.name, func(t *testing.T) {
+			path, err := NewGroundPath([]airport.LatLon{at, w.to}, tugProfile())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gs := vehicleGates(l, path); len(gs) == 0 || gs[0].Gate != GateRunway || gs[0].at >= vehicleGateStep {
+				t.Fatalf("gates %+v: want a runway gate where it starts", gs)
+			}
+			atc := &fakeVehicleATC{got: map[string]int{}} // each gate cleared as asked
+			y := &vehicleYield{self: 7}
+			y.SetATC(atc, l, "tug")
+			m := NewGroundMoverFrom(path, tugProfile(), localBearing(at, w.to), 0)
+			for i := 0; i < 5000 && !m.Pose().Arrived; i++ {
+				y.check(m)
+				m.Step(0.1)
+			}
+			if !m.Pose().Arrived {
+				t.Fatalf("not at the end of its way: %+v", m.Pose())
+			}
+			asked := atc.got[fmt.Sprintf("%s %s", GateRunway, rw.Name())] > 0
+			if asked != w.asks {
+				t.Errorf("asked to cross %s: %v, want %v", rw.Name(), asked, w.asks)
+			}
+			if vacated := len(atc.vacated) > 0; vacated != w.asks {
+				t.Errorf("reported vacated %v, want %v", atc.vacated, w.asks)
+			}
+		})
 	}
 }
