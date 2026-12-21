@@ -158,6 +158,7 @@ func (c *TaxiController) pushPoses(gear airport.LatLon) []pushPose {
 		limits = airport.KnownTaxiwayMaxSpan[g.Layout.ICAO]
 	}
 	span := 2 * c.halfSpan()
+	prof := c.profile()
 	leadIns := forkedLeadIns(g, gear, pushPoseReachMeters+300)
 	near := nearLanes(g, gear, pushPoseReachMeters+laneEndPoseMeters)
 	var poses []pushPose
@@ -182,7 +183,7 @@ func (c *TaxiController) pushPoses(gear airport.LatLon) []pushPose {
 			for x := -laneEndPoseMeters; x <= l; x += pushPoseStepMeters {
 				nose := offsetHeading(pa, h, x)
 				d := localDist(nose, gear)
-				if d > pushPoseReachMeters || x < 0 && acrossLane(near, nose, h, e.Name) || c.pastHolds(nose, h, from, e.To) {
+				if d > pushPoseReachMeters || x < 0 && acrossLane(near, nose, h, e.Name) || pastHolds(g, prof, nose, h, from, e.To) {
 					continue
 				}
 				if lane == "" {
@@ -201,7 +202,7 @@ func (c *TaxiController) pushPoses(gear airport.LatLon) []pushPose {
 	return poses
 }
 
-// pastHolds reports whether an aircraft whose nose gear stands at nose,
+// pastHolds reports whether an aircraft of prof whose nose gear stands at nose,
 // facing h on the lane from → to, reaches past a runway holding point
 // toward the runway with any of its body (nose gear, nose and tail end):
 // past a holding point at either end of the lane (Graph.PastHold), or
@@ -209,8 +210,7 @@ func (c *TaxiController) pushPoses(gear airport.LatLon) []pushPose {
 // push never ends there: at TFFJ one from 2P was pushed onto B 3 m past
 // the holding point of 10/28, its tail 10 m off the runway's edge, then
 // taxied back to it; two others onto the runway itself (VECTOR.PRO #133).
-func (c *TaxiController) pastHolds(nose airport.LatLon, h float64, from, to airport.NodeID) bool {
-	g, prof := c.req.Graph, c.profile()
+func pastHolds(g *airport.Graph, prof MotionProfile, nose airport.LatLon, h float64, from, to airport.NodeID) bool {
 	body := []airport.LatLon{
 		nose,
 		offsetHeading(nose, h, (pushNoseFactor-1)*prof.WheelbaseMeters),
