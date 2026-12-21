@@ -17,7 +17,9 @@ import (
 var ErrNotStandRoute = errors.New("traffic: taxi-in route must end at a parking spot")
 
 // RequiredRollout returns the distance from the landing threshold to where an
-// arriving aircraft has slowed to exitKts: touchdown at TouchdownMeters and
+// arriving aircraft has slowed to exitKts, as an airliner's exit is planned:
+// touchdown at exitTouchdownMeters (its usual point at the far end of its
+// spread, not the MSFS AI touchdown waypoint TouchdownMeters) and
 // TouchdownSpeedKts, then braking at RolloutDecel.
 func RequiredRollout(exitKts float64) float64 {
 	return exitReach{}.rollout(exitKts)

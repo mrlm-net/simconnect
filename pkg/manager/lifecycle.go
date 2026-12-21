@@ -200,15 +200,22 @@ func (m *Instance) discardLateConnect(eng lateConnector, done <-chan error) {
 // context, the configured engine options and the manager's logger; it
 // starts a new connection generation (connGen). m.mu must be held.
 func (m *Instance) newEngineLocked() *engine.Engine {
-	// Create engine options: start with manager's context, then add user options
-	opts := []engine.Option{engine.WithContext(m.ctx)}
-	opts = append(opts, m.config.EngineOptions...)
-	// Manager's logger always takes precedence over any logger in EngineOptions
+	m.connGen++
+	return engine.New(m.name, m.engineOptions()...)
+}
+
+// engineOptions are the configured engine options with the manager's context
+// and logger after them, so those two win over any in EngineOptions, as New
+// warns. Before, the context came first and an engine.WithContext in
+// EngineOptions replaced it: cancelling the manager's context did not stop
+// the engine.
+func (m *Instance) engineOptions() []engine.Option {
+	opts := append([]engine.Option{}, m.config.EngineOptions...)
+	opts = append(opts, engine.WithContext(m.ctx))
 	if m.config.Logger != nil {
 		opts = append(opts, engine.WithLogger(m.config.Logger))
 	}
-	m.connGen++
-	return engine.New(m.name, opts...)
+	return opts
 }
 
 // connectionLost is the simulator gone (its stream closed, #405): what

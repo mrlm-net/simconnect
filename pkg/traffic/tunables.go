@@ -112,8 +112,8 @@ const (
 	ParkedMeters = 15.0
 )
 
-// Default SimConnect IDs used by an ArrivalController: 4 definition IDs and
-// 4 request IDs from these bases.
+// Default SimConnect IDs used by an ArrivalController: definition IDs base+0
+// to base+7 (4 and 5 not used) and request IDs base+0 to base+4 (ArrivalWithIDs).
 const (
 	DefaultArrivalDefinitionBase uint32 = 7500
 	DefaultArrivalRequestBase    uint32 = 7600
@@ -189,9 +189,10 @@ const (
 // after the other once the tug has gone, before the taxi.
 const EngineStartTime = 30 * time.Second
 
-// Default SimConnect IDs used by an Injector: 10 definition IDs, 2 request
-// IDs per aircraft (up to injectMaxAircraft: aircraft and their tugs, 40+
-// aircraft at once, #370) and injectEventCount event IDs.
+// Default SimConnect IDs used by an Injector: 20 definition IDs (injDefPosition
+// to injDefWheels), 2 request IDs per aircraft (up to injectMaxAircraft:
+// aircraft and their tugs, 40+ aircraft at once, #370) and injectEventCount
+// event IDs.
 const (
 	DefaultInjectDefinitionBase uint32 = 7700
 	DefaultInjectRequestBase    uint32 = 7800
