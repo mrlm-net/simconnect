@@ -487,6 +487,7 @@ func (t *towers) tick(now time.Time) {
 		t.mu.Unlock()
 	}
 	t.rollThrough(now, items, layout) // the take-off offered rolling through (#1568)
+	t.takeoffArrivals(items, layout)  // nor from the holding point or lining up with an arrival too close (VECTOR.PRO #134 a)
 }
 
 // behind gives departure it a conditional line-up behind arrival (#509):
@@ -1351,6 +1352,11 @@ func (it *controlled) departureHeld(action string) bool {
 	rolling := state == traffic.TaxiDeparting.String() || state == traffic.TaxiComplete.String()
 	if it.cc.arrivalLanding != nil && !rolling {
 		busy = it.cc.arrivalLanding(it.ICAO, rwy, it.Tail, action == "takeoff")
+	}
+	// A take-off that could not be airborne ahead of the next arrival, at
+	// its line-up time now: not given, as not offered (VECTOR.PRO #134 a).
+	if busy == "" && action == "takeoff" && it.cc.takeoffArrival != nil && !rolling {
+		busy = it.cc.takeoffArrival(it)
 	}
 	it.mu.Lock()
 	it.departHeld, it.view.DepartHeld = busy, busy

@@ -288,6 +288,75 @@ func (r *RunwayController) lineUpFrom(u RunwayUser) time.Duration {
 	return max(u.LineUpIn, r.opts.LineUpTime)
 }
 
+// entryNM: how close an arrival may be for u to enter the runway from its
+// holding point. One that backtracks to its threshold is on the landing
+// path all the way: not with an arrival inside the landing clearance's
+// window (ClearToLandNM, #1680).
+func (r *RunwayController) entryNM(u RunwayUser) float64 {
+	if u.Backtracks && !u.Arrival {
+		return max(r.opts.MinArrivalNM, r.opts.ClearToLandNM)
+	}
+	return r.opts.MinArrivalNM
+}
+
+// arrivalBefore is the arrival of users on a final inside minNM, else the
+// next to land (RunwayUser.LandsIn) if it lands before occ from now and
+// the landing margin have run: its call sign and why; "" none.
+func (r *RunwayController) arrivalBefore(users []RunwayUser, occ time.Duration, minNM float64) (string, string) {
+	for _, u := range users {
+		if u.Phase == RunwayFinal && u.DistanceNM < minNM {
+			return u.Callsign, fmt.Sprintf("%s on a %.1f NM final", u.Callsign, u.DistanceNM)
+		}
+	}
+	next, at := -1, math.Inf(1)
+	for i, u := range users {
+		if u.Phase != RunwayFinal {
+			continue
+		}
+		if t := u.LandsIn().Seconds(); t < at {
+			next, at = i, t
+		}
+	}
+	if next < 0 {
+		return "", ""
+	}
+	a := users[next]
+	if at*float64(time.Second) < float64(occ+r.landMargin(&a)) {
+		return a.Callsign, fmt.Sprintf("%s lands in %s", a.Callsign, time.Duration(at*float64(time.Second)).Round(time.Second))
+	}
+	return "", ""
+}
+
+// TakeoffArrival is the arrival a take-off given now to u, holding short
+// of its runway or lining up (LiningUp) and ours, would not be airborne
+// ahead of by the rule the tower clears its own take-offs with (Decide):
+// the call, the line-up still to come (LineUpIn; the tower's LineUpTime
+// from the holding point when longer), the roll and the landing margin;
+// or one already inside the distance it may enter the runway with. Its
+// call sign and why; "" none, and none for u lined up (in a landing's way
+// already: the take-off only clears it). A take-off the tower would not
+// give is not the player's either (VECTOR.PRO #134 a: LKPR TVS1292 cleared
+// for take-off at the start of a 58 s line-up with CSA1416, cleared to
+// land, 57 s out; CSA1416 went around).
+func (r *RunwayController) TakeoffArrival(users []RunwayUser, u RunwayUser) (string, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var lineUp time.Duration
+	switch {
+	case u.Phase == RunwayHoldingShort && !u.Crossing:
+		lineUp = r.lineUpFrom(u)
+	case u.Phase == RunwayLinedUp && u.LiningUp:
+		lineUp = r.liningUpLeft(u)
+	default:
+		return "", ""
+	}
+	need := takeoffSaidIn + lineUp + RunwayOccupancyIn(u.Wake, false, r.opts.Surface)
+	if u.LineUpIn == 0 {
+		need += lineUpGoSlack
+	}
+	return r.arrivalBefore(slices.DeleteFunc(slices.Clone(users), func(v RunwayUser) bool { return v.Callsign == u.Callsign }), need, r.entryNM(u))
+}
+
 // RunwayController clears the users of one runway.
 type RunwayController struct {
 	opts RunwayControllerOptions
@@ -493,24 +562,12 @@ func (r *RunwayController) Decide(now time.Time, users []RunwayUser) RunwayClear
 	// its holding point. One that backtracks to its threshold is on the
 	// landing path all the way: not with an arrival inside the landing
 	// clearance's window (ClearToLandNM, #1680).
-	entryNM := func(u RunwayUser) float64 {
-		if u.Backtracks && !u.Arrival {
-			return max(r.opts.MinArrivalNM, r.opts.ClearToLandNM)
-		}
-		return r.opts.MinArrivalNM
-	}
+	entryNM := r.entryNM
 	// The next arrival lands after occ and the margin, and is not inside
 	// MinArrivalNM.
 	arrivalClear := func(occ time.Duration, minNM float64) string {
-		for _, u := range users {
-			if u.Phase == RunwayFinal && u.DistanceNM < minNM {
-				return fmt.Sprintf("%s on a %.1f NM final", u.Callsign, u.DistanceNM)
-			}
-		}
-		if nextArr*float64(time.Second) < float64(occ+r.landMargin(&nextArrUser)) {
-			return fmt.Sprintf("%s lands in %s", nextArrName, time.Duration(nextArr*float64(time.Second)).Round(time.Second))
-		}
-		return ""
+		_, why := r.arrivalBefore(users, occ, minNM)
+		return why
 	}
 	// intervalAfter is how long u waits behind ahead, a departure on the
 	// runway: what is left of it once ahead rolls, all of it before (live,

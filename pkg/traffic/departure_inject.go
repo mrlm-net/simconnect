@@ -2322,18 +2322,28 @@ func (c *TaxiController) ClearToTaxi() {
 
 // LineUpLeft is how long an injected departure still takes to line up: at
 // the holding point of its departure runway its whole way on (the entry
-// and the alignment; backtracking, the backtrack too, backtrackLeft), lining up what is left of it, at LineUpSpeedKts and
-// lineUpStartIn to move off; 0 when neither or not known (the tower then
-// takes RunwayControllerOptions.LineUpTime). The entries differ a lot
-// (offline LKPR: 66–83 s from the clearance to the roll at the
-// threshold, the tower counting 30 s).
+// and the alignment; backtracking, the backtrack too, backtrackLeft), at
+// LineUpSpeedKts and lineUpStartIn to move off; lining up, what is left of
+// its line-up path as its mover flies it (GroundMover.TimeTo: its speed
+// now, the path's speeds and turns); 0 when neither or not known (the
+// tower then takes RunwayControllerOptions.LineUpTime). The entries
+// differ a lot (offline LKPR: 66–83 s from the clearance to the roll at
+// the threshold, the tower counting 30 s). Lining up, what was left at
+// LineUpSpeedKts came short by a third in the turn at the end of a
+// backtrack (LOWI 26: 38 s told, 45 s flown) and the tower cleared a
+// take-off it could not roll before the arrival (VECTOR.PRO #134 a).
 func (c *TaxiController) LineUpLeft() time.Duration {
 	c.mu.Lock()
+	if c.state == TaxiLiningUp && c.mover != nil && c.alignDist > 0 {
+		// Lined up where the state machine says so (TaxiLiningUp); flown
+		// on a copy, outside the lock (a few ms).
+		mv, at := *c.mover, c.alignDist-0.5
+		c.mu.Unlock()
+		return mv.TimeTo(at, lineUpForecastMax)
+	}
 	defer c.mu.Unlock()
 	var m float64
 	switch {
-	case c.state == TaxiLiningUp && c.mover != nil && c.alignDist > 0:
-		m = math.Max(0, c.alignDist-c.mover.Pose().Distance)
 	case c.state == TaxiHoldingShort && c.last.HoldingShortOf == c.runway.Name() && c.mover != nil && c.route != nil && len(c.route.Nodes) > 0 && !c.Backtracks():
 		pose := c.mover.Pose()
 		pts := append([]airport.LatLon{NoseGear(pose.Position, pose.Heading, c.profile())}, c.entryPath()...)
@@ -2352,6 +2362,10 @@ func (c *TaxiController) LineUpLeft() time.Duration {
 
 // lineUpStartIn: a departure told to line up moves off this long after.
 const lineUpStartIn = 8 * time.Second
+
+// lineUpForecastMax: LineUpLeft forecasts a line-up no further ahead (a
+// mover stopped short of its line-up point by itself never gets there).
+const lineUpForecastMax = 10 * time.Minute
 
 // ClearToLineUp clears an injected departure holding short of the
 // departure runway to line up and wait.

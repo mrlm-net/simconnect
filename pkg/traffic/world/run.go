@@ -519,6 +519,13 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 	cc.landCleared = tw.landCleared
 	cc.runwayBusy = tw.runwayBusy
 	cc.arrivalLanding = tw.arrivalLanding
+	cc.takeoffArrival = func(it *controlled) string {
+		g, err := cc.graph(it.ICAO)
+		if err != nil {
+			return ""
+		}
+		return tw.takeoffArrival(it, g.Layout)
+	}
 	cc.departureCleared, cc.departuresAhead = tw.departureCleared, tw.departuresAhead
 	// A go-around is sequenced again (#394), and cleared to land again on
 	// its next approach (#486).
