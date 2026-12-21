@@ -153,6 +153,9 @@ type controlled struct {
 	// arrival a line-up given now would leave it lined up in the way of,
 	// "" none (VECTOR.PRO #134 a).
 	lineUpArr atomic.Pointer[string]
+	// arrHeldShown: the arrival showArrivalHeld put in view.DepartHeld,
+	// "" none (it.mu).
+	arrHeldShown string
 	// finished: its controller is done (view.Done), read without it.mu;
 	// doneAt when.
 	finished atomic.Bool

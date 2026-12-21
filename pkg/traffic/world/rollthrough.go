@@ -119,6 +119,30 @@ func (t *towers) takeoffArrivals(items []*controlled, layout func(string) *airpo
 		}
 		it.takeoffArr.Store(&takeoff)
 		it.lineUpArr.Store(&lineUp)
+		it.showArrivalHeld(takeoff, lineUp)
+	}
+}
+
+// showArrivalHeld says (ControlView.DepartHeld) the arrival a departure of
+// the player's holding short waits for when neither its line-up nor its
+// take-off may be given ahead of it (takeoffArrivals): it waits on that
+// arrival, not on the player, and is not charged the wait (game.go,
+// inWay), as a clearance the player gave and the engine held (#107).
+// Before, the player was charged for a departure kept short by the very
+// rule that took "lineup" and "takeoff" off its offer. What it said is
+// taken back once the arrival is no longer in its way.
+func (it *controlled) showArrivalHeld(takeoff, lineUp string) {
+	it.mu.Lock()
+	defer it.mu.Unlock()
+	held := ""
+	if it.gates.Load() && it.view.State == traffic.TaxiHoldingShort.String() && takeoff != "" && lineUp != "" {
+		held = lineUp
+	}
+	switch {
+	case held != "" && (it.view.DepartHeld == "" || it.view.DepartHeld == it.arrHeldShown):
+		it.view.DepartHeld, it.arrHeldShown = held, held
+	case held == "" && it.arrHeldShown != "" && it.view.DepartHeld == it.arrHeldShown:
+		it.view.DepartHeld, it.arrHeldShown = "", ""
 	}
 }
 

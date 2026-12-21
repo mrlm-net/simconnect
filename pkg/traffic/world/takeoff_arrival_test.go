@@ -76,7 +76,21 @@ func TestTakeoffNotOfferedLiningUpBeforeArrival(t *testing.T) {
 	if offeredOf("lineup") || !dep.departureHeld("lineup") || dep.view.DepartHeld != "CSA1416" {
 		t.Errorf("holding short, the arrival 115 s out: line-up offered or given (held %q)", dep.view.DepartHeld)
 	}
+	// The player's, held short by that rule: it waits on CSA1416, said so
+	// (departHeld, not charged as a wait on the player), until it is no
+	// longer in its way.
+	dep.gates.Store(true)
+	dep.departHeld, dep.view.DepartHeld = "", ""
+	offeredOf("lineup")
+	if dep.view.DepartHeld != "CSA1416" {
+		t.Errorf("the player's, held short for CSA1416: departHeld %q", dep.view.DepartHeld)
+	}
 	arrival(12)
+	offeredOf("lineup")
+	if dep.view.DepartHeld != "" {
+		t.Errorf("CSA1416 12 NM out: departHeld %q still", dep.view.DepartHeld)
+	}
+	dep.gates.Store(false)
 	if !offeredOf("lineup") || dep.departureHeld("lineup") {
 		t.Errorf("holding short, the arrival 12 NM out: line-up not offered or held (%q)", dep.view.DepartHeld)
 	}
