@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"sync"
+	"time"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
 	"github.com/mrlm-net/simconnect/pkg/engine"
@@ -289,6 +290,18 @@ func (s *SimObjectStairs) Fuelling() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.objectID != 0 && !s.done && s.arrive == nil && s.back == nil && s.away == nil
+}
+
+// ArriveIn is how long the stairs still take to drive in to the door
+// (GroundMover.TimeTo), traffic left out; limit when not within it; 0
+// there already or not driving in.
+func (s *SimObjectStairs) ArriveIn(limit time.Duration) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.arrive == nil {
+		return 0
+	}
+	return s.arrive.TimeTo(s.arrive.Path().Length()-0.5, limit)
 }
 
 // Clear reports that the stairs are away from the door: backed out, or

@@ -361,6 +361,18 @@ func (b *SimObjectBus) Fuelling() bool {
 	return b.objectID != 0 && !b.done && b.arrive == nil && b.away == nil
 }
 
+// ArriveIn is how long the bus still takes to drive in to its spot
+// (GroundMover.TimeTo), traffic left out; limit when not within it; 0
+// there already or not driving in.
+func (b *SimObjectBus) ArriveIn(limit time.Duration) time.Duration {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.arrive == nil {
+		return 0
+	}
+	return b.arrive.TimeTo(b.arrive.Path().Length()-0.5, limit)
+}
+
 // Clear reports that the bus is away from its spot: leaving, never came,
 // or gone.
 func (b *SimObjectBus) Clear() bool {
