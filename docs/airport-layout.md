@@ -9,7 +9,7 @@ section: "nav"
 
 `pkg/airport` turns SimConnect facility data into a typed model of an airport's ground layout (runways, parking stands, taxi points, taxi paths and taxiway names) and builds a routable taxi graph from it.
 
-The JSON shape of the layout and procedures is described in [data-model.openapi.yaml](data-model.openapi.yaml) (OpenAPI 3.1, schemas only).
+The JSON shape of the layout and procedures is described in [data-model.openapi.yaml](https://github.com/mrlm-net/simconnect/blob/main/docs/data-model.openapi.yaml) (OpenAPI 3.1, schemas only).
 
 ```go
 import "github.com/mrlm-net/simconnect/pkg/airport"
@@ -330,6 +330,7 @@ Not in the simulator's data: STAR altitude constraints at LKPR are empty (the AI
 | `PreferredRunways` | `KnownLimits` (LKPR 24, then 06; EGLL 27R, 27L) | none |
 | `MSAFt`, `NoReverseThrust` | `KnownLimits` (no reverse: EDDM, LOWW) | unknown / false |
 | `Tower` | `KnownLimits` (LKPR) | nil: the facility's tower position |
+| `GoAroundFt` | `KnownLimits` (LKPR 5000) | 0: the missed approach in the facility data |
 | `DeicingPads`, `Tugs`, `FuelTrucks`, `Stairs`, `GPUs`, `Buses`, `FollowMe` | `KnownLimits` | none / 0: sized by the stands |
 
 At LKPR the SIDs climb to 1700 ft on the runway heading first; the field is at about 1200 ft, so the hand-over stays at the 1500 ft floor. Pass the limits to `traffic.TaxiRequest.Airport` / `ArrivalRequest.Airport`, and `nav.RunwayLimitsFrom(lim)` gives the preferential runways to `nav.ActiveRunways` (or to a `nav.RunwaySelector`, which keeps the runway in use, see [Keeping the runway in use](nav-weather.md#keeping-the-runway-in-use)). `Graph.Apron(node)` reports a stand's junction with the taxilane, where `ApronMaxKts` applies.
@@ -362,7 +363,7 @@ The remaining misses are distinct strips on one line or crossing each other's co
 
 ## Seeing it on a map
 
-[`cmd/airport-map`](../cmd/airport-map) serves the layout on a Leaflet map with every feature's raw values and overlapping-stand highlighting. Setting up a new flight previews its route: a departure from stand to runway (full length or at an entry), an arrival from the runway exit to the stand with the vacate stop, and via points picked on the map. Run it with `-dump` to save an airport's raw records, and with `-file` to view them without the simulator. The Procedures panel draws the SIDs, STARs and approaches of a runway as charts do: pick one from the list to see its fixes (VOR, NDB, waypoint symbols), constraints, tracks and distances, direction arrows, and where a STAR ends in radar vectors.
+[`cmd/airport-map`](https://github.com/mrlm-net/simconnect/tree/main/cmd/airport-map) serves the layout on a Leaflet map with every feature's raw values and overlapping-stand highlighting. Setting up a new flight previews its route: a departure from stand to runway (full length or at an entry), an arrival from the runway exit to the stand with the vacate stop, and via points picked on the map. Run it with `-dump` to save an airport's raw records, and with `-file` to view them without the simulator. The Procedures panel draws the SIDs, STARs and approaches of a runway as charts do: pick one from the list to see its fixes (VOR, NDB, waypoint symbols), constraints, tracks and distances, direction arrows, and where a STAR ends in radar vectors.
 
 The sidebar has one tab per task: **Traffic** (new flights, aircraft cards with their clearances, the [ATC game](atc-game.md)), **Sequence**, **Schedule**, **Radio**, **Airport** (ATIS, tower, weather, airport info, procedures, VFR circuits and reporting points, de-icing pads) and **Map** (base map, panel position, layers such as live traffic, safe zones, overlapping and occupied stands). A Quick reference button opens a help dialog. Map buttons show the whole airport, your aircraft or the world view, open the layers, go full screen with the panel, and hide or show the panel.
 

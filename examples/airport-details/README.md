@@ -39,28 +39,36 @@ var airport = "LFPG"  // Paris Charles de Gaulle
 
 ```
 ⏳ Waiting for simulator to start...
-✅ Connected to SimConnect...
-📋 Requesting airport data for EDDM...
-
-🏢 Airport: Munich (EDDM)
-   Latitude: 48.3521°N
-   Longitude: 11.7861°E
-   Altitude: 1,487 ft
-   
-🅿️  Parking Places:
-   1. Gate A01 - Heading: 270° - Type: 0
-   2. Gate A02 - Heading: 270° - Type: 0
-   3. Gate B01 - Heading: 90° - Type: 1
-   
-🛣️  Taxi Paths: 47 paths configured
+✅ Connected to SimConnect, listening for messages...
+...
+🏗️  Received SIMCONNECT_RECV_ID_FACILITY_DATA message!
+  UserRequestId: 123
+  ...
+  Facility Data Type: Airport
+  Data:
+    Latitude: ...
+    ICAO: 'EDDM'
+    ...
+🏁 Received SIMCONNECT_RECV_ID_FACILITY_DATA_END message!
+Airport ref: lat=... lon=...
+Total Parking Places received: ...
+Total Taxi Paths received: ...
+Total Taxi Names received: ...
+Total Taxi Points received: ...
+🅿️  Parking 1: Name=..., Number=..., Heading=..., BiasX=..., BiasZ=..., N_Airlines=..., Lat=..., Lon=...
+🚖 Taxi Path 1: Type=..., Start=..., End=...
+🚖 Taxi Point 1: Type=..., Orientation=..., BiasX=..., BiasZ=...
+🚖 Taxi Name 1: Name='...'
 ```
+
+Each facility data packet prints its request IDs and type first; the totals and the lists come after the end message.
 
 ## Code Explanation
 
 ### Key APIs Used
 
-- **RequestFacilitiesList()** — Query airport facilities
-- **RequestFacilityData()** — Get detailed airport information
+- **AddToFacilityDefinition()** — Define the airport, parking, taxi path, taxi name and taxi point fields (definitions 3000–3004)
+- **RequestFacilityData()** — Request each definition for the airport
 - **SIMCONNECT_RECV_ID_FACILITY_DATA** — Parse multi-packet facility responses
 
 ### Airport Data Structure
@@ -109,8 +117,9 @@ case SIMCONNECT_RECV_ID_FACILITY_DATA:
 | Longitude | Float64 | Position in degrees |
 | Altitude | Float64 | Elevation in feet |
 | Parking Places | Array | Gate positions with headings and types |
-| Runways | Array | Runway configurations and surface types |
 | Taxi Paths | Array | Ground movement routes |
+| Taxi Points | Array | Points the taxi paths join, with their type |
+| Taxi Names | Array | Taxiway names |
 
 ## Use Cases
 

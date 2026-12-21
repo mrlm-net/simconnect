@@ -84,8 +84,8 @@ run, err := w.StartScenario(world.Scenario{
 | `spawn` | `Who` appears now |
 | `push` | `Who` is cleared to push back |
 | `goAround` | `Who` is sent around |
-| `hold` | `Who` holds at its STAR's hold (`On` false: leaves it) |
-| `runway` | `Runway` closed (`On` true) or open again; with `Kind` "hold" held a while instead, the runway in use kept; with `Use` made the runway in use ("" back to the wind) |
+| `hold` | `Who` holds at its STAR's hold (`On` false: leaves it); a named `Fix` is not supported yet and fails |
+| `runway` | `Runway` closed (`On` true or unset) or open again (`On` false); with `Kind` "hold" held a while instead, the runway in use kept; with `Use` true `Runway` is made the runway in use ("" back to the wind) |
 | `emergency` | `Who` declares an emergency of `Kind`, at `Level`; `On` false cancels it |
 | `say` | to `Who`: `cancelTakeoff`, `holdPosition`, `goAround`, `expectDelay` (`Args["minutes"]`) or `custom` (`Args["text"]` said as written, `Args["station"]` the unit) |
 | `camera` | camera shots on the cast |

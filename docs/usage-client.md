@@ -266,6 +266,9 @@ type AircraftPosition struct {
 }
 
 for msg := range client.Stream() {
+    if msg.Err != nil {
+        continue // dispatch error: no SIMCONNECT_RECV to read
+    }
     switch types.SIMCONNECT_RECV_ID(msg.DwID) {
     case types.SIMCONNECT_RECV_ID_SIMOBJECT_DATA:
         data := msg.AsSimObjectData()
@@ -302,6 +305,7 @@ The `Message` struct provides helper methods that cast the raw pointer to a type
 | `AsFacilityDataEnd()` | `FACILITY_DATA_END` | `*types.SIMCONNECT_RECV_FACILITY_DATA_END` |
 | `AsFacilityList()` | `AIRPORT_LIST`, `VOR_LIST`, `NDB_LIST` or `WAYPOINT_LIST` | `*types.SIMCONNECT_RECV_FACILITIES_LIST` |
 | `AsAirportList()` / `AsNDBList()` / `AsVORList()` / `AsWaypointList()` | the matching `*_LIST` | `*types.SIMCONNECT_RECV_AIRPORT_LIST` etc. |
+| `AsJetwayData()` | `JETWAY_DATA` | `*types.SIMCONNECT_RECV_JETWAY_DATA` |
 | `AsSimObjectAndLiveryEnumeration()` | `ENUMERATE_SIMOBJECT_AND_LIVERY_LIST` | `*types.SIMCONNECT_RECV_ENUMERATE_SIMOBJECT_AND_LIVERY_LIST` |
 | `AsEnumerateInputEvents()` | `ENUMERATE_INPUT_EVENTS` | `*types.SIMCONNECT_RECV_ENUMERATE_INPUT_EVENTS` |
 | `AsGetInputEvent()` | `GET_INPUT_EVENT` | `*types.SIMCONNECT_RECV_GET_INPUT_EVENT` |
@@ -311,7 +315,7 @@ The `Message` struct provides helper methods that cast the raw pointer to a type
 | `AsCameraStatus()` | `CAMERA_STATUS` | `*types.SIMCONNECT_RECV_CAMERA_STATUS` |
 | `AsCameraData()` | `CAMERA_DATA` | `(types.SIMCONNECT_DATA_CAMERA, bool)`: decoded, `false` instead of `nil` |
 
-The list messages (`AsAirportList`, `AsNDBList`, `AsVORList`, `AsWaypointList`, `AsEnumerateInputEvents`, `AsSimObjectAndLiveryEnumeration`) have an `Entries()` method that returns the entries following the header. The input event, flow event, CommBus and camera helpers are MSFS 2024 only: against MSFS 2020 they always return `nil`. There is no helper for the quit message (`SIMCONNECT_RECV_ID_QUIT`); the stream closes after it.
+The list messages (`AsAirportList`, `AsNDBList`, `AsVORList`, `AsWaypointList`, `AsJetwayData`, `AsEnumerateInputEvents`, `AsSimObjectAndLiveryEnumeration`) have an `Entries()` method that returns the entries following the header. The input event, flow event, CommBus and camera helpers are MSFS 2024 only: against MSFS 2020 they always return `nil`. There is no helper for the quit message (`SIMCONNECT_RECV_ID_QUIT`); the stream closes after it.
 
 ### Parsing Strings
 
@@ -551,6 +555,7 @@ The `EX1` variants of AI creation methods add a `livery` parameter:
 client.AICreateParkedATCAircraftEX1("Boeing 787-10 Asobo", "House", "N12345", "KSEA", ReqID)
 client.AICreateEnrouteATCAircraftEX1("Airbus A320 Neo Asobo", "Asobo", "UAL123", 0, "plan.pln", 0.5, false, ReqID)
 client.AICreateNonATCAircraftEX1("Cessna Skyhawk Asobo", "Blue", "N12345", initPos, ReqID)
+client.AICreateSimulatedObjectEX1("Generic Ground Vehicle", "", initPos, ReqID)
 ```
 
 ### EnumerateSimObjectsAndLiveries
@@ -724,7 +729,9 @@ client.FlightSave(
 
 Not covered above:
 
-- `SetSystemEventState`, `RequestNotificationGroup`, `RemoveClientEvent`, `RequestFacilitiesListEX1`, `UnsubscribeToFacilitiesEX1` — thin wrappers of the SimConnect functions of the same name.
+- `SetSystemEventState`, `RequestNotificationGroup`, `RemoveClientEvent`, `RequestFacilitiesListEX1`, `UnsubscribeToFacilities`, `UnsubscribeToFacilitiesEX1` — thin wrappers of the SimConnect functions of the same name.
+- Input groups (keys and joystick buttons mapped to client events): `MapInputEventToClientEvent`, `SetInputGroupPriority`, `SetInputGroupState`, `RemoveInputEvent`, `ClearInputGroup`.
+- `Engine.CallFor(sendID)` — the call an exception was raised for, with `engine.WithCallTrace()` ([Configuration](config-client.md#withcalltrace)).
 - `SubscribeToFlowEvent` / `UnsubscribeFromFlowEvent` — flow events (MSFS 2024), read with `msg.AsFlowEvent()`.
 - `engine.SystemStateFloat64(recv)` — the float value of a `SIMCONNECT_RECV_SYSTEM_STATE` reply.
 - `engine.PackWaypoints(wps)` and `engine.WaypointWireSize` — pack `SIMCONNECT_DATA_WAYPOINT` slices for `SetDataOnSimObject`.
@@ -811,12 +818,6 @@ func main() {
 }
 ```
 
-## See Also
-
-- [Client Configuration](config-client.md) — All configuration options
-- [Manager Usage](usage-manager.md) — Automatic connection lifecycle management
-- [Examples](../examples) — Working code samples
-
 ## CommBus (MSFS 2024)
 
 CommBus passes events with string data (usually JSON) between SimConnect clients, WebAssembly modules and JavaScript gauges or panels: an in-sim add-on can answer an app this way.
@@ -833,4 +834,10 @@ for msg := range client.Stream() {
 }
 ```
 
-`SIMCONNECT_COMM_BUS_BROADCAST_TO_*` says who a call reaches: `JS`, `WASM`, `SIMCONNECT` (other clients), `SIMCONNECT_SELF_CALL` (with `SIMCONNECT`, the caller too); `DEFAULT` is the first three. A subscribed event arrives as `SIMCONNECT_RECV_ID_COMM_BUS` (`Message.AsCommBus`, `CommBusData`); data too long for one message comes in parts, which `CommBusAssembler` joins. Checked live with a self call: 16 bytes and 9 KB, each back intact in one message.
+`SIMCONNECT_COMM_BUS_BROADCAST_TO_*` says who a call reaches: `JS`, `WASM`, `SIMCONNECT` (other clients), `SIMCONNECT_SELF_CALL` (with `SIMCONNECT`, the caller too); `DEFAULT` is the first three. A subscribed event arrives as `SIMCONNECT_RECV_ID_COMM_BUS` (`Message.AsCommBus`, `CommBusData`); data too long for one message comes in parts, which `CommBusAssembler` joins. Checked live with a self call: 16 bytes and 9 KB, each back intact in one message. `UnsubscribeToCommBusEvent(eventID)` ends a subscription.
+
+## See Also
+
+- [Client Configuration](config-client.md) — All configuration options
+- [Manager Usage](usage-manager.md) — Automatic connection lifecycle management
+- [Examples](../examples) — Working code samples

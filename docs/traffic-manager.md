@@ -103,7 +103,8 @@ Each Tick the manager looks at each airport the way the people there would. It p
 | Check | Sees | Advises |
 |---|---|---|
 | `CheckLandingFlow(gap, queue)` | The predicted landing of every arrival: ours, and other traffic arriving (ETA from distance and speed). | **Delay** a scheduled arrival that would land less than `gap` (3 min) behind the one before. One gap is doubled while `queue` (2) or more departures wait, and the weather on final (`ManagerOptions.Conditions`) stretches every gap: twice in low visibility, a third more on a contaminated runway ([Weather on final](traffic-separation.md#weather-on-final)). **Estimate** its ETA. |
-| `CheckGroundCongestion(max)` | Aircraft taxiing: our departures and arrivals, and other traffic. | **Hold** boarding departures on their stands while `max` (4) or more taxi: a ground stop. |
+| `CheckGroundCongestion(max)` | Aircraft taxiing: our departures and arrivals, and other traffic. | **Hold** boarding departures on their stands while `max` (`DefaultMaxTaxiing`, 8) or more taxi: a ground stop. |
+| `CheckDepartureQueue(max)` | Departures taxiing out, and the queue at each runway. | **Hold** boarding departures on their stands while `max` (`DefaultMaxDepartureQueue`, 6) or more taxi out, or the runway's queue is full ([Departure queue](traffic-world.md#departure-queue)). |
 | `CheckTurnaround(minGround)` | A turnaround's inbound aircraft: parked, or predicted to land. | **Estimate** the departure late when fewer than `minGround` (25 min) remain on the stand. |
 | `CheckStuck(after)` | How long a flight stays in one status. | **Remove** an aircraft that stopped making progress (e.g. taxiing 30 min). |
 

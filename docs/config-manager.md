@@ -56,10 +56,10 @@ The manager options are available both via the root `simconnect` package (unpref
 | `WithReconnectDelay(d)` <br> `manager.WithReconnectDelay(d)` | `time.Duration` | `30s` | Delay before reconnecting after disconnect |
 | `WithShutdownTimeout(d)` <br> `manager.WithShutdownTimeout(d)` | `time.Duration` | `10s` | Timeout for graceful shutdown of subscriptions |
 | `WithMaxRetries(n)` <br> `manager.WithMaxRetries(n)` | `int` | `0` (unlimited) | Maximum connection attempts before giving up |
-| `manager.WithReconnectMaxRetries(n)` | `int` | `-1` (use `MaxRetries`) | Attempt limit after a lost connection (`0` = unlimited) |
+| `WithReconnectMaxRetries(n)` <br> `manager.WithReconnectMaxRetries(n)` | `int` | `-1` (use `MaxRetries`) | Attempt limit after a lost connection (`0` = unlimited) |
 | `WithAutoReconnect(enabled)` <br> `manager.WithAutoReconnect(enabled)` | `bool` | `true` | Enable automatic reconnection on disconnect |
-| `manager.WithResubscribeOnReconnect(enabled)` | `bool` | `false` | Subscribe the application's pass-through subscriptions again on each new connection |
-| `manager.WithStallAfter(d)` | `time.Duration` | `5s` (`DEFAULT_STALL_AFTER`) | Silence while connected that counts as a stall (`OnStall`); below `0` turns stall detection off |
+| `WithResubscribeOnReconnect(enabled)` <br> `manager.WithResubscribeOnReconnect(enabled)` | `bool` | `false` | Subscribe the application's pass-through subscriptions again on each new connection |
+| `manager.WithStallAfter(d)` | `time.Duration` | `5s` (`DEFAULT_STALL_AFTER`) | Silence while connected that counts as a stall (`OnStall`); `0` uses the default, below `0` turns stall detection off |
 | `manager.WithStallPaused(fn)` | `func() bool` | `nil` | Reports the simulator paused, so a paused sim is not taken for a stalled one |
 | `WithSimStatePeriod(period)` <br> `manager.WithSimStatePeriod(period)` | `types.SIMCONNECT_PERIOD` | `SIMCONNECT_PERIOD_SIM_FRAME` | SimState data request frequency |
 
@@ -69,7 +69,7 @@ These options configure the underlying engine client:
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `WithBufferSize(size)` <br> `manager.WithBufferSize(size)` | `int` | `256` | Message buffer size for SimConnect |
+| `WithBufferSize(size)` <br> `manager.WithBufferSize(size)` | `int` | `256` | Capacity of the engine's message channel |
 | `WithDLLPath(path)` <br> `manager.WithDLLPath(path)` | `string` | `C:/MSFS 2024 SDK/...` | Path to SimConnect DLL |
 | `WithHeartbeat(freq)` <br> `manager.WithHeartbeat(freq)` | `engine.HeartbeatFrequency` | `engine.HEARTBEAT_6HZ` | Heartbeat frequency |
 | `WithEngineOptions(opts...)` <br> `manager.WithEngineOptions(opts...)` | `...engine.Option` | - | Pass any engine options directly |
@@ -421,9 +421,10 @@ User Application
     ├─► manager.WithReconnectDelay() ──► Manager only
     ├─► manager.WithShutdownTimeout() ─► Manager only
     ├─► manager.WithMaxRetries() ──────► Manager only
-    ├─► WithReconnectMaxRetries()        ► Manager
+    ├─► manager.WithReconnectMaxRetries() ► Manager only
     ├─► manager.WithAutoReconnect() ───► Manager only
-    ├─► WithResubscribeOnReconnect()     ► Manager
+    ├─► manager.WithResubscribeOnReconnect() ► Manager only
+    ├─► manager.WithStallAfter() / WithStallPaused() ► Manager only
     ├─► manager.WithSimStatePeriod() ──► Manager only (SimState request period)
     │
     └─► manager.WithBufferSize() ──────► Engine.BufferSize

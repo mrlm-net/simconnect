@@ -61,7 +61,7 @@ inj.Release(objectID)                   // unfreeze
 
 Other calls on a taken-over aircraft: `SetGear`, `HoldGearDown`, `SetFlaps`, `SetSpoilers`, `SetEngines(id, n, on)` and `SetThrottle(id, n, percent)` for engines 1 to n (at most 4). An injected aircraft's engines follow the throttle and are heard as they spool: the controllers set `TakeoffThrottlePct` (90 %) for the take-off roll, `ApproachThrottlePct` (45 %) on an injected final and idle from the flare. `SetModel(id, title)` tells the injector the aircraft's title: rolling at 30 kt or more after a few placements, it learns the height the sim rests that model at and uses it for every aircraft of that title in the air (`PlaceAir`), so lift-off and touchdown do not jump. Until then a model is taken to rest `RestAboveStaticShare` (8.5 %) of its static CG height higher.
 
-`Injector` uses 14 definition IDs, 2 request IDs per aircraft (up to 96 aircraft and tugs, see [Many aircraft](#many-aircraft)) and 10 event IDs from `DefaultInjectDefinitionBase` (7700), `DefaultInjectRequestBase` (7800) and `DefaultInjectEventBase` (7900); move them with `InjectorWithIDs`.
+`Injector` uses 20 definition IDs, 2 request IDs per aircraft (up to 96 aircraft and tugs, see [Many aircraft](#many-aircraft)) and 10 event IDs from `DefaultInjectDefinitionBase` (7700), `DefaultInjectRequestBase` (7800) and `DefaultInjectEventBase` (7900); move them with `InjectorWithIDs`.
 
 ## Pushback
 
@@ -168,9 +168,11 @@ Dozens of injected aircraft at once cost little CPU. The load is the message tra
 |---|---|
 | on the runway (lining up, take-off, landing roll, vacating) | every frame |
 | moving within `NearMeters` (8 km) of the viewer: the whole airport and its short finals | every frame |
-| moving within `MidMeters` (20 km) | every 2nd frame (`MidInterval`) |
-| moving farther away | every 4th frame (`FarInterval`, 15 Hz) |
-| standing still (on the stand, holding, lined up to wait) | every 30th frame (`StillInterval`, 2 Hz) |
+| moving within `MidMeters` (20 km) | every `MidInterval` + 1 frames: every frame by default (`MidInterval` 0) |
+| moving farther away | every `FarInterval` + 1 frames: every frame by default (`FarInterval` 0) |
+| standing still (on the stand, holding, lined up to wait) | every 30th frame (`StillInterval` 29, 2 Hz) |
+
+The defaults drive every moving aircraft every frame. Far aircraft once ran every 2nd and 4th frame, but seen from the tower or a drone a climb-out then stepped (live, LKPR 2026-10-13); set `MidInterval` and `FarInterval` to thin them again.
 
 An aircraft speeds up at once, but only slows down after asking for fewer frames for `SlowerAfter` (2 s). The tug driving in, and the seconds before the push, count as moving. Standing still, an aircraft reacts to a clearance or to traffic ahead within half a second.
 

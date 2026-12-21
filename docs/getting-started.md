@@ -12,7 +12,7 @@ This guide walks you through installing the library, connecting to Microsoft Fli
 ## Prerequisites
 
 - **Windows only.** SimConnect is a Windows-native DLL. The library will not compile on other platforms.
-- **Go 1.27+**
+- **Go 1.27.4+**
 - **Microsoft Flight Simulator 2020 or 2024** installed and running when you test your add-on.
 - **SimConnect.dll** — from the MSFS SDK. By default the library loads `C:/MSFS 2024 SDK/SimConnect SDK/lib/SimConnect.dll`. Pass `simconnect.ClientWithDLLPath(...)` to use another path, or `simconnect.ClientWithAutoDetect()` to search the `SIMCONNECT_DLL` variable, the SDK root variables and common SDK installation paths.
 

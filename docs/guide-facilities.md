@@ -364,7 +364,7 @@ const AirportSubReqID = 5000
 client.SubscribeToFacilities(types.SIMCONNECT_FACILITY_LIST_AIRPORT, AirportSubReqID)
 ```
 
-Responses arrive as `SIMCONNECT_RECV_ID_AIRPORT_LIST` messages. Handle them with `msg.AsAirportList()`.
+Responses arrive as `SIMCONNECT_RECV_ID_AIRPORT_LIST` messages. Handle them with `msg.AsAirportList()`. `UnsubscribeToFacilities(listType)` ends the subscription.
 
 ### SubscribeToFacilitiesEX1
 
@@ -448,7 +448,7 @@ gates := []int32{0, 1, 2}
 client.RequestJetwayData("EGLL", uint32(len(gates)), &gates[0])
 ```
 
-Jetway responses arrive as `SIMCONNECT_RECV_ID_JETWAY_DATA` messages (`types.SIMCONNECT_RECV_JETWAY_DATA`, packed `SIMCONNECT_JETWAY_DATA` entries of `types.JetwayDataSize` 160 bytes). There is no `As*` helper for them; cast `msg.SIMCONNECT_RECV` to `*types.SIMCONNECT_RECV_JETWAY_DATA` and read the entries with its `Entries()` (or `types.DecodeJetwayData` for one), never by casting the entries. For jetway records inside an airport, add `NewJetwayFacilityDataset()` to a `RequestFacilityData` definition instead; those arrive as `FACILITY_DATA` messages with `Type` equal to `SIMCONNECT_FACILITY_DATA_JETWAY`.
+Jetway responses arrive as `SIMCONNECT_RECV_ID_JETWAY_DATA` messages (`types.SIMCONNECT_RECV_JETWAY_DATA`, packed `SIMCONNECT_JETWAY_DATA` entries of `types.JetwayDataSize` 160 bytes). `msg.AsJetwayData()` returns the message as `*types.SIMCONNECT_RECV_JETWAY_DATA` (nil for another message); read the entries with its `Entries()` (or `types.DecodeJetwayData` for one), never by casting the entries. For jetway records inside an airport, add `NewJetwayFacilityDataset()` to a `RequestFacilityData` definition instead; those arrive as `FACILITY_DATA` messages with `Type` equal to `SIMCONNECT_FACILITY_DATA_JETWAY`.
 
 ## Filters
 
@@ -519,6 +519,7 @@ The `engine.Message` struct exposes these facility-related cast methods:
 | `AsVORList()` | `*SIMCONNECT_RECV_VOR_LIST` | VOR enumeration batches |
 | `AsNDBList()` | `*SIMCONNECT_RECV_NDB_LIST` | NDB enumeration batches |
 | `AsWaypointList()` | `*SIMCONNECT_RECV_WAYPOINT_LIST` | Waypoint enumeration batches |
+| `AsJetwayData()` | `*SIMCONNECT_RECV_JETWAY_DATA` | Jetway batches from `RequestJetwayData` |
 
 Each method returns `nil` if the message type does not match, so nil-checking is safe in a type-switch fallthrough path.
 

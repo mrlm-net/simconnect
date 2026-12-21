@@ -301,6 +301,10 @@ func main() {
 			if !ok {
 				return
 			}
+			if msg.Err != nil { // dispatch error: no SIMCONNECT_RECV to read
+				fmt.Println("stream error:", msg.Err)
+				continue
+			}
 			switch types.SIMCONNECT_RECV_ID(msg.DwID) {
 			case types.SIMCONNECT_RECV_ID_CLIENT_DATA:
 				cd := msg.AsClientData()

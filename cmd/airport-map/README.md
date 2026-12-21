@@ -27,14 +27,7 @@ It builds against the library in the checkout through a Go workspace, which is n
 go work init . ./cmd/airport-map ./cmd/simvar-cli
 ```
 
-Its `go.mod` has no `replace` and requires a released library, so it installs with no checkout:
-
-```bash
-go install github.com/mrlm-net/simconnect/cmd/airport-map@latest
-airport-map -icao LKPR
-```
-
-The web UI is built in; the voice looks for `bin/piper/piper.exe` next to the executable; without `-airways` flight plans fly direct. Releasing: tag the library (vX), bump this require to vX, then tag that commit `cmd/airport-map/vX`: `@latest` installs the tagged map, which builds against a released library (main is often ahead of the last release).
+Its `go.mod` has no `replace` and requires an older released library, and the map is not tagged with every library release, so always run it from a checkout through the workspace, not with `go install`. The web UI is built in; the voice looks for `bin/piper/piper.exe` (see `-piper`). The airways around each loaded airport are read from the simulator whether `-airways` is given or not.
 
 Open <http://127.0.0.1:8080/?icao=LKPR>. Click the airport at the top left and type another ICAO code to load it; **↻** fetches it again from the simulator.
 
@@ -49,9 +42,16 @@ Open <http://127.0.0.1:8080/?icao=LKPR>. Click the airport at the top left and t
 | `-piper` | `bin/piper/piper.exe` | piper executable for the voice (see [Voice](#voice)) |
 | `-voices` | | Folder of piper voice models; empty: voice-goio's user data folder |
 | `-accents` | `false` | Controllers speak English with their airport's accent (the country's voice model on English phonemes); off until those models are trained for English |
-| `-airways` | `pkg/nav/testdata/LKPR-airways.json` | Airway graph for flight plans (see [`spike-airways`](../../examples/spike-airways)); `""` for direct routes |
+| `-airways` | `pkg/nav/testdata/LKPR-airways.json` | Airway graph for flight plans (see [`spike-airways`](../../examples/spike-airways)); the airways around each loaded airport are read from the simulator and added either way |
+| `-airspace` | `D` | Class of the managed airports' control zones for the VFR rules: `C`, `D`, `E` or `G` |
+| `-token` | | Network play: the token another device needs to control the traffic (`auto`: a random one; `""`: none needed) |
+| `-view-token` | | Network play: a token to watch only, as a spectator (`auto`: a random one) |
+| `-scenes` | | Directory of camera scenes (`*.json`), read on every play; the built-in ones otherwise |
+| `-split` | `false` | Run the traffic split in this process: an actuator on the simulator and a director taking the decisions, linked as across a network |
+| `-pprof` | | Serve the Go profiler on this address (e.g. `127.0.0.1:6060`) |
+| `-pprof-locks` | `false` | With `-pprof`, also profile locks and blocking (short runs only: it has frozen the Go runtime) |
 
-The map page loads Leaflet from cdnjs and map tiles from OpenStreetMap and Esri, so the browser needs internet access.
+The map page loads Leaflet from cdnjs, its fonts from Google Fonts and map tiles from OpenStreetMap and Esri, so the browser needs internet access.
 
 A tour with more screenshots is in [Examples](../../docs/examples.md).
 
@@ -127,8 +127,9 @@ Every runway in use has an approach sequencer and a tower ([Airborne Separation]
 - On dependent parallel approaches, each final also keeps 2 NM diagonally from the arrivals on the adjacent final.
 - After a runway change, only flights on a runway no longer in use move.
 
+The sequence and the tower:
 
-- **Landing sequence:** the landing order with wake spacing that follows the weather. Delays are absorbed by speed, then path stretching on the STAR, then a hold at the STAR's hold fix on a stack; the sequencer releases the holds.
+- **Landing sequence:** the landing order with wake spacing that follows the weather. Delays are absorbed by speed, then path stretching on the STAR (a longer downwind or a dog-leg). A delay never sends an arrival to a hold: holds are for emergencies, weather and closures, and the sequencer releases them.
 - **Controls** in the Sequence section: ▲▼ change the order (kept), ⤳ direct to the final, 🐢 lose another minute, ⟳ hold, ⏵ leave the hold, ↺ go around.
 - **Tower:** line-up, take-off and crossing clearances when the runway is free, the interval after the last departure has passed and the next arrival is far enough out.
 - **Separation:** every airborne pair under 5 NM and 1000 ft is logged; pairs predicted to come that close get the least disturbing change to one of our en route aircraft (speed, level or a heading), said as ATC would.
@@ -157,7 +158,7 @@ The page uses these; scripts and tests can too.
 | `GET /api/airportinfo?icao=XXXX` | The airport, weather at the user aircraft, runway in use and ATIS |
 | `GET /api/procedures?icao=XXXX` | SIDs, STARs and approaches with their paths |
 | `GET /api/aircraft` | User aircraft position, or `204` when unavailable |
-| `GET /api/traffic` | Every aircraft within 20 km of the user aircraft: title, tail, AI state, position, height, speeds, heading, on-ground, gear, `user` flag |
+| `GET /api/traffic` | Every aircraft within 200 km of the user aircraft (`traffic.MaxScanRadiusMeters`, SimConnect's maximum): title, tail, AI state, position, height, speeds, heading, on-ground, gear, `user` flag |
 | `GET /api/world` | The traffic picture: centre, radius, airports in range, every tracked aircraft |
 | `POST /api/world` | Set the picture's centre (`follow`, `icao` or `lat`/`lon`) and `radiusNM` |
 | `POST /api/world/remove` | `{"objectId":N}`: remove an aircraft that is not ours |

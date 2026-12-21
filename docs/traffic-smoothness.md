@@ -31,7 +31,7 @@ Probes that poll the simulator disturb what they measure. Asking for jetway data
 
 ### Benchmarks: the work behind a frame
 
-`pkg/traffic/smoothness_bench_test.go` measures the work the connection's goroutine does, at LKPR, without a simulator:
+`pkg/traffic/smoothness_bench_test.go` measures the work the connection's goroutine does, at LKPR, without a simulator. `BenchmarkDepartureTaxiFrame` is in `pkg/traffic/detail_test.go` and `BenchmarkAssignStandArrival` in `pkg/traffic/world/spawn_bench_test.go`:
 
 | Benchmark | What it is |
 |---|---|

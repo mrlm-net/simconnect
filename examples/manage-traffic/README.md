@@ -2,26 +2,24 @@
 
 ## Overview
 
-This comprehensive example demonstrates advanced AI traffic management, including spawning parked and in-flight aircraft, assigning flight plans, updating aircraft positions, and controlling AI behavior. It shows how to create realistic traffic scenarios and manipulate aircraft state in real-time.
+This example drives AI traffic with raw SimConnect calls, without `pkg/traffic`. At LKPR it parks non-ATC aircraft at gates and sends one departure from its gate through pushback and taxi to take-off on waypoints routed over the airport's own taxi graph. It also writes the taxi data it read as CSV and GPX files.
 
 ## What It Does
 
-1. **Loads configuration** — Reads `dataset.json` file containing aircraft definitions
-2. **Connects to simulator** — Establishes connection with automatic reconnection
-3. **Spawns parked aircraft** — Creates aircraft at airport gates with parking clearances
-4. **Spawns IFR aircraft** — Launches aircraft in flight with assigned flight plans
-5. **Assigns flight plans** — Associates procedural flight plans to aircraft
-6. **Tracks aircraft** — Monitors position, speed, heading, and other telemetry
-7. **Updates positions** — Moves and manipulates aircraft state dynamically
-8. **Handles lifecycle** — Manages creation, movement, and removal of AI traffic
+1. **Connects to the simulator** — Retries every 2 seconds; reconnects 5 seconds after the simulator goes away
+2. **Reads the airport** — Facility definitions for the airport, parking spots, taxi paths, taxi points, runways and taxi names of `icao` (LKPR, a constant at the top of `main.go`)
+3. **Prints and saves the taxi network** — The `TAXI_NAME` index table, each taxiway's nodes and extent, the taxiways near the departure gate; `taxi_points.csv`, `taxi_paths.csv` and one `taxiway-<name>.gpx` per named taxiway
+4. **Parks aircraft** — `AICreateNonATCAircraftEX1` at the first `maxGates` (5) gates with a number, model `FSLTL A320 Air France SL`
+5. **Spawns a departure** — At gate number 10 (`deptGateNumber`; another gate when there is none), facing the terminal
+6. **Routes it** — Builds the taxi graph, finds the hold-short node for the runway, and routes gate → runway with Dijkstra; the route is written to `route-gate<N>.gpx`
+7. **Flies it** — `AIReleaseControl`, then the waypoints (pushback, taxi, line-up and three climb points) sent with `SetDataOnSimObject`; its position is printed every second
+8. **Cleans up** — On Ctrl+C every created aircraft is removed
 
 ## Prerequisites
 
 - Windows OS (SimConnect is Windows-only)
 - Microsoft Flight Simulator 2020/2024 running
-- SimConnect SDK installed
-- `dataset.json` file with aircraft definitions (provided with example)
-- Flight plan `.pln` files for IFR aircraft (located in `plans/` folder)
+- The model `FSLTL A320 Air France SL` installed (or change `model` in `main.go`)
 
 ## Running the Example
 
@@ -30,243 +28,55 @@ cd examples/manage-traffic
 go run main.go
 ```
 
-Or specify a custom dataset file:
-
-```bash
-go run main.go -dataset "/path/to/custom-dataset.json"
-```
+There are no flags: the airport, the number of gates, the model and the departure gate are constants in `main.go`. The CSV and GPX files go to the working directory, which is printed at start.
 
 ## Expected Output
 
 ```
-ℹ️  (Press Ctrl+C to exit)
-⏳ Waiting for simulator to start...
-✅ Connected to SimConnect...
-📥 Loading aircraft dataset...
-✅ Loaded 5 parked aircraft and 3 IFR aircraft
-
-🎯 Spawning Parked Aircraft...
-   ✅ Created: Boeing 747-8i (D-ABYT) at EDDM Gate A01
-   ✅ Created: Airbus A380 (D-AIMA) at EDDM Gate A02
-   ✅ Created: Airbus A350 (D-AIXA) at EDDF Gate 1
-
-🛫 Spawning IFR Aircraft...
-   ✅ Created: Cessna 172 (N12345) at flight phase 0.3
-   ✅ Assigned flight plan: KJFK_EGLL.pln
-   ✅ Created: Beechcraft Bonanza (N67890) at flight phase 0.5
-   ✅ Assigned flight plan: KLAX_KSFO.pln
-
-📡 Managing Aircraft...
-   Boeing 747-8i:
-      Position: 48.3521°N, 11.7861°E
-      Altitude: 1,500 ft | Heading: 270°
-      Speed: 0 kts | On Ground: Yes
-      Status: Parked at Gate A01
-
-   Cessna 172:
-      Position: 40.6413°N, -73.7781°W
-      Altitude: 5,500 ft | Heading: 087°
-      Speed: 125 kts | On Ground: No
-      Status: Following flight plan (0.35 progress)
-
-📊 Performance Metrics:
-   Total Aircraft: 8
-   Parked: 5 | In Flight: 3
-   CPU Usage: 12.5% | Memory: 256 MB
+ℹ️  Press Ctrl+C to exit
+📁 Output dir: ...
+⏳ Waiting for simulator...
+✅ Connected to SimConnect
+🟢 Simulator: ... v...
+📍 Airport LKPR: lat=... lon=... alt=...m
+  Runway: lat=... lon=... alt=...m hdg=...° len=...m
+🏁 Facility batch complete (... remaining)
+📦 Data ready: ... gates, ... paths, ... points, ... runways
+📄 taxi_points.csv written (... rows)
+📄 taxi_paths.csv written (... rows)
+🔗 Graph: ... nodes, ... isolated (degree 0 in type-1/4 graph)
+🅿️  Gate 1: spot #... tail=... (reqID=200)
+🛫 Departure aircraft at gate #10 gate-hdg=...° spawn-hdg=...° rwy hdg=...° (reqID=210)
+✅ Gate 1 parked: id=...
+✅ Departure aircraft: id=... — releasing AI control
+📋 Sending ... waypoints (pushback + ... taxi + lineup + 3 climb)
+🗺️  GPX written: route-gate10.gpx (... ground waypoints)
+📡 [DEPT] id=... lat=... lon=... alt=...ft hdg=...°
 ```
 
 ## Code Explanation
 
-### Configuration File Format
-
-The `dataset.json` defines AI traffic with full control:
-
-```json
-{
-  "parked": [
-    {
-      "airport": "EDDM",
-      "plane": "Boeing 747-8 Asobo",
-      "number": "D-ABYT",
-      "plan": "optional_pushback.pln",
-      "clearance": 1
-    }
-  ],
-  "ifr": [
-    {
-      "plane": "Cessna 172 G1000",
-      "number": "N12345",
-      "plan": "KJFK_EGLL.pln",
-      "phase": 0.3
-    }
-  ]
-}
-```
-
 ### Key APIs Used
 
-- **AICreateParkedATCAircraft()** — Spawn parked aircraft at gates
-- **AICreateEnrouteATCAircraft()** — Spawn aircraft in flight
-- **AISetAircraftFlightPlan()** — Assign flight plan to aircraft
-- **RequestDataOnSimObjectType()** — Get periodic aircraft data
-- **SetDataOnSimObject()** — Update aircraft state/position
-- **TransmitClientEvent()** — Trigger aircraft actions
+- **AddToFacilityDefinition()** and **RequestFacilityData()** — The airport, parking, taxi paths, taxi points, runways and taxi names
+- **AICreateNonATCAircraftEX1()** — Spawn the parked aircraft and the departure
+- **AIReleaseControl()** — Take the departure away from the simulator's AI
+- **SetDataOnSimObject()** — Send the `SIMCONNECT_DATA_WAYPOINT` list (definition 2000)
+- **RequestDataOnSimObject()** — Follow the departure every second (definition 3000)
+- **AIRemoveObject()** — Remove the aircraft on exit
 
-### Aircraft Data Structure
+### Routing
 
-```go
-type AircraftData struct {
-    Title             [128]byte  // Aircraft type
-    Category          [128]byte  // Category
-    LiveryName        [128]byte  // Livery specification
-    LiveryFolder      [128]byte  // Livery path
-    Lat               float64    // Latitude
-    Lon               float64    // Longitude
-    Alt               float64    // Altitude (feet)
-    Head              float64    // True heading
-    HeadMag           float64    // Magnetic heading
-    Vs                float64    // Vertical speed (ft/min)
-    Pitch             float64    // Pitch angle (degrees)
-    Bank              float64    // Bank angle (degrees)
-    GroundSpeed       float64    // Ground speed (knots)
-    AirspeedIndicated float64    // IAS
-    AirspeedTrue      float64    // TAS
-    OnAnyRunway       int32      // On runway flag
-    SurfaceType       int32      // Surface type
-    SimOnGround       int32      // Gear down flag
-    AtcID             [32]byte   // ATC identifier
-    AtcAirline        [32]byte   // Airline code
-}
-```
-
-### Creating Parked Aircraft
-
-```go
-// Spawn at gate with optional flight plan
-client.AICreateParkedATCAircraft(
-    aircraftType,        // MSFS aircraft name
-    tailNumber,          // Registration
-    airport,             // ICAO code
-    parkingID,           // Parking position
-    client,              // Parking category
-)
-
-// Assign optional flight plan (pushback, boarding, etc.)
-client.AISetAircraftFlightPlan(objectID, flightPlanPath)
-```
-
-### Creating IFR Aircraft
-
-```go
-// Spawn in flight at cruise phase
-client.AICreateEnrouteATCAircraft(
-    aircraftType,        // Aircraft name
-    tailNumber,          // Registration
-    initPhase,           // Flight phase (0.0-1.0)
-    flightPlanPath,      // Flight plan file
-    heading,             // Initial heading
-    altitude,            // Initial altitude
-    speedKnots,          // Initial speed
-)
-```
-
-### Flight Plan Files
-
-Flight plans (.pln) define aircraft routes:
-
-```
-- LKPRLFPG.pln - Prague to Prague with procedures
-- LKPRZSPD.pln - Prague to Žamberk
-- Custom plans: Create with MSFS flight planner
-```
-
-### Advanced Features
-
-**Dynamic Position Updates:**
-```go
-// Update aircraft position in real-time
-client.SetDataOnSimObject(defID, objectID, flags, &newPosition)
-```
-
-**Flight Phase Control:**
-```go
-// Progress through flight plan phases (0.0 = gate, 1.0 = destination)
-phase := 0.3  // 30% through flight plan
-client.AISetAircraftFlightPlan(objectID, flightPlan, phase)
-```
-
-**Aircraft Interactions:**
-```go
-// Transmit events to aircraft (doors, lights, engines, etc.)
-client.TransmitClientEvent(objectID, eventID, data, eventFlag)
-```
-
-## Use Cases
-
-- **Air traffic control training** — Manage realistic traffic flow
-- **Flight schools** — Create multi-aircraft training scenarios
-- **Photography/video** — Generate traffic for cinematic content
-- **Route testing** — Validate procedures with AI traffic
-- **Multiplayer simulation** — Create shared traffic scenarios
-- **Performance testing** — Load test with many aircraft
-- **Procedural validation** — Test SID/STAR procedures
-
-## Configuration Tips
-
-1. **Aircraft selection** — Use exact MSFS aircraft names
-2. **Parking positions** — Use valid gate IDs from airport data
-3. **Flight plans** — Place .pln files in `plans/` folder
-4. **Spacing** — Space aircraft appropriately to avoid collisions
-5. **Performance** — Limit aircraft count based on system specs
-
-## Advanced Techniques
-
-### Custom Aircraft Types
-
-```json
-{
-  "plane": "Asobo Airbus A320 Neo",
-  "number": "N1234A",
-  "plan": "custom_route.pln"
-}
-```
-
-### Animated Flight Phases
-
-```go
-// Progress aircraft through phases over time
-for phase := 0.0; phase <= 1.0; phase += 0.05 {
-    client.AISetAircraftFlightPlan(objectID, plan, phase)
-    time.Sleep(100 * time.Millisecond)
-}
-```
-
-### Event Sequencing
-
-```go
-// Trigger events in sequence (doors, gear, etc.)
-client.TransmitClientEvent(objectID, doorOpenEvent, 0, eventGroupPriority)
-time.Sleep(2 * time.Second)
-client.TransmitClientEvent(objectID, doorCloseEvent, 0, eventGroupPriority)
-```
-
-## Performance Considerations
-
-- **Aircraft limit** — 50-100 aircraft typical before performance impact
-- **Update frequency** — Less frequent updates = better performance
-- **Positioning** — Distant aircraft use fewer resources
-- **Systems** — Full failure simulation adds overhead
-- **Rendering** — Visible aircraft render slower than distant ones
+Parking spots and taxi points are offsets (`BiasX`, `BiasZ`) from the airport reference point. The example connects the taxi paths of type 1 (TAXI) and 4 (PATH) into a graph, leaving out any segment longer than `maxSegmentMeters` (500 m). It picks the taxi node a gate's spur joins, finds the hold-short node nearest the runway threshold, and routes between them with Dijkstra (`dijkstraTaxiPath`). Each node becomes a ground waypoint.
 
 ## Related Examples
 
+- [`ai-taxi`](../ai-taxi) — The same departure with `pkg/airport` routing and the `pkg/traffic` taxi controller
 - [`monitor-traffic`](../monitor-traffic) — Monitor AI traffic without control
-- [`ai-traffic`](../ai-traffic) — Execute simple flight plan scenarios
+- [`ai-traffic`](../ai-traffic) — Parked and en route ATC aircraft from `planes.json`
 - [`airport-details`](../airport-details) — Query parking positions
-- [`simconnect-state`](../simconnect-state) — Track simulator state
 
 ## See Also
 
-- [AI Traffic API](../../docs/engine-ai-objects.md) — Complete AI traffic methods
-- [Datasets Package](../../pkg/datasets/traffic) — Pre-built traffic data definitions
-- [MSFS Flight Plans](https://www.microsoft.com/en-us/p/microsoft-flight-simulator/9nxbk56z6h0t) — Flight plan format documentation
+- [AI Traffic API](../../docs/engine-ai-objects.md) — The AI object methods
+- [Traffic Guide](../../docs/traffic-guide.md) — The traffic packages built on these calls

@@ -62,7 +62,7 @@ The reported vertical speed is used only on the first scan of an aircraft. MSFS 
 - **`VSFpm`** of every aircraft in the air except the user's is that altitude trend (`VSDerived`).
 - **First seen**, the reported vertical speed sets the phase for that one scan. One that has just lifted off counts as departing. The phase then stands until `ProfileMin` (4 s) of history is in.
 
-On the ground, **where** an aircraft is comes from `airport.Locate` among the airports within `AirportNearNM` whose layout `PictureOptions.Layout` gives (`Where`: runway, parking, taxiway; `WhereName`: "06/24", "C22", "A"). Without layouts the phase is by speed alone and the airport the nearest within `AirportNearNM`. The phases follow the MyCrew app's observer, which measured the simulator live (mycrew-online/app `internal/agent/traffic_phase.go`).
+On the ground, **where** an aircraft is comes from `airport.Locate` among the airports within `AirportNearNM` whose layout `PictureOptions.Layout` gives (`Where`: runway, parking, taxiway; `WhereName`: "06/24", "C22", "A"). Without layouts the phase is by speed alone and the airport the nearest within `AirportNearNM`. The phase thresholds were measured in the simulator live.
 
 An aircraft on the ground belongs to the airport within `AirportNearNM`. A departing or arriving aircraft belongs to its airport in this order:
 

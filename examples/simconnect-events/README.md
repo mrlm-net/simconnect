@@ -1,11 +1,12 @@
 # simconnect-events
 
-Example demonstrating the new system event hookups in the manager package.
+Example demonstrating the system event hookups in the manager package.
 
-This example shows two ways to consume events:
+This example shows three ways to consume events:
 
-1. Callback-style handlers via `OnFlightLoaded`, `OnAircraftLoaded`, `OnFlightPlanActivated`, `OnObjectAdded`, `OnObjectRemoved`.
-2. Channel-style subscriptions via `SubscribeOnFlightLoaded`, `SubscribeOnAircraftLoaded`, `SubscribeOnFlightPlanActivated`, `SubscribeOnObjectAdded`, `SubscribeOnObjectRemoved`.
+1. Callback-style handlers: `OnFlightLoaded`, `OnAircraftLoaded`, `OnFlightPlanActivated`, `OnFlightPlanDeactivated`, `OnObjectAdded`, `OnObjectRemoved`, `OnPause`, `OnSimRunning`, `OnCrashed`, `OnCrashReset`, `OnSoundEvent` and `OnView`, plus `OnConnectionStateChange`.
+2. Channel-style subscriptions: `SubscribeOnFlightLoaded`, `SubscribeOnAircraftLoaded`, `SubscribeOnFlightPlanActivated`, `SubscribeOnFlightPlanDeactivated`, `SubscribeOnObjectAdded`, `SubscribeOnObjectRemoved`, `SubscribeOnPause`, `SubscribeOnSimRunning`, `SubscribeOnCrashed`, `SubscribeOnCrashReset`, `SubscribeOnSoundEvent` and `SubscribeOnView`.
+3. A custom system event: `SubscribeToCustomSystemEvent("1sec", …)`, printed on every tick.
 
 Run:
 
@@ -13,4 +14,4 @@ Run:
 go run ./examples/simconnect-events
 ```
 
-The program will print both handler-invoked messages and subscription messages when events occur in the simulator.
+The program prints both handler-invoked messages and subscription messages when events occur in the simulator.

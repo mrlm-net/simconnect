@@ -9,7 +9,7 @@ This example demonstrates how to retrieve lists of facilities from Microsoft Fli
 1. **Auto-reconnection** - Continuously attempts to connect to the simulator with retry logic
 2. **Requests facility list** - Retrieves a list of airports using `RequestFacilitiesListEX1`
 3. **Handles paginated responses** - Processes facility list messages that may be split across multiple packets
-4. **Dynamic memory alignment handling** - Detects and adapts to different struct packing/alignment (33, 36, or 40 bytes)
+4. **Dynamic memory alignment handling** - Detects and adapts to different struct packing/alignment (33 bytes in MSFS 2020; 36, 40 or 41 bytes in MSFS 2024)
 5. **Parses facility data** - Extracts ICAO code, region, latitude, longitude, and altitude for each facility
 6. **Handles reconnection** - Automatically reconnects if the simulator disconnects
 7. **Graceful shutdown** - Responds to Ctrl+C interrupt signals cleanly
@@ -47,7 +47,9 @@ go run main.go
   📋 Request ID: 2000
   📊 Array Size: 50
   📦 Packet: 1 of 3
-  Actual entry size: 36 bytes
+  📏 Header size: ... bytes
+  📏 Entry stride: 36 bytes (from SimConnect)
+  📏 Field offsets: lat=12, lon=20, alt=28
   ✈️  Airport #1: LKPR (CZ) | 🌍 Lat: 50.100833, Lon: 14.260000 | 📏 Alt: 1247.38m
   ✈️  Airport #2: LKVO (CZ) | 🌍 Lat: 49.151667, Lon: 17.438889 | 📏 Alt: 794.50m
   ✈️  Airport #3: LKTB (CZ) | 🌍 Lat: 49.151250, Lon: 16.694444 | 📏 Alt: 528.17m
@@ -92,33 +94,32 @@ msg := msg.AsAirportList()
 
 ### Memory Alignment Handling
 
-**Critical Implementation Detail**: The facility list entries have different sizes depending on compiler alignment:
+**Critical Implementation Detail**: The facility list entries differ between simulator versions:
 
-- **33 bytes** - Packed (1-byte alignment)
+- **33 bytes** - MSFS 2020
   - Ident(6) + Region(3) + Lat(8) + Lon(8) + Alt(8) = 33
-- **36 bytes** - 4-byte alignment (most common)
-  - Ident(6) + Region(3) + Padding(3) + Lat(8) + Lon(8) + Alt(8) = 36
-- **40 bytes** - 8-byte alignment
-  - Ident(6) + Region(3) + Padding(7) + Lat(8) + Lon(8) + Alt(8) = 40
+- **36 bytes** - MSFS 2024
+  - Ident(9) + Region(3) + Lat(8) + Lon(8) + Alt(8) = 36
+- **40 or 41 bytes** - MSFS 2024 with trailing bytes after the same 36 (not padding before the doubles)
 
-The code dynamically calculates the entry size:
+The code calculates the entry size from the message:
 
 ```go
-headerSize := types.DWORD(28) // SIMCONNECT_RECV_FACILITIES_LIST header
-actualDataSize := msg.DwSize - headerSize
-actualEntrySize := actualDataSize / types.DWORD(list.DwArraySize)
+headerSize := unsafe.Sizeof(types.SIMCONNECT_RECV_FACILITIES_LIST{})
+actualDataSize := uintptr(msg.DwSize) - headerSize
+actualEntrySize := actualDataSize / uintptr(list.DwArraySize)
 ```
 
 Then determines field offsets based on the detected size:
 
 ```go
 switch actualEntrySize {
-case 33: // Packed
-    latOffset, lonOffset, altOffset = 9, 17, 25
-case 36: // 4-byte alignment
-    latOffset, lonOffset, altOffset = 12, 20, 28
-case 40: // 8-byte alignment
-    latOffset, lonOffset, altOffset = 16, 24, 32
+case 33: // MSFS 2020
+    latOff, lonOff, altOff = 9, 17, 25
+case 36, 40, 41: // MSFS 2024
+    latOff, lonOff, altOff = 12, 20, 28
+default:
+    // unrecognized: the packet is skipped
 }
 ```
 

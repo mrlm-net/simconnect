@@ -33,13 +33,13 @@ and groups active aircraft into a `Fleet` that can be queried and cleaned up at 
 
 ## Aircraft Kinds
 
-SimConnect supports three creation modes, represented by `traffic.AircraftKind`:
+The Fleet uses three of SimConnect's creation modes (the fourth, simulated objects, is in [Engine AI Objects](engine-ai-objects.md#aircraft-kinds)), represented by `traffic.AircraftKind`:
 
 | Kind | How created | Movement |
 |---|---|---|
 | `KindParked` | `AICreateParkedATCAircraft[EX1]` | ATC-controlled, placed at a gate |
 | `KindEnroute` | `AICreateEnrouteATCAircraft[EX1]` | ATC-controlled, following a flight plan |
-| `KindNonATC` | `AICreateNonATCAircraftEX1` | Waypoint chain — caller controls movement |
+| `KindNonATC` | `AICreateNonATCAircraft[EX1]` | Waypoint chain — caller controls movement |
 
 ## Fleet
 

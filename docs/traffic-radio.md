@@ -7,15 +7,15 @@ section: "traffic"
 
 # Radio
 
-Our traffic is on the radio. Every clearance our controllers give is a **transmission**: who says it, to whom, what it does and with what, plus the text as ATC says it. A log, a UI or a voice library renders it. This page grows with v0.17: transmissions first, then frequencies and handoffs, the pilot side, the ATIS on its frequency, and voice through `voice-goio`.
+Our traffic is on the radio. Every clearance our controllers give is a **transmission**: who says it, to whom, what it does and with what, plus the text as ATC says it. A log, a UI or a voice library renders it. This page covers the transmissions, frequencies and handoffs, the pilot side, the ATIS on its frequency, and voice through `voice-goio`.
 
 ## Transmissions
 
 ```go
-t := traffic.ClearedTakeoff("CSA123", "24", false)
+t := traffic.ClearedTakeoff("CSA123", "24", "") // wind as said, "" for none
 // t.Position == traffic.PosTower
 // t.Intent   == traffic.IntentTakeoff
-// t.Params   == map[string]string{"runway": "24"}
+// t.Params   == map[string]string{"runway": "24", "wind": ""}
 // t.Text     == "CSA123, runway 24, cleared for take-off"
 ```
 
@@ -30,7 +30,11 @@ t := traffic.ClearedTakeoff("CSA123", "24", false)
 | `Text` | the phrase in the application's normal tokens, ICAO phraseology |
 | `At`, `Airport` | when and where |
 | `Frequency` | the frequency, once positions have frequencies |
+| `Controller` | who works the frequency: the same on every frequency one person works, so one voice |
 | `Pilot` | said by the pilot (readbacks and requests) |
+| `Phraseology` | the wording of `Text` ("" ICAO; FAA at US airports, see [ICAO and FAA](#icao-and-faa)) |
+| `Tempo` | how fast it is said against a normal pace (0 or 1 normal, above 1 faster) |
+| `Scripted` | said word for word at its time (`Radio.Script`) |
 
 The text is made from the intent and parameters by one phrasebook (`Say`), so every sender says the same thing the same way. A builder exists for each clearance:
 
@@ -64,15 +68,18 @@ On the airport map every ATC line of the traffic log comes from its radio: the g
 On the airport map each controller decides whom to call next (`pkg/traffic/world/agenda.go`). A clearance it has decided waits on its frequency's agenda until the controller's answer time (1–5 s). It goes out once the frequency has been quiet for `atcAnswerDelay` (1 s), one call at a time. The most urgent ready call goes first, by class:
 
 1. a go-around;
-2. a landing clearance;
-3. a take-off, line-up or runway crossing;
-4. an approach clearance;
-5. taxi for an arrival that has vacated (it is in the way at its exit);
-6. taxi for a departure;
-7. pushback and start-up;
-8. a departure clearance.
+2. a conflict resolution (stop descent, descend, turn);
+3. traffic information;
+4. a landing clearance, or a circuit instruction (extend downwind, another circuit);
+5. a speed or vector for spacing;
+6. a take-off, line-up or runway crossing;
+7. an approach clearance, and the tower's answer to a check-in ("report ready", "number 3");
+8. taxi for an arrival that has vacated (it is in the way at its exit);
+9. taxi for a departure;
+10. pushback and start-up;
+11. a departure clearance.
 
-Within a class the call that has waited longest goes first. A call no longer wanted when its turn comes is dropped: a crew that no longer asks, or a runway clearance the runway controller no longer grants (not granted for `grantFresh`, 2.5 s). A dropped runway clearance is given again once it is granted again. Hold position, cancel take-off and the other safety calls are said at once, as before. Before, each answer went out in the order it was decided, so a landing clearance waited behind line-ups and pushbacks.
+The first two are safety calls: they wait for no answer time, only for the first gap on the frequency. Within a class the call that has waited longest goes first. A call no longer wanted when its turn comes is dropped: a crew that no longer asks, or a runway clearance the runway controller no longer grants (not granted for `grantFresh`, 2.5 s). A dropped runway clearance is given again once it is granted again. Hold position, cancel take-off and the other safety calls are said at once.
 
 ## Frequencies and handoffs
 
@@ -82,7 +89,8 @@ An airport's frequencies come with its layout. `Layout.Frequencies` holds each o
 - ground to tower;
 - departure to approach;
 - approach to centre;
-- tower to the common traffic frequency.
+- tower to the common traffic frequency;
+- with none of these, clearance, ground, tower and the common frequency to flight information (`FreqFIS`) where `airport.VFRFor` gives the field's FIS frequency.
 
 ### Fields without a tower
 
@@ -215,7 +223,7 @@ Combining the route and squawk with the figure's wording is the project's own; e
 
 - **The bank:** codes from 4001 to 4777 by default (octal).
 - **Which code:** the first code tried is picked from the call sign, so a flight keeps its code; then the next free one.
-- **Never given:** codes in use (`Reserve` adds codes seen elsewhere, `Release` frees one), and the special codes 0000, 1200, 2000, 7000, 7500, 7600 and 7700 (`SpecialSquawk`).
+- **Never given:** codes in use (`Reserve` adds codes seen elsewhere, `Release` frees one), the special codes 0000, 1000, 1200, 2000, 7000, 7400, 7500, 7600 and 7700, and any code ending in 00 (`SpecialSquawk`).
 
 ## The radio panel
 
@@ -223,7 +231,7 @@ The airport map's **Radio** tab shows what is said on the airport's frequencies.
 
 ## Voice
 
-The airport map speaks the radio through [voice-goio](https://github.com/mrlm-net/voice-goio). The Radio tab's **🔇 Sound off** switch turns the voice on for the frequency you follow. Tuned to the ATIS, you join its continuous broadcast where it is. Each controller position has a voice and radio sound of its own, each crew its own voice, and the ATIS plays on a loop in its broadcast voice while its frequency is followed. To stay live on a busy frequency, anything not said within 20 s is dropped. The map is its own module, so the SDK keeps zero dependencies. The [airport-map README](../cmd/airport-map/README.md#voice) covers installing piper and the voice models.
+The airport map speaks the radio through [voice-goio](https://github.com/mrlm-net/voice-goio). The Radio tab's **🔇 Sound off** switch turns the voice on for the frequency you follow. Tuned to the ATIS, you join its continuous broadcast where it is. Each controller position has a voice and radio sound of its own, each crew its own voice, and the ATIS plays on a loop in its broadcast voice while its frequency is followed. To stay live on a busy frequency, anything not said within 20 s is dropped. The map is its own module, so the SDK keeps zero dependencies. The [airport-map README](https://github.com/mrlm-net/simconnect/blob/main/cmd/airport-map/README.md#voice) covers installing piper and the voice models.
 
 ## Variety
 
@@ -233,7 +241,7 @@ A real frequency is not a script. `RadioOptions.Variety` (or `Radio.SetVariety`;
 - **Greetings:** most crews greet on their first call to a station (chatty ones nearly always, fewer on a busy frequency), in words and places picked at random: "Ruzyne Radar, good morning, CSA1, …", "Good afternoon, Ruzyne Radar, CSA1, …", "Ruzyne Radar, CSA1, hello, …" (by the time of day, its short form, "good day", "hello").
 - **Greeted back:** the controller's first answer to a first call often greets after the call sign ("CSA1, good morning, cleared …"): mostly when the crew greeted, now and then when it did not.
 - **Pleasantries:** a controller may end a handoff with "good day" or "bye" when the frequency is quiet, never when it is busy. A chatty crew answers a handoff with "good day", "bye", "bye bye", "cheers" or "see you".
-- **Say again:** about 2 % of clearances. The crew asks "Say again", the controller repeats the clearance (`ParamRepeat`), then the crew reads it back.
+- **Say again:** about 0.5 % of clearances (`Variety.SayAgain`). The crew asks "Say again", the controller repeats the clearance (`ParamRepeat`), then the crew reads it back.
 - **Missed calls:** about 3 % of handoffs get no answer; after 6 to 10 s of silence the controller calls again, then the crew reads it back (`MissedCall`).
 - **Readback errors:** about 1 % of clearances. The crew reads one number back wrong: frequency, heading, level, squawk, speed or altitude, never the runway. The controller corrects it with `CheckReadback` ("negative, …"), and the crew reads it back right.
 

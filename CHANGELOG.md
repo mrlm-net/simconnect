@@ -7,6 +7,16 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.215.1] - 2026-12-21
+
+Documentation only: every doc page, the README, the CLI and airport-map READMEs and the example READMEs checked against the code.
+
+### Fixed
+
+- Docs: wrong or stale claims corrected against the code: renamed or removed API, defaults and constants that had changed (for example `CheckGroundCongestion`'s default of 8, `FullLengthMeters` 300 m, the follow-leader reach of 300 m), missing `world.Options` fields and `DefaultChecks` rows, SimConnect ID ranges, method parameters and signatures in examples.
+- Docs: example READMEs rewritten where they described programs that no longer exist (flags, datasets, output).
+- Docs: broken links and anchors fixed; misplaced sections moved under fitting headings.
+
 ## [0.215.0] - 2026-12-21
 
 Asked by VECTOR.PRO (its upstream ask #133: TFFJ arrivals stopped dead in their rollout, departures "awaiting taxi" with nothing asked or offered). Minor: new API (`Graph.NearerThanHolds`, `Graph.PastHold`, `ApproachSequencer.SetDepartureBacktrack`).

@@ -9,7 +9,7 @@ section: "packages"
 
 MSFS 2024 docks a jetway only to an aircraft in its ATC parking table. Injected traffic is NonATC, and no SimConnect call, event or variable docks a jetway to it. What works is an invisible **ParkedATC helper aircraft** with the door of the right type, created on the gate under the parked aircraft: the simulator docks the gate's jetway to the helper, and so to the door of the aircraft standing there. `pkg/jetway` writes the helper models and runs them.
 
-This page is the library level. How the traffic World uses it (placeholders at start-up, docking on arrival, undocking before the push, retries and gate rest) is on [Jetways at Gates](traffic-jetways.md).
+This page is the library level. How the traffic World uses it (placeholders at start-up, docking on arrival, undocking before the push, retries and gate rest) is on [Jetways](traffic-jetways.md).
 
 ## The helper package
 
@@ -28,8 +28,9 @@ dir, err := jetway.WritePackage(community, []jetway.HelperModel{
 | `WingSpanFt` | replaces every helper's wing span (the simulator puts no ParkedATC next to an occupied gate) |
 | `SideSteps`, `SideStepM` | door variants `SideStepM × k` to the right, `k` from `-SideSteps` to `SideSteps`, for gates where the simulator parks off the line (`HelperVariantTitle`) |
 | `AheadM` | door variants moved along the fuselage, for stands where our aircraft stops off the simulator's place, such as the stand rules' offsets (`HelperAheadTitle`) |
+| `DoorOf` | per type, variants with the door of each listed type, taken from that type's model (`HelperDoorTitle`) |
 
-Every helper's title starts with `HelperTitlePrefix` (`"MyCrew Jetway Helper "`); `IsHelper` and `IsHelperVariant` recognise them, so lists can leave them out and traffic never uses them as a model. The [jetway-helpers](https://github.com/mrlm-net/simconnect/tree/main/examples/jetway-helpers) example writes the package from the installed traffic models (`-types`, `-codes`, `-span`, `-side-steps`, `-side-step`, `-ahead`).
+Every helper's title starts with `HelperTitlePrefix` (`"MyCrew Jetway Helper "`); `IsHelper` and `IsHelperVariant` recognise them, so lists can leave them out and traffic never uses them as a model. The [jetway-helpers](https://github.com/mrlm-net/simconnect/tree/main/examples/jetway-helpers) example writes the package from the installed traffic models (`-types`, `-out`, `-codes`, `-span`, `-side-steps`, `-side-step`, `-ahead`, `-door-of`, `-door-of-wide`).
 
 ## Service and the Helpers backend
 

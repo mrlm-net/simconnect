@@ -112,9 +112,9 @@ Besides the manager's reserved range, several packages use fixed default IDs whe
 | Package / type | What | Definition IDs | Request IDs | Event IDs |
 |---|---|---|---|---|
 | `airport.Loader` | airport facilities | 7100–7106 (`DefaultLoaderDefinitionBase`, 7 `loaderDefinitions`) | 7200–7311 (`DefaultLoaderRequestBase`, `loaderSlots` 16 × 7) | — |
-| `traffic.TaxiController` | taxiing aircraft | 7300–7301 (`DefaultTaxiDefinitionBase`, `taxiDefinitionCount` 2) | 7400–7403 (`DefaultTaxiRequestBase`, `taxiRequestCount` 4) | — |
-| `traffic.ArrivalController` | arriving aircraft | 7500–7503 (`DefaultArrivalDefinitionBase`, `arrDef*` 4) | 7600–7603 (`DefaultArrivalRequestBase`, `arrReq*` 4) | — |
-| `traffic.Injector` | injected aircraft and tugs | 7700–7713 (`DefaultInjectDefinitionBase`, up to `injDefThrottle1` + 3 engines) | 7800–7991 (`DefaultInjectRequestBase`, 2 × `injectMaxAircraft` 96) | 7900–7909 (`DefaultInjectEventBase`, `injectEventCount` 10) |
+| `traffic.TaxiController` | taxiing aircraft | 7300–7301 and 7305 (`DefaultTaxiDefinitionBase`, `taxiDefinitionCount` 2, tick definition `defOffTick` 5) | 7400–7403 (`DefaultTaxiRequestBase`, `taxiRequestCount` 4) | — |
+| `traffic.ArrivalController` | arriving aircraft | 7500–7503, 7506–7507 (`DefaultArrivalDefinitionBase`, `arrDef*`: 0–3, `arrDefTick` 6, `arrDefAttitude` 7) | 7600–7604 (`DefaultArrivalRequestBase`, `arrReq*` 0–3, `arrReqAttitude` 4) | — |
+| `traffic.Injector` | injected aircraft and tugs | 7700–7719 (`DefaultInjectDefinitionBase`, up to `injDefWheels` = 19) | 7800–7991 (`DefaultInjectRequestBase`, 2 × `injectMaxAircraft` 96) | 7900–7909 (`DefaultInjectEventBase`, `injectEventCount` 10) |
 | `traffic.StandAllocator` | stand scan | 8200 (`DefaultStandDefinitionBase`) | 8300–8301 (`DefaultStandRequestBase`, `standReqAircraft`, `standReqUser`) | — |
 | `airport.ProcedureLoader` | SIDs, STARs, approaches | 8400–8402 (`DefaultProcedureDefinitionBase`, `procedureParts` 3) | 8500–8523 (`DefaultProcedureRequestBase`, `procedureSlots` 8 × 3) | — |
 | `nav.NavLoader` | waypoints, VORs, NDBs | 8700–8702 (`DefaultNavDefinitionBase`, 3 `navDefinitions`) | 8800–8831 (`DefaultNavRequestBase`, `DefaultNavSlots` 16 × `navParts` 2) | — |
@@ -125,9 +125,10 @@ Besides the manager's reserved range, several packages use fixed default IDs whe
 | `flight.Recorder` | recorded tracks | 0x7C00 = 31744 (`DefaultRecorderBase`) | 0x7C01–0x7C3F (`RecorderIDs` 63, one per recorded object) | — |
 | `flight.UserReplay` | user aircraft replay | 0x7D00–0x7D3F = 32000–32063 (`DefaultReplayBase`, block of 64) | — | 0x7D00–0x7D3F (same block) |
 | `flight.GhostFleet` | replayed scene aircraft | — | 0x7E00–0x7EFF = 32256–32511 (`DefaultFleetBase`, `FleetIDs` 256, cycled) | — |
+| `jetway.Helpers` | jetway helper placement | 920000000–920000001 (`HelperOptions.DefineBase`, `RequestBase` when 0) | 920000000–920000999 (`HelperOptions.RequestBase`, 1000 cycled) | — |
 | `traffic.UserPushDriver` | the user aircraft's pushback | 9600 (`DefaultUserPushBase`) | 9601 | 9602–9603 |
 | `hotkeys.Hotkeys` | key bindings | — | — | input group 0xB100 = 45312 (`DefaultIDBase`), actions 0xB101–0xB140 (`MaxActions` 64), hold releases 0xB141–0xB180 (`BindHold`), capture group 0xB181 and event 0xB182 (`Capture`) |
-| `traffic/world.World` | the traffic engine | the helpers above at their defaults (loader, procedures, nav, injector, stands 8200 + 4 per airport), airway crawl 8600–8602 (internal), controllers 20000–21279 (10 × 128 aircraft), enroute waypoints 2009, puppet recorder 42100 | airway crawl 8610–8625, controllers 30000–31279, stands 8300 + 4 per airport, enroute creations 41000–41999, removals 2007–2008, puppets 42200–42499, jetway helpers 43200–44199 | the injector's 7900–7909 |
+| `traffic/world.World` | the traffic engine | the helpers above at their defaults (loader, procedures, nav, injector, stands 8200 + 4 per airport), airway crawl 8600–8602 (internal), controllers 20000–21279 (10 × 128 aircraft), enroute waypoints 2009, puppet recorder 42100, jetway helpers 43200–43201 | airway crawl 8610–8625, controllers 30000–31279, stands 8300 + 4 per airport, enroute creations 41000–41999, removals 2007–2008, puppets 42200–42499, jetway helpers 43200–44199 | the injector's 7900–7909 |
 | `manager` | custom system events | — | — | 999999910–999999979 (`CustomEventIDMin`–`CustomEventIDMax`) |
 | `manager` | system events | — | — | 999999987–999999998 (`FlightPlanDeactivatedEventID`–`PauseEventID`) |
 | `manager` | simulator state | 999999900 (`CameraDefinitionID`) | 999999901 (`CameraRequestID`) | — |
@@ -148,10 +149,10 @@ The manager maintains a `RequestRegistry` that tracks all active SimConnect requ
 
 ```go
 // Create a registry
-registry := NewRequestRegistry()
+registry := manager.NewRequestRegistry()
 
 // Register a request when making a SimConnect call
-info := registry.Register(1000, RequestTypeDataDefinition, "My Data Definition")
+info := registry.Register(1000, manager.RequestTypeDataDefinition, "My Data Definition")
 
 // Optionally add custom context for tracking
 info.Context["purpose"] = "tracking_aircraft"
@@ -227,12 +228,11 @@ Keep a clear mapping of your IDs:
 
 ### 4. Use the Request Registry (Optional)
 
-If you need to track user-initiated requests, access the manager's registry via the `Client()` method:
+The manager's own registry is internal and not exposed. To track your own requests, create a registry of your own:
 
 ```go
-client := mgr.Client()
-// Note: Current implementation doesn't expose registry to users
-// This is a future enhancement point
+registry := manager.NewRequestRegistry()
+registry.Register(1000, manager.RequestTypeDataRequest, "Position request")
 ```
 
 ## ID Validation Helpers
