@@ -80,7 +80,7 @@ func TestTakeoffNotOfferedLiningUpBeforeArrival(t *testing.T) {
 	// (departHeld, not charged as a wait on the player), until it is no
 	// longer in its way.
 	dep.gates.Store(true)
-	dep.departHeld, dep.view.DepartHeld = "", ""
+	dep.departHeld, dep.view.DepartHeld = "KLM1573", "KLM1573" // held before for one long gone
 	offeredOf("lineup")
 	if dep.view.DepartHeld != "CSA1416" {
 		t.Errorf("the player's, held short for CSA1416: departHeld %q", dep.view.DepartHeld)

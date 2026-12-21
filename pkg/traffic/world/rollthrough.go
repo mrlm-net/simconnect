@@ -139,7 +139,11 @@ func (it *controlled) showArrivalHeld(takeoff, lineUp string) {
 		held = lineUp
 	}
 	switch {
-	case held != "" && (it.view.DepartHeld == "" || it.view.DepartHeld == it.arrHeldShown):
+	case held != "":
+		// Over a clearance of the player's held before for another (TNCM:
+		// WIA682's line-up held for KLM1573, then kept short for WIA212,
+		// charged a wait every 30 s with KLM1573 long gone): who it waits
+		// for now.
 		it.view.DepartHeld, it.arrHeldShown = held, held
 	case held == "" && it.arrHeldShown != "" && it.view.DepartHeld == it.arrHeldShown:
 		it.view.DepartHeld, it.arrHeldShown = "", ""
