@@ -264,8 +264,10 @@ connected:
 				for i := uint32(0); i < uint32(list.DwArraySize); i++ {
 					entryPtr := unsafe.Pointer(uintptr(dataStart) + uintptr(i)*actualEntrySize)
 
-					var ident [6]byte
-					copy(ident[:], (*[6]byte)(entryPtr)[:])
+					// Ident and Region end where the doubles start: Ident[6] and Region at
+					// 6 on MSFS 2020, Ident[9] and Region at 9 on MSFS 2024.
+					var ident [9]byte
+					copy(ident[:], (*[9]byte)(entryPtr)[:latOff-3])
 
 					lat := *(*float64)(unsafe.Pointer(uintptr(entryPtr) + latOff))
 					lon := *(*float64)(unsafe.Pointer(uintptr(entryPtr) + lonOff))

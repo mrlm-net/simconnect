@@ -239,7 +239,8 @@ func ArrivalWithServices(f ServiceFleet) ArrivalOption {
 }
 
 // ArrivalWithIDs sets the first data definition ID and request ID; an
-// ArrivalController uses 4 definition IDs and 4 request IDs from them.
+// ArrivalController uses definition IDs defBase+0 to defBase+7 (4 and 5 not
+// used) and request IDs reqBase+0 to reqBase+4 from them.
 func ArrivalWithIDs(defBase, reqBase uint32) ArrivalOption {
 	return func(c *ArrivalController) { c.defBase, c.reqBase = defBase, reqBase }
 }

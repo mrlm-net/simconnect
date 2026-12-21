@@ -128,10 +128,12 @@ connected:
 					entryPtr := unsafe.Pointer(uintptr(dataStart) + uintptr(i)*actualEntrySize)
 
 					// Read fields at runtime-derived offsets
-					var ident [6]byte
+					// Ident and Region end where the doubles start: Ident[6] and Region at
+					// 6 on MSFS 2020, Ident[9] and Region at 9 on MSFS 2024.
+					var ident [9]byte
 					var region [3]byte
-					copy(ident[:], (*[6]byte)(entryPtr)[:])
-					copy(region[:], (*[3]byte)(unsafe.Pointer(uintptr(entryPtr) + 6))[:])
+					copy(ident[:], (*[9]byte)(entryPtr)[:latOff-3])
+					copy(region[:], (*[3]byte)(unsafe.Pointer(uintptr(entryPtr) + latOff - 3))[:])
 
 					lat := *(*float64)(unsafe.Pointer(uintptr(entryPtr) + latOff))
 					lon := *(*float64)(unsafe.Pointer(uintptr(entryPtr) + lonOff))

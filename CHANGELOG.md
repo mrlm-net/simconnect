@@ -7,6 +7,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.215.2] - 2026-12-21
+
+### Fixed
+
+- Manager: an `engine.WithContext` passed in `WithEngineOptions` no longer replaces the manager's context. The manager's context and logger now come after the configured engine options, as `New`'s warning and the docs say; before, the engine kept running after the manager's context was cancelled.
+- Examples: all-facilities, read-facilities, subscribe-facilities and locate-airport read the ident and region of a facility-list entry at their MSFS 2024 offsets (ident 9 bytes, region at 9). They read the MSFS 2020 offsets on both, which cut 2024 idents at 6 bytes and printed no region.
+- Code comments: `ArrivalWithIDs` and the arrival and injector default ID comments give the IDs actually used; `RequiredRollout` names the touchdown point it plans at (`exitTouchdownMeters`).
+
 ## [0.215.1] - 2026-12-21
 
 Documentation only: every doc page, the README, the CLI and airport-map READMEs and the example READMEs checked against the code.
