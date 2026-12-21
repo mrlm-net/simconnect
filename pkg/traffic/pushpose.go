@@ -229,17 +229,21 @@ func pastHolds(g *airport.Graph, prof MotionProfile, nose airport.LatLon, h floa
 // at TFFJ one from 17N, north of 10/28, was pushed across the runway to a
 // lane south of it (VECTOR.PRO #133).
 func crossesHolds(g *airport.Graph, gear airport.LatLon, pts []airport.LatLon) bool {
-	if g.NearerThanHolds(gear) {
+	if len(pts) == 0 || g.NearerThanHolds(gear) {
 		return false
 	}
+	// pts lie close together (pushTo samples its turns every half meter):
+	// one every pushPoseStepMeters and the last are looked at.
+	run := 0.0
 	for i := 1; i < len(pts); i++ {
-		for s, l := 0.0, localDist(pts[i-1], pts[i]); s < l; s += pushPoseStepMeters {
-			if g.NearerThanHolds(offsetHeading(pts[i-1], localBearing(pts[i-1], pts[i]), s)) {
+		if run += localDist(pts[i-1], pts[i]); run >= pushPoseStepMeters {
+			run = 0
+			if g.NearerThanHolds(pts[i]) {
 				return true
 			}
 		}
 	}
-	return len(pts) > 0 && g.NearerThanHolds(pts[len(pts)-1])
+	return g.NearerThanHolds(pts[len(pts)-1])
 }
 
 // Before the start of its line a pose's nose must not lie on another named
@@ -1273,11 +1277,11 @@ func (c *TaxiController) planPushPoseWith(radiusCost float64) bool {
 		var best *pushCand
 		for r := PushbackArcMeters; r >= PushbackMinArcMeters-0.01; r -= 4 {
 			pts := pushTo(gear, stand.Heading, *p, r, prof)
-			if pts == nil || crossesHolds(g, gear, pts) {
+			if pts == nil {
 				continue
 			}
 			push := pathLen(pts)*pushCostFactor + radiusCost*(PushbackArcMeters-r)
-			if best != nil && push >= best.push {
+			if best != nil && push >= best.push || crossesHolds(g, gear, pts) {
 				continue
 			}
 			if off, ok := pushFits(pts, prof, pv, pushOffPavementWideMeters, base); ok {
