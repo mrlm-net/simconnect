@@ -105,32 +105,40 @@ func (t *towers) behindOf(tail string) bool {
 }
 
 // takeoffArrivals decides, each tower look, for every departure of ours
-// holding short of its runway or lining up and not yet cleared for
-// take-off, the arrival a take-off given now would not be airborne ahead
-// of (takeoffArrival): "takeoff" is not offered while there is one
-// (VECTOR.PRO #134 a).
+// holding short of its runway, taxiing up to it or lining up, and not yet
+// cleared for take-off, the arrival a take-off (takeoffArrival) or a
+// line-up (lineUpArrival) given now would not go ahead of: "takeoff" or
+// "lineup" is not offered while there is one (VECTOR.PRO #134 a).
 func (t *towers) takeoffArrivals(items []*controlled, layout func(string) *airport.Layout) {
 	for _, it := range items {
-		who := ""
+		takeoff, lineUp := "", ""
 		if it.dep != nil {
 			if l := layout(it.ICAO); l != nil {
-				who = t.takeoffArrival(it, l)
+				takeoff, lineUp = t.departureArrival(it, l, "takeoff"), t.departureArrival(it, l, "lineup")
 			}
 		}
-		it.takeoffArr.Store(&who)
+		it.takeoffArr.Store(&takeoff)
+		it.lineUpArr.Store(&lineUp)
 	}
 }
 
-// takeoffArrival is the arrival a take-off given now to it, a departure of
-// ours holding short of its runway or lining up, would not be airborne
-// ahead of by the tower's own rule (RunwayController.TakeoffArrival), at
-// its line-up time now (TaxiController.LineUpLeft); "" none, or it in any
-// other state.
+// takeoffArrival is the arrival a take-off given now to it would not be
+// airborne ahead of (departureArrival).
 func (t *towers) takeoffArrival(it *controlled, l *airport.Layout) string {
+	return t.departureArrival(it, l, "takeoff")
+}
+
+// departureArrival is the arrival the runway clearance action ("takeoff"
+// or "lineup") given now to it, a departure of ours, would not go ahead of
+// by the tower's own rule (RunwayController.TakeoffArrival, LineUpArrival)
+// at its line-up time now (TaxiController.LineUpLeft; taxiing up to its
+// runway, its taxi there and the tower's line-up, as rollThrough counts
+// it); "" none, or it in any other state, or cleared for take-off already.
+func (t *towers) departureArrival(it *controlled, l *airport.Layout, action string) string {
 	it.mu.Lock()
 	v := it.view
 	it.mu.Unlock()
-	if v.Done || it.dep.Cleared("takeoff") {
+	if v.Done || it.dep.Cleared("takeoff") || action == "lineup" && it.dep.Cleared("lineup") {
 		return ""
 	}
 	r, ok := runwayOf(l, v.Runway)
@@ -141,7 +149,10 @@ func (t *towers) takeoffArrival(it *controlled, l *airport.Layout) string {
 	switch {
 	case v.State == traffic.TaxiHoldingShort.String() && (v.HoldingShortOf == "" || v.HoldingShortOf == r.Name()):
 		u.Phase, u.LineUpIn = traffic.RunwayHoldingShort, it.dep.LineUpLeft()
-	case v.State == traffic.TaxiLiningUp.String():
+	case v.State == traffic.TaxiTaxiing.String() && action == "lineup" && it.dep.RunwayNext():
+		taxi := time.Duration(v.TaxiRemainingM / (traffic.TaxiSpeedKts * 1852 / 3600) * float64(time.Second))
+		u.Phase, u.LineUpIn = traffic.RunwayHoldingShort, taxi+rollThroughLineUp
+	case v.State == traffic.TaxiLiningUp.String() && action == "takeoff":
 		u.Phase, u.LiningUp, u.LineUpIn = traffic.RunwayLinedUp, true, it.dep.LineUpLeft()
 	default:
 		return ""
@@ -154,15 +165,20 @@ func (t *towers) takeoffArrival(it *controlled, l *airport.Layout) string {
 	if rc == nil {
 		return ""
 	}
-	who, _ := rc.TakeoffArrival(users, u)
+	who := ""
+	if action == "lineup" {
+		who, _ = rc.LineUpArrival(users, u)
+	} else {
+		who, _ = rc.TakeoffArrival(users, u)
+	}
 	return who
 }
 
-// takeoffOffer drops "takeoff" from a departure's offered actions while a
-// take-off given now would be held for an arrival (takeoffArrivals).
+// takeoffOffer drops "takeoff" and "lineup" from a departure's offered
+// actions while that clearance given now would be held for an arrival
+// (takeoffArrivals).
 func (it *controlled) takeoffOffer(actions []string) []string {
-	if p := it.takeoffArr.Load(); p == nil || *p == "" {
-		return actions
-	}
-	return slices.DeleteFunc(actions, func(a string) bool { return a == "takeoff" })
+	held := func(p *string) bool { return p != nil && *p != "" }
+	takeoff, lineUp := held(it.takeoffArr.Load()), held(it.lineUpArr.Load())
+	return slices.DeleteFunc(actions, func(a string) bool { return a == "takeoff" && takeoff || a == "lineup" && lineUp })
 }

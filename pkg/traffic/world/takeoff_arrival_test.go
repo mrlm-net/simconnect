@@ -38,7 +38,7 @@ func TestTakeoffNotOfferedLiningUpBeforeArrival(t *testing.T) {
 	cc.graph = func(string) (*airport.Graph, error) { return g, nil }
 	tw := newTowers(cc, nil)
 	cc.arrivalLanding = tw.arrivalLanding
-	cc.takeoffArrival = func(it *controlled) string { return tw.takeoffArrival(it, g.Layout) }
+	cc.departureArrival = func(it *controlled, action string) string { return tw.departureArrival(it, g.Layout, action) }
 	dep := &controlled{ID: 1, Tail: "TVS1292", ICAO: "LKPR", Kind: "departure", cc: cc, dep: liningUpDep{left: 52 * time.Second}, removed: make(chan struct{})}
 	dep.view = ControlView{ID: 1, Tail: "TVS1292", ICAO: "LKPR", Kind: "departure", Model: "FSLTL B738 TVS Smartwings", Runway: "24", State: traffic.TaxiLiningUp.String(), OnGround: true}
 	cc.items[1] = dep
@@ -52,10 +52,11 @@ func TestTakeoffNotOfferedLiningUpBeforeArrival(t *testing.T) {
 		}}
 		tw.given["CSA1416 land"] = true
 	}
-	offered := func() bool {
+	offeredOf := func(action string) bool {
 		tw.takeoffArrivals([]*controlled{dep}, func(string) *airport.Layout { return g.Layout })
-		return slices.Contains(dep.takeoffOffer([]string{"takeoff", "abort"}), "takeoff")
+		return slices.Contains(dep.takeoffOffer([]string{"lineup", "takeoff", "abort"}), action)
 	}
+	offered := func() bool { return offeredOf("takeoff") }
 	arrival(140 * 70 / 3600.0) // 70 s out
 	if offered() {
 		t.Errorf("lining up 52 s from its roll, the arrival cleared to land 70 s out: take-off offered")
@@ -67,6 +68,17 @@ func TestTakeoffNotOfferedLiningUpBeforeArrival(t *testing.T) {
 	dep.view.State, dep.view.HoldingShortOf = traffic.TaxiHoldingShort.String(), r.Name()
 	if offered() || !dep.departureHeld("takeoff") {
 		t.Errorf("holding short, the arrival 70 s out: take-off offered or given")
+	}
+	// Nor a line-up that would leave it lined up in the arrival's way
+	// (CSA1416 about 115 s out: its line-up done after CSA1416's decision
+	// point, in the after sweep it went around so).
+	arrival(140 * 115 / 3600.0)
+	if offeredOf("lineup") || !dep.departureHeld("lineup") || dep.view.DepartHeld != "CSA1416" {
+		t.Errorf("holding short, the arrival 115 s out: line-up offered or given (held %q)", dep.view.DepartHeld)
+	}
+	arrival(12)
+	if !offeredOf("lineup") || dep.departureHeld("lineup") {
+		t.Errorf("holding short, the arrival 12 NM out: line-up not offered or held (%q)", dep.view.DepartHeld)
 	}
 	// The arrival 10 NM out: offered and given.
 	dep.view.State, dep.view.HoldingShortOf = traffic.TaxiLiningUp.String(), ""

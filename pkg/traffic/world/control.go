@@ -149,6 +149,10 @@ type controlled struct {
 	// take-off given now would not be airborne ahead of, "" none (towers'
 	// takeoffArrivals, VECTOR.PRO #134 a).
 	takeoffArr atomic.Pointer[string]
+	// lineUpArr: holding short of its runway or taxiing up to it, the
+	// arrival a line-up given now would leave it lined up in the way of,
+	// "" none (VECTOR.PRO #134 a).
+	lineUpArr atomic.Pointer[string]
 	// finished: its controller is done (view.Done), read without it.mu;
 	// doneAt when.
 	finished atomic.Bool
@@ -721,10 +725,10 @@ type controlCenter struct {
 	// end rwy within lineUpArrivalNM, or (takeoff) anyone else on it (the
 	// tower), "" none; nil none.
 	arrivalLanding func(icao, rwy, cs string, takeoff bool) string
-	// takeoffArrival reports the arrival a take-off given now to a
-	// departure holding short or lining up could not be airborne ahead of
-	// (the tower), "" none; nil none.
-	takeoffArrival func(it *controlled) string
+	// departureArrival reports the arrival a take-off or line-up (action)
+	// given now to a departure could not go ahead of (the tower), "" none;
+	// nil none.
+	departureArrival func(it *controlled, action string) string
 	// departureCleared reports a departure cleared to line up or take off,
 	// departuresAhead the departures to go before one (the tower); nil none.
 	departureCleared func(cs string) bool
@@ -2085,7 +2089,7 @@ func (it *controlled) update(ev TaxiOrArrival) {
 		if e.State == traffic.TaxiTaxiing {
 			v.Actions = it.rollThroughOffer(v.Actions)
 		}
-		if e.State == traffic.TaxiHoldingShort || e.State == traffic.TaxiLiningUp {
+		if e.State == traffic.TaxiHoldingShort || e.State == traffic.TaxiLiningUp || e.State == traffic.TaxiTaxiing {
 			v.Actions = it.takeoffOffer(v.Actions)
 		}
 		if it.clearanceDue != nil {

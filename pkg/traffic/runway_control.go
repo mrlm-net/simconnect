@@ -357,6 +357,26 @@ func (r *RunwayController) TakeoffArrival(users []RunwayUser, u RunwayUser) (str
 	return r.arrivalBefore(slices.DeleteFunc(slices.Clone(users), func(v RunwayUser) bool { return v.Callsign == u.Callsign }), need, r.entryNM(u))
 }
 
+// LineUpArrival is the arrival a line-up given now to u, ours holding
+// short of its runway (or taxiing up to it, its taxi in LineUpIn), would
+// leave it lined up in the way of, by the rule the tower lines up its own
+// with (Decide, "line up and wait"): lined up after its line-up (LineUpIn,
+// at least LineUpWaitTime), it still rolls, is airborne and clear by the
+// margins before the arrival lands; or one already inside the distance it
+// may enter the runway with. Its call sign and why; "" none. A line-up the
+// tower would not give is not the player's either (VECTOR.PRO #134 a:
+// LKPR TVS1292 told to line up with CSA1416, cleared to land, about 115 s
+// out; still lining up at CSA1416's decision point, which went around).
+func (r *RunwayController) LineUpArrival(users []RunwayUser, u RunwayUser) (string, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if u.Phase != RunwayHoldingShort || u.Crossing {
+		return "", ""
+	}
+	need := max(r.opts.LineUpWaitTime, u.LineUpIn) + RunwayOccupancyIn(u.Wake, false, r.opts.Surface) + takeoffSaidIn + r.opts.Margin
+	return r.arrivalBefore(slices.DeleteFunc(slices.Clone(users), func(v RunwayUser) bool { return v.Callsign == u.Callsign }), need, r.entryNM(u))
+}
+
 // RunwayController clears the users of one runway.
 type RunwayController struct {
 	opts RunwayControllerOptions

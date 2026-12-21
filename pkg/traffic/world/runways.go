@@ -1353,10 +1353,11 @@ func (it *controlled) departureHeld(action string) bool {
 	if it.cc.arrivalLanding != nil && !rolling {
 		busy = it.cc.arrivalLanding(it.ICAO, rwy, it.Tail, action == "takeoff")
 	}
-	// A take-off that could not be airborne ahead of the next arrival, at
-	// its line-up time now: not given, as not offered (VECTOR.PRO #134 a).
-	if busy == "" && action == "takeoff" && it.cc.takeoffArrival != nil && !rolling {
-		busy = it.cc.takeoffArrival(it)
+	// A take-off that could not be airborne ahead of the next arrival, or a
+	// line-up that would leave it in that arrival's way, at its line-up
+	// time now: not given, as not offered (VECTOR.PRO #134 a).
+	if busy == "" && it.cc.departureArrival != nil && !rolling {
+		busy = it.cc.departureArrival(it, action)
 	}
 	it.mu.Lock()
 	it.departHeld, it.view.DepartHeld = busy, busy
