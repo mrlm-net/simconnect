@@ -294,3 +294,33 @@ func TestWayInClearOfApron(t *testing.T) {
 		})
 	}
 }
+
+// TestPairedArrivalStoppedBehind (VECTOR.PRO #134 b): a departure standing
+// in a landed backtracking arrival's way in is held for it, until that
+// arrival stands stopped behind it on the ground: then it goes first, and
+// stays first. Before, at LOWI BAW406 was held "landing traffic to pass:
+// AFR1802" with AFR1802 stopped behind it, both until cancelled.
+func TestPairedArrivalStoppedBehind(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	arr, dep := pairOf(cc, g, traffic.ArrivalTaxiing, inAlong(t, g, stand, true), 0, stand, lane)
+	arr.objectID, dep.objectID = 11, 12
+	arr.view.Position = offBy(stand, 90, 300)
+	if o, _ := dep.pairedArrival(); o != arr {
+		t.Fatalf("in its way, the arrival taxiing in: not held for it")
+	}
+	cc.world = traffic.NewTrafficPicture(traffic.PictureOptions{})
+	gp := cc.world.Ground("LKPR")
+	now := time.Now()
+	gp.Report(11, arr.view.Position, 270, traffic.MotionProfileFor(pairModel), now)
+	gp.Report(12, stand, 0, traffic.MotionProfileFor(pairModel), now)
+	gp.ReportBehind(11, 12)
+	if o, _ := dep.pairedArrival(); o != nil {
+		t.Errorf("the arrival stopped behind it: held for %s", o.Tail)
+	}
+	gp.ReportBehind(11, 0)
+	if o, _ := dep.pairedArrival(); o != nil {
+		t.Errorf("first once: held for %s again", o.Tail)
+	}
+}

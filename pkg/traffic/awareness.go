@@ -920,6 +920,14 @@ func (p *GroundPicture) ReportBehind(id, by uint32) {
 	}
 }
 
+// Behind is the aircraft id stands stopped behind, in its way
+// (ReportBehind); 0 none.
+func (p *GroundPicture) Behind(id uint32) uint32 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.aircraft[id].behind
+}
+
 // oncoming finds, along the whole of path from from, the first point where
 // another aircraft means to taxi the other way along the same pavement
 // (its intent within both half-spans and HeadOnMarginMeters, facing at
