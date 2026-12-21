@@ -1,6 +1,8 @@
 package traffic
 
 import (
+	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -126,5 +128,57 @@ func TestTaxiControllerGPUUntilAPU(t *testing.T) {
 	}
 	if !gpuLeft.After(stairsLeft) {
 		t.Errorf("GPU left %v before the stairs", stairsLeft.Sub(gpuLeft))
+	}
+}
+
+// TestStandServiceErrorItsOwn (VECTOR.PRO #134 d): stairs still at the
+// door StandServiceClearTimeout after the push was cleared are removed,
+// and the error says so of the stairs, as a ServiceError (nothing for the
+// controller to act on), not of the fuel truck ("traffic: fuel truck: the
+// stairs did not leave: removed" before).
+func TestStandServiceErrorItsOwn(t *testing.T) {
+	stairs := &fakeFuel{arriveAfter: 60, leaveAfter: 60 * 60 * 10}
+	ctl, _, run, _ := injectedDeparture(t, TaxiRequest{Stairs: stairs, PushbackAt: time.Now().Add(20 * time.Minute), HoldForClearances: true})
+	errs := make(chan error, 64)
+	go func() {
+		for e := range ctl.Events() {
+			if e.Err != nil {
+				errs <- e.Err
+			}
+		}
+		close(errs)
+	}()
+	run(TaxiPushback, 60*40)
+	if stairs.attached != 1 || !stairs.Fuelling() {
+		t.Fatalf("stairs not at the door: attached %d", stairs.attached)
+	}
+	ctl.ClearPushback()
+	if !run(TaxiPushback, 60*60*5) {
+		t.Fatalf("no push with the stairs removed: %v", ctl.State())
+	}
+	if stairs.removed == 0 {
+		t.Fatal("stairs not removed")
+	}
+	ctl.Cancel()
+	var got []string
+	timeout := time.After(2 * time.Second)
+collect:
+	for {
+		select {
+		case err, ok := <-errs:
+			if !ok {
+				break collect
+			}
+			var se *ServiceError
+			if !errors.As(err, &se) || se.What != "stairs" {
+				t.Errorf("error %q: not the stairs' own (%T)", err, err)
+			}
+			got = append(got, err.Error())
+		case <-timeout:
+			break collect
+		}
+	}
+	if !slices.Contains(got, "traffic: stairs: did not leave: removed") {
+		t.Errorf("errors %q, want the stairs' own", got)
 	}
 }

@@ -2056,7 +2056,12 @@ func (it *controlled) update(ev TaxiOrArrival) {
 			it.heldShortAt = traffic.Now()
 		}
 		v.Position, v.Heading, v.GroundSpeed, v.Lights, v.OnGround = e.Position, e.Heading, e.GroundSpeed, e.Lights.String(), e.OnGround
-		if e.Err != nil {
+		// A stand service's own error (a bus that did not leave): logged,
+		// not the controller's to act on (VECTOR.PRO #134 d).
+		var service *traffic.ServiceError
+		if errors.As(e.Err, &service) {
+			it.cc.log.printf("%-6s %s: %v", v.Tail, v.Kind, e.Err)
+		} else if e.Err != nil {
 			v.Error = e.Err.Error()
 		}
 		v.Request = it.called
