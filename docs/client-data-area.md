@@ -22,6 +22,12 @@ A client data area has four properties:
 
 Data within an area is structured using *definitions* — the same define-ID pattern used by `AddToDataDefinition`. You can map multiple fields at explicit byte offsets, or use the `SIMCONNECT_CLIENTDATATYPE_*` constants to let SimConnect handle sizing automatically.
 
+Typical uses:
+
+- A weather injector writes current conditions; a cockpit display reads and renders them.
+- A flight data recorder writes position and attitude; a telemetry exporter reads them in real time.
+- Two independent add-ons share a control channel without a network connection.
+
 ## Workflow
 
 Setting up a client data area follows four steps:

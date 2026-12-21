@@ -42,7 +42,7 @@ Some edges never hold a pose:
 
 Two kinds of pose are allowed but marked, and they cost more (see the cost table below):
 
-- **stem**: a single unnamed stem off a stand, which may be a lead-in or an apron lane (`leadInStem`);
+- **stem**: a single unnamed stem off a stand, which may be a lead-in or an apron lane (`leadInStem`), so a real taxiway wins where one is reachable (LFPG M15 onto U);
 - **tight**: a lane without wingtip clearance from the stands beside it (`Graph.Fits` fails).
 
 Every pose gets a lower bound on its cost: `max(0, distance − wheelbase) × 3` for the push, plus the shortest graph distance from the pose to the runway's holding point (`metersToRunway`). Poses are tried cheapest bound first. A taxi-out is planned only for the pushes that could still win: at most `pushPoseRoutes` (30) taxi-outs in at most `pushPoseSearches` (60) route searches.
@@ -154,7 +154,7 @@ The early-turn cost decides between two poses that are both aligned: the one alr
 
 1. **Facing asked.** If the push was cleared with `ClearPushbackFacing("west")`, only pushes ending within `pushFacingDeg` (45°) of that compass heading are kept. If none ends that way, all of them are kept. Once the push has begun the call returns `ErrTooLate`.
 2. **Two tiers.** Near pushes (within 3 m of the pavement) compete first. Pushes on the wider apron (within 8 m) are considered only if no near push has a taxi-out. Within a tier the lowest cost wins.
-3. **Push and tow.** If there is no push at all, or the best push is misaligned or a hairpin, `pushAndTow` adds candidates. The tug pushes to one pose (one of the 12 cheapest pushes, `towPushes`), then tows the aircraft forward to another pose. The tow is at most `towMaxMeters` (80 m) and ends `towAlignMeters` (20 m) straight along the pose, at radii 45 down to 17 m. A tow costs 3 per meter, plus `towPenalty` (150), plus the radius term. It has the same pavement (8 m) and neighbour checks as a push. Then the choice is made again. A push onto the taxiway facing the runway is never turned round by a tow.
+3. **Push and tow.** If there is no push at all, or the best push is misaligned or a hairpin, `pushAndTow` adds candidates. The tug pushes to one pose (one of the 12 cheapest pushes, `towPushes`), then tows the aircraft forward to another pose. The tow is at most `towMaxMeters` (80 m) and ends `towAlignMeters` (20 m) straight along the pose, at radii 45 down to 17 m. A tow costs 3 per meter, plus `towPenalty` (150), plus the radius term. It has the same pavement (8 m) and neighbour checks as a push (KJFK D70). Then the choice is made again. A push onto the taxiway facing the runway is never turned round by a tow.
 4. **Second look.** If the winner is aligned but still a hairpin, the budget grows by 30 taxi-outs and 60 searches. Near and wider-apron pushes then compete in one tier. The result is taken only if it is cheaper.
 5. **Standard push.** If the stand has a standard push (see below), no facing was asked, and the winner ends in another pose, the pushes ending in the standard pose are considered (one tier, extra budget). One is taken if it costs at most `standardPushMargin` (150) more than the winner and its taxi-out is no hairpin. Two poses are the same if they are on the same edge, in the same direction, within 30° (`samePose`).
 6. The departure route becomes the pose's edge plus its taxi-out. The push (and the tow) ends with the nose gear on the pose, along it.

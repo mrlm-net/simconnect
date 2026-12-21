@@ -9,13 +9,13 @@ section: "packages"
 
 `pkg/lvars` writes local variables (L:vars) on the user aircraft through SimConnect (Windows only). An application uses it to signal other add-ons (the aircraft's gauges, GSX, FSUIPC, an in-sim package) and to write the variables they document as settable.
 
-An L:var exists once it is written: writing a new name creates it, and every other client reads it. Measured live in MSFS 2024: `L:MYCREW_TEST` written as 42 by one connection was read as 42 by another.
+An L:var exists once it is written: writing a new name creates it, and every other client reads it. Measured live in MSFS 2024: a new L:var written as 42 by one connection was read as 42 by another.
 
 ## Writer
 
 ```go
 w := lvars.NewWriter(client, defBase, 0) // definitions defBase … defBase+63
-if err := w.Set("MYCREW_BOARDING", 1); err != nil { // or "L:MYCREW_BOARDING"
+if err := w.Set("MYAPP_BOARDING", 1); err != nil { // or "L:MYAPP_BOARDING"
     log.Println(err)
 }
 _ = w.Set(gsx.SetPassengers, 111) // a GSX setting
@@ -36,5 +36,5 @@ A `Writer` is safe for concurrent use.
 
 ## See also
 
-- [GSX and L:vars](gsx.md): the GSX variables add-ons may write.
+- [GSX](gsx.md): the GSX variables add-ons may write.
 - [Aircraft Systems Profiles](systems.md): per-model L:vars, such as the Fenix's.

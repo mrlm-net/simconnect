@@ -462,123 +462,17 @@ client.ClearNotificationGroup(FlightControlsGroup)
 
 ## AI Traffic
 
-A guide with the kinds, IDs and lifecycle: [Engine AI Objects](engine-ai-objects.md).
-
-### AICreateParkedATCAircraft
-
-Creates an AI aircraft parked at an airport.
+The client has the SimConnect AI object calls: `AICreateParkedATCAircraft`, `AICreateEnrouteATCAircraft`, `AICreateNonATCAircraft`, `AICreateSimulatedObject` and their `EX1` livery variants, `AIRemoveObject`, `AIReleaseControl`, `AISetAircraftFlightPlan` and `EnumerateSimObjectsAndLiveries`. [Engine AI Objects](engine-ai-objects.md) covers the kinds, signatures, the create-acknowledge pattern and model discovery.
 
 ```go
-client.AICreateParkedATCAircraft(
-    "Airbus A320 Neo Asobo",
-    "N12345",
-    "KSEA",      // ICAO code
-    CreateReqID,
-)
-```
+client.AICreateParkedATCAircraft("FSLTL A320 Air France SL", "AFR123", "LKPR", CreateReqID)
 
-### AICreateEnrouteATCAircraft
-
-Creates an AI aircraft following a flight plan.
-
-```go
-client.AICreateEnrouteATCAircraft(
-    "Boeing 747-8 Asobo",
-    "UAL123",
-    0,                    // Flight number
-    "KSEA_KLAX.pln",      // Flight plan file
-    0.5,                  // Progress (0.0-1.0)
-    false,                // Touch-and-go
-    CreateReqID,
-)
-```
-
-### AISetAircraftFlightPlan
-
-Assigns a flight plan to an existing AI aircraft.
-
-```go
-client.AISetAircraftFlightPlan(
-    objectID,
-    "KSEA_KLAX.pln",
-    FlightPlanReqID,
-)
-```
-
-### AIRemoveObject
-
-Removes an AI object from the simulation.
-
-```go
-client.AIRemoveObject(objectID, RemoveReqID)
-```
-
-### AIReleaseControl
-
-Releases control of an AI object back to the simulator.
-
-```go
-client.AIReleaseControl(objectID, ReleaseReqID)
-```
-
-### AICreateNonATCAircraft
-
-Creates a non-ATC-controlled aircraft at a specific position.
-
-```go
-initPos := types.SIMCONNECT_DATA_INITPOSITION{
-    Latitude:  47.4502,
-    Longitude: -122.3088,
-    Altitude:  5000,
-    Pitch:     0,
-    Bank:      0,
-    Heading:   270,
-    OnGround:  0,
-    Airspeed:  120,
-}
-client.AICreateNonATCAircraft("Cessna Skyhawk Asobo", "N12345", initPos, CreateReqID)
-```
-
-### AICreateSimulatedObject
-
-Creates a non-aircraft simulated object (ground vehicle, boat, etc.).
-
-```go
-client.AICreateSimulatedObject("Generic Ground Vehicle", initPos, CreateReqID)
-```
-
-### EX1 Variants (Livery Selection)
-
-The `EX1` variants of AI creation methods add a `livery` parameter:
-
-```go
-client.AICreateParkedATCAircraftEX1("Boeing 787-10 Asobo", "House", "N12345", "KSEA", ReqID)
-client.AICreateEnrouteATCAircraftEX1("Airbus A320 Neo Asobo", "Asobo", "UAL123", 0, "plan.pln", 0.5, false, ReqID)
-client.AICreateNonATCAircraftEX1("Cessna Skyhawk Asobo", "Blue", "N12345", initPos, ReqID)
-client.AICreateSimulatedObjectEX1("Generic Ground Vehicle", "", initPos, ReqID)
-```
-
-### EnumerateSimObjectsAndLiveries
-
-Lists the installed models of an object type (`SIMCONNECT_SIMOBJECT_TYPE_AIRCRAFT`, `HELICOPTER`, `BOAT`, `GROUND`, `ALL`, `USER`) and their liveries, for traffic injection or aircraft pickers.
-
-```go
-client.EnumerateSimObjectsAndLiveries(EnumReqID, types.SIMCONNECT_SIMOBJECT_TYPE_AIRCRAFT)
-
-// in the message loop
-if recv := msg.AsSimObjectAndLiveryEnumeration(); recv != nil && recv.DwRequestID == EnumReqID {
-    for _, item := range recv.Entries() {
-        title := engine.BytesToString(item.AircraftTitle[:]) // aircraft.cfg title
-        livery := engine.BytesToString(item.LiveryName[:])   // empty without separate liveries
-        fmt.Printf("%-60s  %s\n", title, livery)
-    }
-    if recv.DwEntryNumber+recv.DwArraySize >= recv.DwOutOf {
-        // last batch
-    }
+// in the message loop: the new object's ID
+if a := msg.AsAssignedObjectID(); a != nil && uint32(a.DwRequestID) == CreateReqID {
+    objectID := uint32(a.DwObjectID)
+    _ = objectID // use for AIRemoveObject, AIReleaseControl, ...
 }
 ```
-
-Replies come in batches (`SIMCONNECT_RECV_ID_ENUMERATE_SIMOBJECT_AND_LIVERY_LIST`): `DwArraySize` entries from `DwEntryNumber`, `DwOutOf` in all. `Entries()` reads the `[256]byte` `AircraftTitle` / `LiveryName` pairs in place after the 28-byte header.
 
 ## Facilities
 

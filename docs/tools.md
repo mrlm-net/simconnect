@@ -19,13 +19,7 @@ Every tool runs from a simconnect checkout. The airport map and `simvar-cli` are
 
 ## airport-map
 
-```bash
-go run -C cmd/airport-map .               # connect and open LKPR
-go run -C cmd/airport-map . -icao LOWW    # another airport
-go run -C cmd/airport-map . -addr :8080   # on the network: tablets, phones, other controllers
-```
-
-Then open <http://127.0.0.1:8080/?icao=LKPR>. The map is its own module and is not tagged with every library release, so always run it from a checkout rather than with `go install`. Every flag (`-addr`, `-icao`, `-dump`, `-dump-dir`, `-file`, `-log-dir`, `-airways`, `-airspace`, `-piper`, `-voices`, `-accents`, `-token`, `-view-token`, `-scenes`, `-split`, `-pprof`, `-pprof-locks`) is listed with its default in [Examples: Run it](examples.md#run-it), followed by a tour of the map.
+Run `go run -C cmd/airport-map .` and open <http://127.0.0.1:8080/?icao=LKPR>; the steps and every flag are in the map's [README](https://github.com/mrlm-net/simconnect/blob/main/cmd/airport-map/README.md), and a tour is in [Examples](examples.md#a-tour).
 
 ## simvar-cli
 

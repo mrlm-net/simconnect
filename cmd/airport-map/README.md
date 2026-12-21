@@ -14,6 +14,12 @@ The map is its own module (it speaks through [voice-goio](https://github.com/mrl
 # Live: connect to the simulator and open LKPR
 go run -C cmd/airport-map .
 
+# Another airport
+go run -C cmd/airport-map . -icao LOWW
+
+# On the network: tablets, phones, other controllers (see Network play)
+go run -C cmd/airport-map . -addr :8080
+
 # Also save each fetched airport's raw data to <ICAO>.json
 go run -C cmd/airport-map . -dump
 
@@ -41,8 +47,8 @@ Open <http://127.0.0.1:8080/?icao=LKPR>. Click the airport at the top left and t
 | `-log-dir` | `.` | Directory for the traffic control log, `traffic-<YYYYMMDD-HHMMSS>.log` (one file per run) |
 | `-piper` | `bin/piper/piper.exe` | piper executable for the voice (see [Voice](#voice)) |
 | `-voices` | | Folder of piper voice models; empty: voice-goio's user data folder |
-| `-accents` | `false` | Controllers speak English with their airport's accent (the country's voice model on English phonemes); off until those models are trained for English |
-| `-airways` | `pkg/nav/testdata/LKPR-airways.json` | Airway graph for flight plans (see [`spike-airways`](../../examples/spike-airways)); the airways around each loaded airport are read from the simulator and added either way |
+| `-accents` | `false` | Controllers speak English with their airport's accent (Czech at LK, German at ED, French at LF, ...: the country's voice model on English phonemes); off until those models are trained for English |
+| `-airways` | `pkg/nav/testdata/LKPR-airways.json` | Airway graph for flight plans (see [`spike-airways`](../../examples/spike-airways)); the airways around each loaded airport are read from the simulator and added either way, so `""` uses only those |
 | `-airspace` | `D` | Class of the managed airports' control zones for the VFR rules: `C`, `D`, `E` or `G` |
 | `-token` | | Network play: the token another device needs to control the traffic (`auto`: a random one; `""`: none needed) |
 | `-view-token` | | Network play: a token to watch only, as a spectator (`auto`: a random one) |
@@ -51,7 +57,7 @@ Open <http://127.0.0.1:8080/?icao=LKPR>. Click the airport at the top left and t
 | `-pprof` | | Serve the Go profiler on this address (e.g. `127.0.0.1:6060`) |
 | `-pprof-locks` | `false` | With `-pprof`, also profile locks and blocking (short runs only: it has frozen the Go runtime) |
 
-The map page loads Leaflet from cdnjs, its fonts from Google Fonts and map tiles from OpenStreetMap and Esri, so the browser needs internet access.
+The map page loads Leaflet from cdnjs, its IBM Plex fonts from Google Fonts and map tiles from OpenStreetMap and Esri, so the browser needs internet access.
 
 A tour with more screenshots is in [Examples](../../docs/examples.md).
 

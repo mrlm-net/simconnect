@@ -13,9 +13,9 @@ section: "client"
 
 ## What Are Input Events?
 
-Input Events are hash-addressed simulator events that map to physical cockpit interactions. They represent things like button presses, switch states, and knob positions in aircraft panels. Unlike SimVars, which describe the state of the simulation world, Input Events are the raw input bindings — the same ones the simulator uses internally to trigger avionics logic.
+Input Events are hash-addressed simulator events that map to physical cockpit interactions. They represent things like button presses, switch states, and knob positions in aircraft panels. Unlike SimVars, which describe the state of the simulation world, and system events, which signal lifecycle changes such as pause or crash, Input Events are the raw input bindings — the same ones the simulator uses internally to trigger avionics logic.
 
-You discover available events at runtime by enumerating them. Each event has a human-readable name, a 64-bit hash, and a value type (numeric or string). Once you have the name or hash you need, you can read the current value, write a new value, or subscribe to receive a notification every time the value changes.
+The set of events depends on the loaded aircraft and the simulator build, so you discover them at runtime by enumerating them. Each event has a human-readable name, a 64-bit hash, and a value type (numeric or string). Once you have the name or hash you need, you can read the current value, write a new value, or subscribe to receive a notification every time the value changes.
 
 Common use cases include:
 
@@ -236,6 +236,14 @@ The hash is a 64-bit value in both places it appears. Both structs store it as r
 - **`SIMCONNECT_RECV_SUBSCRIBE_INPUT_EVENT.HashBytes`** — `[8]byte` at wire offset 12 in the subscribe notification struct. Use `engine.SubscribeInputEventHash(recv)` to decode it.
 
 Pass the decoded `uint64` to the API calls, and use it to match notifications to your subscriptions.
+
+Hashes are stable for one simulator session. They may change between sessions or after a different aircraft is loaded, so do not cache them across connections: enumerate again when the aircraft or the session changes.
+
+## Double vs String
+
+Most input events are numeric: switch states (0.0 or 1.0), throttle positions (0.0–1.0), headings and similar. Use `SetInputEventDouble` when the event's type is `SIMCONNECT_INPUT_EVENT_TYPE_DOUBLE`, and `SetInputEventString` only when it is `SIMCONNECT_INPUT_EVENT_TYPE_STRING`. String events are rare and usually carry text commands or named states in specialised aircraft.
+
+The type is in the enumeration descriptor (`Type`), the `GetInputEvent` response (`Type`) and the subscribe notification (`EType`). When in doubt, read the event with `GetInputEvent` and check its type before setting a value.
 
 ## Complete Example
 

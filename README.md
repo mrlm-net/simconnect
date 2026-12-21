@@ -86,14 +86,9 @@ func main() {
 
 ## The airport map
 
-Start with the **[airport map](cmd/airport-map)**: the traffic control app built on this SDK and the tool it is debugged with. It shows an airport's ground layout as SimConnect reports it, taxi routes, AI traffic under your control with every clearance on the radio, scheduled airline traffic, the landing sequence, the tower, the camera and the ATC game. It works on a desktop, a tablet or a phone, and several people can play over the network, each working one position:
+Start with the **[airport map](cmd/airport-map)**: the traffic control app built on this SDK and the tool it is debugged with. It shows an airport's ground layout as SimConnect reports it, taxi routes, AI traffic under your control with every clearance on the radio, scheduled airline traffic, the landing sequence, the tower, the camera and the ATC game. It works on a desktop, a tablet or a phone, and several people can play over the network, each working one position.
 
-```shell
-go work init . ./cmd/airport-map ./cmd/simvar-cli   # once, in the repository root
-go run -C cmd/airport-map .
-# open http://127.0.0.1:8080/?icao=LKPR
-# on the network (tablets, phones, other controllers): go run -C cmd/airport-map . -addr :8080
-```
+Run it with `go run -C cmd/airport-map .` from the repository root and open <http://127.0.0.1:8080/?icao=LKPR>; see its [README](cmd/airport-map/README.md#run) for the one-time workspace setup, network play and offline use.
 
 ![The airport map at LKPR](docs/images/airport-map/ui-traffic.png)
 

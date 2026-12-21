@@ -303,44 +303,7 @@ if mgr.IsAutoReconnect() {
 
 ## Simulator State Tracking
 
-The Manager provides access to simulator state through the `SimState()` method, available when the connection is active.
-
-### Accessing Simulator State
-
-```go
-if mgr.ConnectionState() == manager.StateAvailable {
-    state := mgr.SimState()
-    fmt.Printf("Camera State: %v\n", state.Camera)
-    fmt.Printf("Is Paused: %v\n", state.Paused)
-}
-```
-
-### SimState Structure
-
-See [Manager Usage - SimState Structure](usage-manager.md#simstate-structure) for the complete field reference.
-
-### Monitoring Simulator State Changes
-
-Subscribe to simulator state changes using `OnSimStateChange()`:
-
-```go
-mgr.OnSimStateChange(func(oldState, newState manager.SimState) {
-    if oldState.Paused != newState.Paused {
-        if newState.Paused {
-            fmt.Println("Simulator paused")
-        } else {
-            fmt.Println("Simulator resumed")
-        }
-    }
-    if oldState.SimRunning != newState.SimRunning {
-        if newState.SimRunning {
-            fmt.Println("Simulator started")
-        } else {
-            fmt.Println("Simulator stopped")
-        }
-    }
-})
-```
+The manager tracks the simulator state at the rate set by [`WithSimStatePeriod`](#withsimstateperiod). Read it with `SimState()` and watch it with `OnSimStateChange()` or `SubscribeSimStateChange()`; see [Simulator State](usage-manager.md#simulator-state) for the fields and examples.
 
 ## Example: Full Configuration
 
