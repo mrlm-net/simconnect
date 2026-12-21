@@ -336,8 +336,8 @@ func (r *RunwayController) arrivalBefore(users []RunwayUser, occ time.Duration, 
 // call sign and why; "" none, and none for u lined up (in a landing's way
 // already: the take-off only clears it). A take-off the tower would not
 // give is not the player's either (VECTOR.PRO #134 a: LKPR TVS1292 cleared
-// for take-off at the start of a 58 s line-up with CSA1416, cleared to
-// land, 57 s out; CSA1416 went around).
+// for take-off as it began to line up, its roll 56 s later, with CSA1416,
+// cleared to land, about 57 s out; CSA1416 went around).
 func (r *RunwayController) TakeoffArrival(users []RunwayUser, u RunwayUser) (string, string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

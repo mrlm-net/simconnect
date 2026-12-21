@@ -7,6 +7,21 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [Unreleased]
+
+Asked by VECTOR.PRO (its upstream ask #134: the rush-hour sweep, the real timetable at density 2.5).
+
+### Added
+
+- Traffic: `GroundMover.TimeTo(d, limit)`, how long a mover takes, as it moves now, to bring its nose gear to a distance along its path (stepped on a copy: its speed, the path's speeds and turns, its hold); `RunwayController.TakeoffArrival(users, u)`, the arrival a take-off given now to a departure holding short or lining up would not be airborne ahead of, by the rule the tower clears its own take-offs with; `GroundPicture.Behind(id)`, the aircraft one stands stopped behind; `ServiceError`, a stand service's own error
+
+### Fixed
+
+- Traffic: a take-off is offered to a departure holding short of its runway or lining up, and given when the player clears it, only when it is airborne ahead of the next arrival by the tower's own rule (the call, its line-up still to come, the roll and the landing margin); otherwise it is held ("hold position", `departHeld` the arrival). Before, at LKPR 24 TVS1292, given "line up and wait", was offered and cleared for take-off just after it began to line up, CSA1416, cleared to land, about 57 s out; its roll began 56 s later, after CSA1416 reached its decision point, CSA1416 went around "runway occupied" and its spacing was charged after (VECTOR.PRO #134 a)
+- Traffic: a departure lining up tells the tower the time its line-up still takes as its mover flies it (`TaxiController.LineUpLeft` through `GroundMover.TimeTo`), the backtrack, the turn round and the alignment, to within a few seconds. Before, what was left was counted at `LineUpSpeedKts` and came short by a third in the turn at the end of a backtrack (LOWI 26: 24 s told, 35 s flown)
+- Traffic: ground no longer holds a departure's taxi for a landed backtracking arrival that stands stopped behind that departure; the departure goes first, and once first stays first for it (the opposed-way check included). Before, at LOWI BAW406, pushed onto A as AFR1802 landed, was held "landing traffic to pass: AFR1802" while AFR1802 stood "traffic ahead BAW406", both for 20 minutes until cancelled, and no arrival reached a stand in 45 minutes (VECTOR.PRO #134 b; AUA750 and BAW1680 the same)
+- Traffic: a stand service's error is its own ("traffic: stairs: did not leave: removed", "traffic: bus: …"), not the fuel truck's, and as a `ServiceError` it is logged, not shown on `ControlView.error`: the departure goes on without it and there is nothing for the controller to do (VECTOR.PRO #134 d)
+
 ## [0.215.4] - 2026-12-23
 
 ### Changed
