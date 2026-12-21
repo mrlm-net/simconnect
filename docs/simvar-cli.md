@@ -166,7 +166,7 @@ List the SimVars in the built-in registry ([SimVar Registry](pkg-registry.md)). 
 simvar-cli [global flags] list [--category <name>] [--search <text>]
 ```
 
-- `--category` filters by category: `aircraft`, `environment`, `simulator`, `autopilot`, `navigation`.
+- `--category` filters by category: `aircraft`, `environment`, `simulator`, `autopilot`, `navigation`, `engine`.
 - `--search` matches a case-insensitive substring of the name or description.
 - Output follows `--format`: a table (name, category, type, default unit, writable) with an entry count, NDJSON (`name`, `category`, `type`, `default_unit`, `units`, `writable`, `indexed`, `description`), or CSV with a header (`name,category,type,default_unit,writable,indexed,description`).
 

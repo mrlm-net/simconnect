@@ -41,14 +41,16 @@ Client options are available via the root `simconnect` package (with `Client` pr
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `ClientWithBufferSize(size)` <br> `engine.WithBufferSize(size)` | `int` | `256` | Size of the message buffer for SimConnect communication |
+| `ClientWithBufferSize(size)` <br> `engine.WithBufferSize(size)` | `int` | `256` | Capacity of the `Stream()` channel, in messages |
 | `ClientWithDLLPath(path)` <br> `engine.WithDLLPath(path)` | `string` | `C:/MSFS 2024 SDK/SimConnect SDK/lib/SimConnect.dll` | Path to the SimConnect DLL |
 | `ClientWithContext(ctx)` <br> `engine.WithContext(ctx)` | `context.Context` | `context.Background()` | Context for lifecycle management |
 | `ClientWithLogger(logger)` <br> `engine.WithLogger(logger)` | `*slog.Logger` | Text handler, INFO level | Logger for engine operations |
 | `ClientWithLogLevel(level)` <br> `engine.WithLogLevel(level)` | `slog.Level` | `slog.LevelInfo` | Minimum level for default logger (use `ClientWithLogger` to provide a custom logger) |
-| `ClientWithHeartbeat(freq)` <br> `engine.WithHeartbeat(freq)` | `engine.HeartbeatFrequency` | `engine.HEARTBEAT_6HZ` | Heartbeat frequency for connection monitoring |
+| `ClientWithHeartbeat(freq)` <br> `engine.WithHeartbeat(freq)` | `engine.HeartbeatFrequency` | `engine.HEARTBEAT_6HZ` | Frequency of the heartbeat system event the engine subscribes to (heartbeat events are dropped from the stream) |
 | `ClientWithAutoDetect()` <br> `engine.WithAutoDetect()` | - | disabled | Enable automatic SimConnect DLL path detection |
 | `ClientWithLogLevelFromString(level)` <br> `engine.WithLogLevelFromString(level)` | `string` | - | Set log level from string ("debug", "info", "warn", "error") |
+| `engine.WithCallTrace()` | - | disabled | Log each exception with the call it was raised for (see below) |
+| `engine.WithDispatchEvent()` | - | disabled | Wait on a Win32 event instead of polling for messages (see below) |
 
 ### WithCallTrace
 
@@ -62,7 +64,7 @@ Opens the connection with a Win32 event that SimConnect sets when a message wait
 
 ### WithBufferSize
 
-Sets the internal buffer size for receiving SimConnect messages. Increase this value if you're subscribing to high-frequency data or multiple data definitions simultaneously.
+Sets how many messages the `Stream()` channel holds before the dispatcher waits for the reader. Increase this value if you're subscribing to high-frequency data or multiple data definitions simultaneously.
 
 ```go
 engine.WithBufferSize(512)
@@ -111,11 +113,11 @@ client := simconnect.NewClient("MyApp", simconnect.ClientWithLogLevel(slog.Level
 
 ### WithHeartbeat
 
-Configures the heartbeat frequency for monitoring the connection to the simulator. Use the typed constants from `pkg/engine` or the top-level `simconnect` package.
+Sets the system event (`"6Hz"`, `"1sec"`, `"4sec"` or `"Frame"`) the engine subscribes to as a heartbeat when the dispatcher starts. Heartbeat events are dropped from the stream. Use the typed constants from `pkg/engine` or the top-level `simconnect` package.
 
 ```go
-engine.WithHeartbeat(engine.HEARTBEAT_1SEC)  // Check every second
-engine.WithHeartbeat(engine.HEARTBEAT_6HZ)   // Check 6 times per second (default)
+engine.WithHeartbeat(engine.HEARTBEAT_1SEC)  // once per second
+engine.WithHeartbeat(engine.HEARTBEAT_6HZ)   // 6 times per second (default)
 
 // Or from the root package:
 simconnect.ClientWithHeartbeat(simconnect.HEARTBEAT_1SEC)
@@ -160,10 +162,12 @@ The engine embeds the internal SimConnect configuration:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `BufferSize` | `int` | Message buffer size |
+| `BufferSize` | `int` | `Stream()` channel capacity |
 | `Context` | `context.Context` | Lifecycle context |
 | `DLLPath` | `string` | Path to SimConnect.dll |
 | `AutoDetect` | `bool` | Enables DLL auto-detection (set by `WithAutoDetect`) |
+| `TraceCalls` | `bool` | Keeps the last calls with their send IDs (set by `WithCallTrace`) |
+| `DispatchEvent` | `bool` | Waits on a dispatch event instead of polling (set by `WithDispatchEvent`) |
 
 ## DLL Auto-Detection
 

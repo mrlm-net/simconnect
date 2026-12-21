@@ -37,9 +37,9 @@ track.WriteFile("LKPR-LPPT.jsonl.gz")
 | `Lat`, `Lon`, `AltFt`, `GroundFt`, `CGFt` | position, ground under it, static CG height |
 | `Pitch`, `Bank`, `Heading` | nose up and right wing down positive (SimConnect's own are the other way); heading true |
 | `IAS`, `GS`, `VS`, `OnGround` | knots, feet per minute |
-| `GearHandle`, `GearPct`, `FlapsIndex`, `FlapsPct`, `Spoilers`, `SpoilersArmed` | levers and surfaces |
+| `GearHandle`, `GearPct`, `FlapsIndex`, `FlapsPct`, `FlapsHandle`, `Spoilers`, `SpoilersArmed` | levers and surfaces |
 | `Elevator`, `Aileron`, `Rudder`, `Brakes`, `ParkingBrake` | −100…100, brakes 0…100 |
-| `Lights` | bits: nav, beacon, landing, taxi, strobe, logo, wing (`LightNav`…) |
+| `Lights` | `LIGHT ON STATES` bits: nav, beacon, landing, taxi, strobe, panel, recognition, wing, logo, cabin (`LightNav`…) |
 | `EngineCount`, `Throttle[4]`, `N1[4]`, `Reverser[4]` | per engine |
 | `AP` | master, FD, A/THR armed, the holds engaged (HDG, ALT, VS, SPD, NAV, APPR, G/S) and the selected HDG, ALT, VS, SPD |
 
@@ -58,7 +58,7 @@ s, ok := t.At(t.Samples[0].T + 42.5) // the aircraft 42.5 s in
 
 ## Replay
 
-`Player` is a Track's playback clock: `Play`, `Pause`, `Seek(t)`, `SetRate(r)`, `Time` and `Sample(now)`, with times in seconds from the first sample. It applies nothing itself. Each frame, give the sample to an applier.
+`Player` is a Track's playback clock: `Play(now)`, `Pause(now)`, `Seek(t, now)`, `SetRate(r, now)`, `Time(now)` and `Sample(now)`, with times in seconds from the first sample. It applies nothing itself. Each frame, give the sample to an applier.
 
 ```go
 p := flight.NewPlayer(track)
@@ -72,6 +72,8 @@ replay.Apply(s)
 
 **As a ghost** (`Ghost`): an AI object you created (`AICreateNonATCAircraft`) and the traffic `Injector` took over (`Takeover`). `Apply` places it as flown (`Injector.PlaceFlown`), with its own CG height on the ground, so another model rolls on its own wheels. Its gear, flaps, spoilers, lights, engines (running from N1 15 %) and throttle follow.
 
+**A ghost on its own** (`GhostReplay`): `NewGhostReplay(client, injector, track, title, tail, reqID)` replays a Track as an AI aircraft without wiring the creation yourself. `Start` creates the object where its `Player` stands. `Handle(msg)` takes the object ID the simulator assigns, has the Injector take it over, and then flies it as the Player says, at most every frame. `Stop` removes it. Use the host's own Injector, with IDs clear of any other's.
+
 A frame's sample is interpolated (`At`), so the replay is as smooth as the sim's frame rate. Not measured live yet: the elevator axis sign, and the control surfaces moving on a frozen user aircraft.
 
 ## Learning how a type is flown
@@ -84,8 +86,6 @@ A frame's sample is interpolated (`At`), so the replay is as smooth as the sim's
 - the landing: the flare height (where the nose started up over the final's pitch) and the sink rate at touchdown.
 
 `pilot.Config.WithLearned` takes them into the pilot flying's profile where the config leaves a value to its default.
-
-**A ghost on its own** (`GhostReplay`): `NewGhostReplay(client, injector, track, title, tail, reqID)` replays a Track as an AI aircraft without wiring the creation yourself. `Start` creates the object where its `Player` stands. `Handle(msg)` takes the object ID the simulator assigns, has the Injector take it over, and then flies it as the Player says, at most every frame. `Stop` removes it. Use the host's own Injector, with IDs clear of any other's.
 
 ## Milestones
 

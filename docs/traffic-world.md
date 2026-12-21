@@ -28,7 +28,7 @@ mgr.OnMessage(func(m engine.Message) { w.Feed(m) })
 go w.RunOn(ctx, client) // all its SimConnect calls happen here; again on the next connection
 ```
 
-In a test, with no simulator: `worldtest.Start` runs a World on a loopback client (`worldtest.Loopback`: objects created get IDs, positions written are kept, data requests are answered from them, models listed) with `SimlessAI`, an airport loaded from offline data (a `simconnect-data` checkout, `<dir>/<ICAO>/layout.json`, ...), every transmission recorded and a scriptable user aircraft. With `Manual: true` it runs on a `traffic.ManualClock` (`traffic.SetTimeSource`, process-wide until `Close`): time moves only in `h.Advance(d)` and `h.Until(max, cond)`, frame by frame (`FrameRate`, 10 is plenty), each frame taken by the World before the next, about 100 times faster than the simulator; without it the wall clock runs and `Advance` waits. Airports with no offline data wait for the loader's timeout (26 s of the clock in use) before giving up.
+In a test, with no simulator: `worldtest.Start` runs a World on a loopback client (`worldtest.Loopback`: objects created get IDs, positions written are kept, data requests are answered from them, models listed) with `SimlessAI`, an airport loaded from offline data (a `simconnect-data` checkout, `<dir>/<ICAO>/layout.json`, ...), every transmission recorded and a scriptable user aircraft. With `Manual: true` it runs on a `traffic.ManualClock` (`traffic.SetTimeSource`, process-wide until `Close`): time moves only in `h.Advance(d)` and `h.Until(max, cond)`, frame by frame (`FrameRate`, 10 is plenty), each frame taken by the World before the next, about 100 times faster than the simulator; without it the wall clock runs and `Advance` waits. Airports with no offline data wait for the loader's timeout (25 s of the clock in use) before giving up.
 
 ```go
 h, err := worldtest.Start(worldtest.Options{DataDir: "../simconnect-data", ICAO: "LKPR", Manual: true, FrameRate: 10})
@@ -47,11 +47,19 @@ v, ok := h.Aircraft("CSA1922") // its ControlView
 | `Airways` | an airway graph for flight plans; the airways around every airport loaded are read from the sim and added |
 | `AirwaysMaxAge` | how long an airport's airways read from the sim are kept in `DataDir/airways` before they are read again (default `DefaultAirwaysMaxAge`, 7 days) |
 | `Airspace` | the control zone class for VFR rules (default D) |
-| `DataDir` | de-icing pads (`deicing.json`), review overlays and the airways read from the sim |
+| `Airspaces` | an `airspace.Store`: the class an aircraft is in comes from the real airspaces instead (`Airspace` is then unused) |
+| `DataDir` | the local files: de-icing pads (`deicing.json`), model, stand and parked overrides, review overlays and the airways read from the sim ("": the working directory) |
 | `DumpDir` | write each fetched airport's raw facility records |
+| `AirportDumpDir` | write each fetched airport's offline data ([Offline](#offline-an-airport-without-the-simulator)) |
+| `SimlessAI` | fly in the core what MSFS AI would fly; never with the simulator ([Offline](#offline-an-airport-without-the-simulator)) |
+| `Parked` | parked aircraft on the stands, for a host that draws them itself ([Parked aircraft](#parked-aircraft)); off by default |
+| `GroundVehicles` | ground vehicle kinds switched off from the start ([Ground vehicles on and off](#ground-vehicles-on-and-off)) |
+| `ModelProviders` | the host's model provider defaults ([Traffic models](#traffic-models)) |
 | `IDBase` | moves the library helpers it creates off their default IDs (see SimConnect IDs) |
 | `QueueSize` | how many fed messages wait for the World (default 4096) |
 | `Output` | where the console lines go (nil: stdout); a host speaking a protocol on stdout gives stderr or `io.Discard` |
+| `KeepOnStop` | keep our aircraft in the simulator when `RunOn`'s context ends |
+| `Cache` | an `airport.Cache` shared with the host |
 | `Scenes` | a directory of camera scenes; "" the built-in ones |
 | `Schedule` | the schedule's timing (`ScheduleTiming`, see below) |
 | `Overflights` | the overflights' distance tiers (`OverflightTiers{MaterialiseNM, DematerialiseNM, MaxVirtual}`): far from the viewer they are flown as virtual tracks with no simulator object ([Distance tiers](traffic-schedules.md#distance-tiers)); zero is off |
@@ -93,8 +101,10 @@ A host can time traffic around its own flight: an arrival a few minutes before t
 - An arrival added later than `ArrivalLead` minus `ArrivalLate` before its STA (15 min with the defaults) is refused with 422, not cancelled later. `GET /api/flights` lists the manager's flights with their status.
 - With the schedule off nothing would fly a flight added, so `POST /api/flights` answers 409 ("the schedule is off"); `?queue=1` takes them all the same, for when it is turned on. `{"enabled":true,"generator":false}` flies only the flights added. A call sign already on the timetable as the same kind of flight (a departure, an arrival), flying, or twice in one list is refused with 409 ("CSA902 is already scheduled"); before, the manager kept the first and dropped the second. An arrival and a departure may share a call sign.
 - `Options.Schedule` (`ScheduleTiming`) sets the horizon, the leads and the late limits; zero values keep the defaults (2 h; 10, 25 and 8 min; 15 and 10 min).
+- `ScheduleSettings.OffsetMin` (`"offsetMin"`) flies the airline timetable of that many minutes later now: `600` puts a morning wave into an evening. VFR flights keep the daylight of now.
 
 ## Real-world traffic
+
 With real-world traffic on, the World flies the aircraft that a feed such as ADS-B observes, instead of the generated timetable. Each aircraft gets everything the World's own traffic gets: stand services, push, taxi, ATC and radio.
 
 - `SetRealTraffic(true, "LKPR")` (`POST /api/realtraffic {"on":true,"icao":"LKPR"}`) turns the generator off and sets the managed airport. Generated flights not yet in the simulator go at once, and those flying finish their flight. `false` brings the generator back. `GET /api/realtraffic` says whether it is on, with the managed airports.
@@ -124,6 +134,7 @@ Each kind of flight shows as real:
 A parked aircraft keeps the call sign it was spawned with when its departure is seen under another.
 
 ## TCAS
+
 Each of the World's airborne aircraft carries TCAS II. It watches every aircraft within 12 NM: the World's own, the user's and other traffic. When the test is met it gives a traffic advisory (TA) or a resolution advisory (RA): `traffic.Evaluate`, then `traffic.SelectRA`.
 
 The thresholds come from the FAA's *Introduction to TCAS II Version 7.1* (2011), Table 2:
@@ -221,13 +232,13 @@ The World keeps one `nav.RunwaySelector` per airport ([Keeping the runway in use
 
 **A change is planned, not sudden.** A change that is due waits for a gap in the traffic, at most `nav.RunwayChangeMaxWait` (15 min): no more than two arrivals (`runwayChangeKeepArrivals`) within 10 NM on the final, and none of them still being vectored. Then the new runway is prepared for everyone at once, while the last ones finish on the old one:
 
-- departures holding short, lining up, lined up or rolling, and those taxiing within 500 m of their runway (`finishTaxiM`), take off there;
-- the two arrivals nearest the old threshold within 15 NM (`runwayChangeKeepNM`) land there;
+- departures lining up, lined up or rolling, and the first one held short of each runway, take off there; the queue behind it and those still taxiing go to the new runway at once;
+- the two arrivals nearest the old threshold within 15 NM (`runwayChangeKeepNM`), established on the final, land there;
 - every other departure is re-cleared to the new runway: a SID named after the same fix and a new taxi route from where it is;
 - every other arrival not yet on the final gets the new runway's STAR from the same entry fix and its approach, sequenced afresh. It joins at the entry fix while that is ahead of it, never sent back out against the arrivals coming in on the same STAR; one out of position near the field is vectored in behind the new flow;
 - arrivals to the new end are planned to land only after the departures still going from its other end have gone, plus a margin. Departures still at the old end's holding point once that deadline has passed are re-cleared to the new runway.
 
-**A supervisor's choice.** `UseRunway(icao, end)` (`POST /api/runway-use {"icao": "LKPR", "runway": "24"}`) makes a runway end the one in use for departures and arrivals, whatever the wind; `""` gives it back to the wind. It changes as any runway change does, planned, at the next gap. A runway closed (`CloseRunway`, either end) is refused with 409 and its reason ("runway 06/24 at LKPR is closed"), an end the airport has not with 404, and nothing changes (`SetRunwayInUse`, `ErrRunwayClosed`, `ErrNoSuchRunway`). A scenario's `runway` action with `use` does the same.
+**A supervisor's choice.** `UseRunway(icao, end)` (`POST /api/runway-use {"icao": "LKPR", "runway": "24"}`) makes a runway end the one in use for departures and arrivals, whatever the wind; `""` gives it back to the wind. It changes as any runway change does, planned, at the next gap. `SetRunwayInUse(icao, end)`, which the POST calls, refuses a runway closed (`CloseRunway`, either end) with `ErrRunwayClosed` (409 and its reason, "runway 06/24 at LKPR is closed") and an end the airport has not with `ErrNoSuchRunway` (404); nothing changes. `UseRunway` itself does not check. A scenario's `runway` action with `use` calls `UseRunway`.
 
 **Held for a while.** `HoldRunway(icao, runway, held)` stops all clearances on a runway for a few minutes without changing the runway in use: no line-up, take-off or landing (ours on a short final go around), as when closed, but no runway change follows. It is meant for a short stop, such as the rescue vehicles on the runway after an emergency landing ([Emergencies & Scenarios](traffic-emergencies.md)). A scenario's `runway` action with kind `hold` sets it.
 
@@ -305,7 +316,7 @@ Each airport has a fleet of service vehicles. The defaults are sized by its stan
 
 ## SimConnect IDs
 
-The World uses these definition, request and event IDs on the connection; a host keeps its own clear of them. A host that uses the same library helpers on its connection moves the World's off their defaults with `Options.IDBase`: airport loader at IDBase/+100, procedure loader +200/+300, nav loader +400/+500, airport list +600, injector +700/+800/+900, airway crawl +1000/+1010, enroute creations +1100–+2099. In each controller block of 10 request IDs the last six are its two buses, GPU, stairs, fuel truck and tug (an arrival's follow-me car takes the tug's); a deboarding bus and the boarding bus after it share one.
+The World uses these definition, request and event IDs on the connection; a host keeps its own clear of them. A host that uses the same library helpers on its connection moves the World's off their defaults with `Options.IDBase`: airport loader at IDBase/+100, procedure loader +200/+300, nav loader +400/+500, airport list +600, injector +700/+800/+900, airway crawl +1000/+1010, enroute creations +1100–+2099, late followers' puppets +2100 (the recorder) and +2200–+2499 (creations), jetway helpers +3200–+4199. In each controller block of 10 request IDs the last six are its two buses, GPU, stairs, fuel truck and tug (an arrival's follow-me car takes the tug's); a deboarding bus and the boarding bus after it share one.
 
 | IDs | What |
 |---|---|
@@ -315,6 +326,8 @@ The World uses these definition, request and event IDs on the connection; a host
 | 10010–10011 | weather at the user aircraft |
 | 20000–21279, 30000–31279 | the controllers' ID blocks (128 × 10) |
 | 41000–41999 | enroute traffic (IDBase +1100–+2099 when set) |
+| 42100, 42200–42499 | multiplayer puppets: the primary's recorder, the followers' creations (IDBase +2100, +2200–+2499 when set) |
+| 43200–44199 | jetway helpers: requests, and their two definitions at 43200–43201 (IDBase +3200–+4199 when set) |
 
 ## Split: a director anywhere, an actuator beside the simulator
 
@@ -331,8 +344,6 @@ The link is JSON lines over TCP, and the director opens it with the token. If th
 An actuator flies its director's traffic only (#1284): while it is linked, its own schedule, corridors and real-world traffic spawn nothing, and a scenario's cast is refused with `world.ErrActuator`. Schedule settings made meanwhile stay, and apply once the link ends.
 
 The actuator sends the departures' tugs and fuel trucks (with their routes) for the director's map each second. It also sends each controller's state each second, and the director answers its plain reads (state, route, plan, hold) from that; a command to a controller drops its snapshot, and reads with arguments are still a call across the network.
-
-`ScheduleSettings.OffsetMin` (`"offsetMin"`) flies the airline timetable of that many minutes later now: `600` puts a morning wave into an evening. VFR flights keep the daylight of now.
 
 ### Multiplayer: local first, one director for several sims
 
@@ -383,6 +394,8 @@ Departures stay on their stands while the queue ahead of them is full, as depart
 An entrance at the runway's end has a holding point of its own and lies within 120 m of the nearest one (`airport.EndEntrances`, `EndEntranceSpanMeters`), which is itself within 300 m of the threshold (`FullLengthMeters`, measured on 262 runway ends at 40 large airports). LKPR 24's A and Z both join the runway 201 m in. Intersections further in (LKPR 24: B, E) are not entrances; departures for them are planned as before.
 
 The first entrance at the end (`airport.EndEntrances` order: nearest the threshold, then by name; LKPR 24: A) is the main one: every full-length departure goes there until its line is full (3 heading for it). Only then do the others (LKPR 24: Z) take departures, and a departure takes the entrance with the shorter line: each departure already heading for a holding point counts as 250 m more taxi there (`airport.RouteOptions.HoldShortQueue`). The radio still says only "runway 24".
+
+## Traffic models
 
 **Model providers.** Our traffic's models come from providers, each on or off: a title's package names it (FSLTL, AIG, GSX, MyCrew, else the package's creator; `traffic.modelProviders` holds the patterns), and a title the simulator lists on no package on disk is MSFS's own. By default our aircraft are the game's own: MSFS on; FSLTL, AIG, MyCrew and any other maker's aircraft off; the ground vehicles' providers (GSX) on. A table item's `on` changes a default. A flyable title (FlyByWire, Fenix: `isUserSelectable = 1`) is used only when its provider has nothing else and is switched on, so a maker's FSLTL-format traffic package is not taken for its flyable liveries. `World.ModelProviders()` (`GET /api/models/providers`) lists them per kind with their title counts, `World.SetModelProviders(map[provider]bool)` (`POST /api/models/providers`) switches them and keeps the switches in `DataDir/model-providers.json` (the GSX way: what is there wins, per provider); `Options.ModelProviders` gives a host's own defaults under that file (the airport map and `worldtest` switch FSLTL on). A provider off is passed over for the next choice; where nothing else is there, any is taken (flyable titles last) and the traffic log says so.
 

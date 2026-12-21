@@ -30,7 +30,7 @@ Each `Flight` either departs from a focus airport or arrives at one between `fro
 ## How flights are drawn
 
 - **How many:** in each hour, `PeakPerHour` (default 24 movements) × the airport size (hub 1, major ½, regional ⅕) × `Density` × the hour's **wave**. The waves are by the airport's clock, its civil time with summer time (`traffic.LocalHour`, `AirportZone`: the zone by ICAO prefix, the US by longitude), as airline timetables are; solar time from the longitude where the region is not known. Overflights follow the first focus airport's clock. The built-in day is quiet at night and has a morning and an evening peak. Departures and arrivals are about even.
-- **Which airline:** airlines are weighted by `Weight`. **Home carriers** get 8× the weight: an airline is a home carrier when the airport is one of its `Bases` or when one of the airport's stands names it (`Parking.Airlines` in the layout). Other airlines fly only where their `Regions` (ICAO prefixes, `*` for anywhere) cover the airport.
+- **Which airline:** airlines are weighted by `Weight`. **Home carriers** (the airport is one of their `Bases`) get 8× the weight. An airline the airport's stands name (`Parking.Airlines` in the layout) gets more by its share of the stands: `1 + 7 × share`, the biggest holder's share being 1. Airlines the stands name but the config does not know are added with weight 1 and a fleet that fits the widest stand they hold. Other airlines fly only where their `Regions` (ICAO prefixes, `*` for anywhere) cover the airport.
 - **Where to:** a visiting airline flies to one of its bases. A home carrier flies anywhere in its regions, and bigger airports are picked more often.
 - **Which type:** a type from the airline's fleet whose range (`Types[t].MinNM`–`MaxNM`) covers the distance and whose runway need fits both airports. For example, an ATR flies short hops and a 777 flies to Dubai.
 - **Times:** STD and STA fall on whole five minutes. Block time is 20 minutes plus the distance at cruise speed.
@@ -106,7 +106,7 @@ With `"transits": true` the departures and arrivals of the airports in and near 
 With `"crossingKeepClear": true` overflights and transits keep out of the terminal airspace.
 
 - **What it is:** the focus airports' terminal airspace, and with the real airspaces (`world.Options.Airspaces`) the other airports' within the area's radius plus 20 NM, the flight's own ends excepted. It is the control zone and the terminal areas stacked on it (`airspace.Store.TerminalStack`, a generic rule on the records: from the class B–D record holding the airport from the surface, each next layer is the controlled record holding the airport whose floor is the last one's ceiling, up to FL245). LKPR: Ruzyne CTR to 3,500 ft, Prague TMA II to 9,500 ft, TMA IX to 16,500 ft. Without the airspaces it is a generic cylinder round each focus airport: 30 NM, to 12,500 ft above the field.
-- **How:** no level is given that comes into a layer (with 1,000 ft to spare) inside its outline. A transit whose every top would comes round it: its points within the area's reach move square off its track, 3 NM outside. Separation from the focus airports' own traffic is the up-front plan's: departures' climb clearances and arrivals' levels are planned against everyone's planned ways, crossing traffic's among them.
+- **How:** no level is given that comes into a layer (with 1,000 ft to spare) inside its outline. A transit whose every top would enter a layer goes round it: its points within the area's reach move square off its track, 3 NM outside. Separation from the focus airports' own traffic is the up-front plan's: departures' climb clearances and arrivals' levels are planned against everyone's planned ways, crossing traffic's among them.
 
 ### Distance tiers
 
@@ -125,7 +125,7 @@ Off by default: with no materialise range, every overflight is in the simulator 
 
 - 17 airlines, including CSA and Smartwings at Prague, Lufthansa, KLM, Ryanair, Wizz Air and the Gulf carriers.
 - 6 cargo airlines (`"cargo": true`, #1300) from their hubs: European Air Transport (DHL, Leipzig), AeroLogic, Lufthansa Cargo, UPS, FedEx and ASL Airlines Ireland. A few flights a day at Prague; they fly freighters and park on cargo stands first.
-- About 80 airports with their position, size and longest runway.
+- About 100 airports with their position, size and longest runway.
 - The waves.
 - Range and runway limits for the known types.
 

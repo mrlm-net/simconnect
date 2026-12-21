@@ -34,7 +34,7 @@ There are no flags. Press Ctrl+C to exit.
 🟢 Connection ready (SIMCONNECT_RECV_ID_OPEN received)
 📨 Message received -  SIMCONNECT_RECV_ID_SIMOBJECT_DATA_BYTYPE
      Request ID: 4001, Define ID: 3000, Object ID: 1, Flags: 0, Out of: 3, DefineCount: 20
-     Aircraft Title: ..., Category: Airplane, Livery Name: ..., Lat: 50.098471, Lon: 14.285940, Alt: 1247.0, Head: 169.0, GroundSpeed: 0.0, AtcID: ..., AtcAirline: ...
+     Aircraft Title: ..., Category: Airplane, Livery Name: ..., Livery Folder: ..., Lat: 50.098471, Lon: 14.285940, Alt: 1247.0, Head: 169.0, GroundSpeed: 0.0, AtcID: ..., AtcAirline: ...
 ```
 
 ## Code Explanation

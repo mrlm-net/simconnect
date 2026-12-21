@@ -89,9 +89,10 @@ func main() {
 Start with the **[airport map](cmd/airport-map)**: the traffic control app built on this SDK and the tool it is debugged with. It shows an airport's ground layout as SimConnect reports it, taxi routes, AI traffic under your control with every clearance on the radio, scheduled airline traffic, the landing sequence, the tower, the camera and the ATC game. It works on a desktop, a tablet or a phone, and several people can play over the network, each working one position:
 
 ```shell
-cd cmd/airport-map && go run .
+go work init . ./cmd/airport-map ./cmd/simvar-cli   # once, in the repository root
+go run -C cmd/airport-map .
 # open http://127.0.0.1:8080/?icao=LKPR
-# on the network (tablets, phones, other controllers): go run . -addr :8080
+# on the network (tablets, phones, other controllers): go run -C cmd/airport-map . -addr :8080
 ```
 
 ![The airport map at LKPR](docs/images/airport-map/ui-traffic.png)
@@ -105,11 +106,12 @@ cd cmd/airport-map && go run .
 - **Facilities** — [read-facility](examples/read-facility), [read-facilities](examples/read-facilities), [subscribe-facilities](examples/subscribe-facilities), [all-facilities](examples/all-facilities), [airport-details](examples/airport-details), [locate-airport](examples/locate-airport), [read-waypoints](examples/read-waypoints), [simconnect-facilities](examples/simconnect-facilities)
 - **Traffic** — [ai-taxi](examples/ai-taxi) (stand → runway departure), [ai-arrival](examples/ai-arrival) (landing, runway exit, taxi-in), [ai-traffic](examples/ai-traffic), [manage-traffic](examples/manage-traffic), [monitor-traffic](examples/monitor-traffic), [simconnect-traffic](examples/simconnect-traffic)
 - **Navigation & Weather** — [atis](examples/atis), [flight-plan](examples/flight-plan), [spike-airways](examples/spike-airways)
+- **Offline data, jetways & diagnostics** — [airport-dump](examples/airport-dump), [jetway-helpers](examples/jetway-helpers), [glitch-watch](examples/glitch-watch), [glitch-log](examples/glitch-log), [smoothness-report](examples/smoothness-report)
 - **Spikes** — `examples/spike-*`: one-off experiments behind the traffic features
 
 ## CLI Tools
 
-[Tools](docs/tools.md) covers every command: the airport map, `simvar-cli`, and `traffic-actuator` / `traffic-director` for a traffic World split across the network.
+[Tools](docs/tools.md) covers every command: the airport map, `simvar-cli`, `traffic-actuator` / `traffic-director` for a traffic World split across the network, and `scene-cli` for camera scenes.
 
 ### simvar-cli
 
@@ -140,7 +142,7 @@ See [`cmd/simvar-cli`](cmd/simvar-cli) for a quick start and [`docs/simvar-cli.m
 - **Engine** — [Configuration](docs/config-client.md), [Usage](docs/usage-client.md), [AI Objects](docs/engine-ai-objects.md), [Facility Data](docs/guide-facilities.md), [Input Events](docs/guide-input-events.md), [Client Data Areas](docs/client-data-area.md)
 - **Manager** — [Configuration](docs/config-manager.md), [Usage](docs/usage-manager.md), [Event Lifecycle](docs/events-lifecycle.md), [Request and ID Management](docs/manager-requests-ids.md), [Input Events](docs/manager-input-events.md), [Client Data Areas](docs/manager-client-data-area.md)
 - **Data** — [Using Datasets](docs/usage-datasets.md), [Dataset Composition](docs/dataset-composition.md), [SimVar Registry](docs/pkg-registry.md), [Dictionaries](docs/dictionaries.md), [Geodesy and Unit Conversion](docs/utilities.md)
-- **Airport & nav** — [Airport Layout & Taxi Routing](docs/airport-layout.md), [Airways](docs/nav-airways.md), [Weather & ATIS](docs/nav-weather.md), [Flight Plans](docs/nav-flight-plans.md)
+- **Airport & nav** — [Airport Layout & Taxi Routing](docs/airport-layout.md), [Airways](docs/nav-airways.md), [Weather & ATIS](docs/nav-weather.md), [Flight Plans](docs/nav-flight-plans.md), [Airspaces](docs/airspace.md)
 - **Traffic** — [Traffic Overview](docs/traffic-overview.md), [Traffic World](docs/traffic-world.md), [Fleet & AI Objects](docs/traffic-guide.md), [Departure Taxi](docs/traffic-taxi.md), [Arrivals & Parking](docs/traffic-arrival.md), [Injected Ground Movement](docs/traffic-motion.md), [ATC Commands](docs/traffic-commands.md), [Aircraft Profiles](docs/traffic-profiles.md), [Traffic Picture](docs/traffic-picture.md), [Schedules](docs/traffic-schedules.md), [Traffic Manager](docs/traffic-manager.md), [Airborne Separation](docs/traffic-separation.md), [Ground Decisions](docs/traffic-decisions-ground.md), [Runway & Air Decisions](docs/traffic-decisions-air.md), [Emergencies & Scenarios](docs/traffic-emergencies.md), [Jetways](docs/traffic-jetways.md), [Radio](docs/traffic-radio.md), [Phraseology](docs/traffic-phraseology.md), [VFR Traffic](docs/traffic-vfr.md), [Smoothness](docs/traffic-smoothness.md), [ATC Game & Staffed Stations](docs/atc-game.md), [Camera](docs/camera.md)
 - **Aircraft & add-ons** — [Aircraft Systems Profiles](docs/systems.md), [Radios and Transponder](docs/avionics.md), [Failures](docs/failures.md), [Checklists](docs/checklist.md), [Copilot (Pilot Flying)](docs/pilot.md), [Flight Recording & Replay](docs/flight.md), [Hotkeys](docs/hotkeys.md), [GSX](docs/gsx.md), [L:vars](docs/lvars.md), [Jetway Helpers](docs/jetway.md), [Installed Add-ons](docs/addons.md)
 - **Tools** — [Tools overview](docs/tools.md), [SimVar CLI](docs/simvar-cli.md)
@@ -159,13 +161,19 @@ See [`cmd/simvar-cli`](cmd/simvar-cli) for a quick start and [`docs/simvar-cli.m
 - **[`pkg/camera`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/camera)** — MSFS 2024 add-on camera: poses, shots, a Director
 - **[`pkg/avionics`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/avionics)** — User aircraft radios: COM frequencies, swap, transponder code
 - **[`pkg/systems`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/systems)** — User aircraft systems through a default profile and per-model overrides
+- **[`pkg/failures`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/failures)** — User aircraft failures through a default profile and per-model overrides
+- **[`pkg/checklist`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/checklist)** — Checklists: challenge and response items, checked against `systems.State`
+- **[`pkg/pilot`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/pilot)** — Copilot as pilot flying
+- **[`pkg/flight`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/flight)** — Flight recording and replay
+- **[`pkg/hotkeys`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/hotkeys)** — Key and joystick bindings mapped to actions
+- **[`pkg/jetway`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/jetway)** — Helper models that let MSFS 2024 dock jetways to injected aircraft
 - **[`pkg/addons`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/addons)** — Installed packages, the loaded aircraft's package, running processes (no SimConnect)
 - **[`pkg/dict`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/dict)** — Makes the library's embedded tables replaceable at runtime
 - **[`pkg/convert`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/convert)** — Unit conversions, ICAO validation, WGS84 coordinate offsets
 - **[`pkg/calc`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/calc)** — Geodesy: great-circle distance and bearing, cross/along-track, displacement, Dubins paths, magnetic variation, wind components
 - **[`pkg/gsx`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/gsx)** — GSX Pro state from its L:vars, and the names add-ons may set
 - **[`pkg/lvars`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/lvars)** — Write L:vars on the user aircraft
-- **[`pkg/registry`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/registry)** — Cross-platform typed SimVar metadata catalogue (121 entries, no build tags)
+- **[`pkg/registry`](https://pkg.go.dev/github.com/mrlm-net/simconnect/pkg/registry)** — Cross-platform typed SimVar metadata catalogue (150 entries, no build tags)
 - **[`cmd/simvar-cli`](cmd/simvar-cli)** — Interactive CLI tool for reading, writing, and streaming SimVars
 
 ## Installation
@@ -178,7 +186,7 @@ go get github.com/mrlm-net/simconnect
 
 | Requirement | Version |
 |-------------|---------|
-| Go | 1.27.1+ |
+| Go | 1.27.4+ |
 | Operating system | Windows |
 | Microsoft Flight Simulator | 2020 / 2024 |
 | SimConnect.dll | From the MSFS SDK (default path `C:/MSFS 2024 SDK/SimConnect SDK/lib/SimConnect.dll`, or auto-detected) |

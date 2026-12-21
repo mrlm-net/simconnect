@@ -46,12 +46,12 @@ go run main.go
   SimConnect Build: 61259.0
 
 🚪 Interactive Door Toggle
-──────────────────────────────────────────────
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 Enter a door/exit index number and press Enter to toggle it.
 Common indices: 1 (main door), 2-25 (additional doors/exits)
 Note: Valid door indices vary by aircraft model.
 Press Ctrl+C to exit.
-──────────────────────────────────────────────
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 Door index: 1
 ✅ Toggled door/exit index 1

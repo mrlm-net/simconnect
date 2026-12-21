@@ -297,6 +297,8 @@ Indexed variables in this release:
 | `ADF ACTIVE FREQUENCY` | Active frequency for ADF receiver N |
 | `ADF RADIAL` | Radial from the station tuned on ADF N |
 | `CAMERA VIEW TYPE AND INDEX` | Camera view type and index N |
+| `TURB ENG N1` | N1 of turbine engine N |
+| `TURB ENG REVERSE NOZZLE PERCENT` | Reverser nozzle position of turbine engine N |
 
 To look up an indexed variable, pass the name with any `:N` suffix — `Lookup` strips it automatically:
 

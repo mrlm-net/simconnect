@@ -61,7 +61,7 @@ Open <http://127.0.0.1:8080/?icao=LKPR>. Click the airport at the top left and t
 | `-dump-dir` | `.` | Directory for `-dump` files |
 | `-file` | | Serve a `-dump` file instead of connecting to the simulator |
 | `-log-dir` | `.` | Directory for the traffic control log, `traffic-<YYYYMMDD-HHMMSS>.log` |
-| `-airways` | `pkg/nav/testdata/LKPR-airways.json` | Airway graph for flight plans (see `spike-airways`); `""` for direct routes |
+| `-airways` | `pkg/nav/testdata/LKPR-airways.json` | Airway graph for flight plans (see `spike-airways`); the airways around each loaded airport are read from the simulator and added either way, so `""` uses only those |
 | `-airspace` | `D` | Class of the managed airports' control zones for the VFR rules: `C`, `D`, `E` or `G` |
 | `-piper` | `bin/piper/piper.exe` | Piper executable for the voice (see the map's README) |
 | `-voices` | | Folder of piper voice models (`""`: voice-goio's user data folder) |
@@ -247,8 +247,10 @@ Experiments kept as a record of how the traffic features were found. Each answer
 | [spike-lighttiming](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-lighttiming) | When does MSFS AI switch the lights of a taxiing aircraft? |
 | [spike-lvars](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-lvars) | Which switch moves which variable? Watches L:vars or SimVars of the user aircraft every 200 ms |
 | [spike-lvarwrite](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-lvarwrite) | Can an app create an L:var of its own for others to read? Writes it and reads it back |
+| [spike-placeheight](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-placeheight) | What decides the height of an aircraft placed on the ground? |
 | [spike-procedures](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-procedures) | The record layout of SIDs, STARs and approaches |
 | [spike-profile](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-profile) | Which type SimVars do AI aircraft report reliably? |
+| [spike-pushend](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-pushend) | Where does the shake at the end of a pushback come from? Traces the aircraft every frame |
 | [spike-redefine](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-redefine) | What does a second airport loader on the same connection get? |
 | [spike-speed](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-speed) | How can an AI approach be flown slower? |
 | [spike-speeds](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-speeds) | Which take-off speeds does the user aircraft's systems profile give? |
@@ -257,4 +259,5 @@ Experiments kept as a record of how the traffic features were found. Each answer
 | [spike-touchdown](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-touchdown) | Does an injected landing dip below the runway at touchdown? |
 | [spike-transition](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-transition) | What do an airport's `TRANSITION_ALTITUDE` and `TRANSITION_LEVEL` read as? |
 | [spike-tug](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-tug) | Which ground vehicles are pushback tugs? |
+| [spike-tugheight](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-tugheight) | Does a pushback tug at the nose lift the aircraft? |
 | [spike-tugwatch](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-tugwatch) | Where is an injected tug relative to its aircraft? |

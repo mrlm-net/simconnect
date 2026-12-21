@@ -32,10 +32,13 @@ Typical output contains connection notices and per-packet facility information, 
 ✅ Connected to SimConnect, listening for messages...
 📡 Received SIMCONNECT_RECV_OPEN message!
 🏢 Received facility list:
-  📋 Request ID: 1
-  📊 Array Size: 200
-  📦 Packet: 1 of 3
-  ✈️  Airport #1: LKPR (CZE) | 🌍 Lat: 49.01083, Lon: 13.39861 | 📏 Alt: 364.00m
+  📋 Request ID: 2000
+  📊 Array Size: ...
+  📦 Packet: ... of ...
+  📏 Header size: ... bytes
+  📏 Entry stride: ... bytes (from SimConnect)
+  📏 Field offsets: lat=12, lon=20, alt=28
+  ✈️  Airport #1: <ICAO> (<region>) | 🌍 Lat: ..., Lon: ... | 📏 Alt: ...m
 ...
 ```
 

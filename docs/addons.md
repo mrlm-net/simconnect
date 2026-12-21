@@ -77,6 +77,14 @@ Stock and marketplace items appear alike. So a streamed folder shows that **the 
 - **Streamed packages** match when their content holds the aircraft's folder (`content\SimObjects\Airplanes\Asobo_Baron_G58`).
 - **Order:** Community packages are tried first, since they override the others.
 
+## Titles and doors of installed models
+
+These read aircraft folders on disk; packed (stock) packages have nothing to read.
+
+- `TitleSources(pkgs)` maps every SimObject title (lower case, from `[FLTSIM.N]` in `aircraft.cfg` or `sim.cfg`, and MSFS 2024 modular presets) to its package folder, creator and whether it is user-flyable (`isUserSelectable = 1`).
+- `ReadModelDoor(dir)` reads one model's main door, first interactive point, wing span, nose gear and reference datum from its `aircraft.cfg` and `flight_model.cfg` (`ModelDoor`). `ParseInteractivePoint` reads one `interactive_point` line.
+- `DoorsByType(airplanes...)` gives one door per ICAO type; `DoorsByTitle(airplanes...)` one per title, a livery taking its base model's door.
+
 ## Fingerprint
 
 `Fingerprint` is a SHA-256 over each package's source, folder (lower case) and version, in any order. It changes when a package is added, removed or updated:

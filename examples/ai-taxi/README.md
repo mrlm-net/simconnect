@@ -22,6 +22,9 @@ go run ./examples/ai-taxi -stand B2 -runway 30 -takeoff-after 10s
 | `-livery` | | Livery folder name (default livery if empty) |
 | `-tail` | `CSA123` | Tail number / call sign |
 | `-takeoff-after` | `0` | Clear for take-off automatically after holding short this long; `0` waits for Enter |
+| `-entry` | | Runway entry taxiway assigned by ATC, e.g. `B` for "24 at B" (default full length) |
+| `-inject` | `false` | Drive the whole departure by position injection: pushback, taxi, line-up, take-off |
+| `-gates` | `false` | With `-inject`: hold at every clearance gate; Enter gives the next clearance |
 
 Ctrl+C removes the aircraft and exits. After take-off the controller stops tracking the aircraft, which keeps flying its climb waypoints until you exit.
 

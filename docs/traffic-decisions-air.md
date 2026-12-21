@@ -23,35 +23,41 @@ The API around these decisions is described in [Airborne Separation](traffic-sep
 
 | Option | Default | Use |
 |---|---|---|
-| `MinArrivalNM` | 4 NM | no take-off with an arrival inside it |
-| `Margin` | 30 s | added to the occupancy (take-off) or crossing time |
+| `MinArrivalNM` | 4 NM | no line-up and take-off from a holding point with an arrival inside it |
+| `MinArrivalLinedUpNM` | 3 NM | the same for a departure already lined up |
+| `Margin` | 30 s | the least time the runway must be free before the next arrival lands |
+| `LandingClearanceNM` | 2 NM | the runway must be free with the arrival still this far out (its flying time, if longer than `Margin`) |
 | `CrossTime` | 40 s | how long a crossing takes |
 | `GoAroundAt` | 30 s | an arrival this close with the runway not free goes around |
 | `ClearToLandNM` | 6 NM | the next established arrival is cleared to land within it |
-| `LineUpTime` | 60 s | a departure at a holding point takes this to line up |
+| `LineUpTime` | 60 s | a departure at a holding point takes this to line up and go |
+| `LineUpWaitTime` | 85 s | lining up to a stop takes this (line up and wait) |
+| `NoDelayNM` | 8 NM | a take-off with the next established arrival inside it is told "no delay" (`RunwayClearances.NoDelay`) |
 
-**Time to the next arrival** = distance ÷ max(ground speed, 100 kt). A departure **may take off** when all of these hold:
+**Time to the next arrival** (`RunwayUser.LandsIn`): the distance down to `FinalSlowNM` (4 NM) at the ground speed now, the last 4 NM at its approach speed (`FinalKts`, 140 kt when not known) or the speed now if that is lower, at least 100 kt each. Inside 4 NM all of it is flown at the speed now. The landing margin is the longer of `Margin` and the time the arrival flies `LandingClearanceNM` (51 s at 140 kt). A departure **may take off** when all of these hold:
 
-- nobody else is on the runway (every occupant counts, not only the one listed last);
+- nobody else is on the runway (every occupant counts, not only the one listed last; one of ours lined up further down goes first);
+- nobody is using the other end of the runway, and nobody is going around;
 - the interval since the last departure began its roll has run (`DepartureInterval`, below);
-- no arrival is inside 4 NM;
-- the next arrival lands later than this departure's runway occupancy plus 30 s, and, from a holding point, plus its `LineUpTime` too.
+- no arrival is inside `MinArrivalNM` (4 NM), or `MinArrivalLinedUpNM` (3 NM) for one lined up; a departure that backtracks to its threshold needs `ClearToLandNM`;
+- the next arrival lands later than the 15 s the clearance takes to be said (`takeoffSaidIn`), plus this departure's runway occupancy, plus the landing margin, and, from a holding point, plus its line-up time (`LineUpTime`, or its own if longer) and 20 s more when its own is not known (`lineUpGoSlack`).
 
-The occupancy is `RunwayOccupancyIn`: departing 40 s (light), 45 s (medium), 50 s (heavy), 60 s (super). It is 15 % longer on a wet runway and 40 % longer on a contaminated one. A medium on a dry runway lined up needs the next arrival 75 s away, about 2.9 NM at 140 kt, so the 4 NM rule decides first. From a holding point it needs 135 s, about 5.3 NM at 140 kt.
+The occupancy is `RunwayOccupancyIn`: departing 40 s (light), 45 s (medium), 50 s (heavy), 60 s (super). It is 15 % longer on a wet runway and 40 % longer on a contaminated one. A medium on a dry runway lined up needs the next arrival 111 s away (15 + 45 + 51 s), about 4.3 NM at 140 kt. From a holding point it needs 191 s, about 7.4 NM at 140 kt.
 
 Only an arrival established on the final is sent around (`GoAround`); one on its procedure passing near the threshold is not. On the airport map, a take-off clearance given to a departure lining up or lined up, not yet rolling, is cancelled ("hold position, cancel take-off") only for someone on the runway (`cancelTakeoffFor`), never for an arrival closing in: stopped on the runway it would send the arrival around. A departure told to line up behind an arrival that then goes around is cleared afresh.
 
 At the holding points, departures and crossings go first come, first served, by when each was first seen holding:
 
-- A **departure** that may take off gets line-up and take-off together. If only the interval still runs and the arrival leaves the time lining up to a stop takes (`LineUpWaitTime`, 85 s, measured live; not the 60 s of line-up and go), the occupancy, 30 s and another 30 s, it gets "line up and wait". Live, a DA-42 at B lined up 100 s after its clearance and the A320 behind it on final went around.
+- A **departure** that may take off gets line-up and take-off together. Otherwise it gets "line up and wait" when the interval has at most `LineUpTime` + `LineUpWaitMax` (60 + 45 s) left to run and the next arrival leaves the longest of the interval left, the time lining up to a stop takes (`LineUpWaitTime`, 85 s, measured live; not the 60 s of line-up and go) and its own line-up time, plus the occupancy, 15 s, 30 s and the landing margin. Live, a DA-42 at B lined up 100 s after its clearance and the A320 behind it on final went around.
 - "Behind the departing …, line up and wait" is given behind one of ours only once that one is cleared for take-off. One lined up and waiting for an arrival is not about to go, so nobody lines up behind it.
 - If the runway is taken by one of ours lined up, the departure is "number N for departure"; otherwise it waits for "X on the runway".
-- The first departure in turn that waits **only** for the next arrival (the interval has run) gets `LineUpBehind`: line up behind that arrival once it has passed.
-- A **crossing** needs the runway free and the next arrival at least 40 s plus 30 s away. One aircraft crosses at a time.
+- The first departure in turn that waits **only** for the next arrival (the interval has run) gets `LineUpBehind`: line up behind that arrival once it has passed. Only behind an arrival established on the final to the same end, neither backtracking, and only with time to go before the arrival after it (`BehindRoom`).
+- In a rush (`RushQueue`, 2 or more departures at the holding points, or an arrival landing within `RushArrivalWithin`, 5 min), or once the one rolling has passed its way in, the first departure in turn lines up behind one of ours on its take-off roll (`LineUpBehindDeparting`), if the arrivals leave it the time.
+- A **crossing** needs the runway free and the next arrival at least 40 s plus the landing margin away. A departure that can go now goes first. Crossings go one at a time, except that while only crossings are on the runway another may cross with them.
 
-**Go-around.** The next arrival is sent around when it is 30 s or less from the threshold and someone is in the way. In the way means lined up, crossing, still on the runway after landing, or other traffic on it. A departure already rolling does not count.
+**Go-around.** The next arrival is sent around when it is 30 s or less from the threshold and someone is in the way. In the way means lined up, crossing, still on the runway after landing, or other traffic on it. A departure already rolling does not count. An established arrival whose only way off the runway is blocked by a departure (`WayOffBlocked`) is sent around too ("departing traffic").
 
-**Landing clearance.** The next arrival is cleared to land when the runway is empty, a departure on its roll included, and the arrival is ours, established on the final and within 6 NM.
+**Landing clearance.** The next arrival is cleared to land when the runway is empty, a departure on its roll included, nobody uses the other end in its way, and the arrival is ours, established on the final and within 6 NM.
 
 **Departure intervals** (`wake.go`, `DepartureInterval`):
 
@@ -65,7 +71,7 @@ At the holding points, departures and crossings go first come, first served, by 
 
 The longest of the route and wake intervals applies.
 
-**Speeds** (`DepartureIntervalSpeeds`, `RunwayUser.ClimbKts`). On the same route, a follower climbing `CatchUpFromKts` (20 kt) or more faster than the departure before it waits `CatchUpPer40Kts` (1 min) more per 40 kt, at most `CatchUpMax` (3 min). Otherwise it would close on the leader after take-off. At the holding points, one `DepartureFirstKts` (40 kt) or more faster on the same route, there no more than `DepartureFirstWithin` (2 min) after the other, goes first. The map takes the climb speed from `nav.PerformanceFor`, or for a business type without data from its published cruise speed. These numbers are the project's own: no source read gives them.
+**Speeds** (`DepartureIntervalSpeeds`, `RunwayUser.ClimbKts`). On the same route, a follower climbing `CatchUpFromKts` (20 kt) or more faster than the departure before it waits `CatchUpPer40Kts` (1 min) more per 40 kt, at most `CatchUpMax` (3 min); on another route the same applies from `DepartureFirstKts` (40 kt) faster. Otherwise it would close on the leader after take-off. At the holding points, one `DepartureFirstKts` (40 kt) or more faster on the same route, there no more than `DepartureFirstWithin` (2 min) after the other, goes first. The map takes the climb speed from `nav.PerformanceFor`, or for a business type without data from its published cruise speed. These numbers are the project's own: no source read gives them.
 
 ### Take-off clear of the arrivals' ways in
 
@@ -100,7 +106,7 @@ The code comments attribute these values to ICAO Doc 4444 and RECAT-EU. The cond
 
 | Condition | Effect | Constant |
 |---|---|---|
-| 3 NM pair, reduced separation allowed: dry runway, visibility ≥ 5000 m and ceiling ≥ 1000 ft (0 counts as good) | 2.5 NM | `ReducedRadarSeparationNM`, `ReducedVisibilityM`, `ReducedCeilingFt` |
+| No wake minimum (the 3 NM radar minimum governs), reduced separation allowed: dry runway, visibility ≥ 5000 m and ceiling ≥ 1000 ft (0 counts as good) | 2.5 NM | `ReducedRadarSeparationNM`, `ReducedVisibilityM`, `ReducedCeilingFt` |
 | Contaminated runway (snow, or rain at or below 0 °C) | +1 NM | `ContaminatedExtraNM` |
 | Low visibility: visibility under 550 m or ceiling under 200 ft | at least 6 NM | `LVPSpacingNM`, `LVPVisibilityM`, `LVPCeilingFt` |
 
@@ -108,7 +114,7 @@ The code comments attribute these values to ICAO Doc 4444 and RECAT-EU. The cond
 
 `ApproachSequencer.Update` (`sequencer.go`) orders the arrivals of one runway end.
 
-**ETA.** The distance to go is flown at the ground speed now (at least the final ground speed), the last `FinalNM` (10 NM) at the average of the two, and inside 10 NM at the final ground speed. The final ground speed is `max(80, final airspeed − headwind)`, with a final airspeed of 140 kt by default. For example, 30 NM to go at 250 kt in calm air: 20 NM ÷ 250 + 10 NM ÷ 195 = 7 min 53 s.
+**ETA.** The distance to go is flown in parts. Beyond `FinalNM` (10 NM) plus `TerminalNM` (40 NM) it is flown at the ground speed now; the next 40 NM at most at `TerminalKts` (250 kt); from 10 NM to the join point (`ProcedureJoinNm`, 8 NM) at the mean of the speeds its waypoint chain is flown at there (`ChainSpeeds`); the last 8 NM at the injected final's speeds, 15 kt above the approach speed at the join point falling to it 1 NM out. No part is flown slower than the final ground speed, `max(80, final airspeed − headwind)`, with a final airspeed of 140 kt by default. An arrival with no speed yet (just created or adopted) is predicted at 250 kt beyond 10 NM.
 
 **Gap.** The gap between two landings is the spacing flown at the follower's final ground speed. With `TimeBased`, the airspeed is used instead, so a headwind does not stretch the time. The gap is at least the leader's landing occupancy on the surface: 45, 50, 60 or 70 s for light, medium, heavy or super. Examples in calm air at 140 kt:
 

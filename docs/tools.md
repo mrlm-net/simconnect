@@ -25,7 +25,7 @@ go run -C cmd/airport-map . -icao LOWW    # another airport
 go run -C cmd/airport-map . -addr :8080   # on the network: tablets, phones, other controllers
 ```
 
-Then open <http://127.0.0.1:8080/?icao=LKPR>. The map is its own module and is not tagged with every library release, so always run it from a checkout rather than with `go install`. Every flag (`-addr`, `-icao`, `-dump`, `-file`, `-log-dir`, `-airways`, `-airspace`, `-piper`, `-voices`, `-accents`, `-token`, `-view-token`, `-scenes`, `-split`, `-pprof`) is listed with its default in [Examples: Run it](examples.md#run-it), followed by a tour of the map.
+Then open <http://127.0.0.1:8080/?icao=LKPR>. The map is its own module and is not tagged with every library release, so always run it from a checkout rather than with `go install`. Every flag (`-addr`, `-icao`, `-dump`, `-dump-dir`, `-file`, `-log-dir`, `-airways`, `-airspace`, `-piper`, `-voices`, `-accents`, `-token`, `-view-token`, `-scenes`, `-split`, `-pprof`, `-pprof-locks`) is listed with its default in [Examples: Run it](examples.md#run-it), followed by a tour of the map.
 
 ## simvar-cli
 
@@ -68,7 +68,7 @@ Behind a router the actuator dials the director instead (`-director host:7710`, 
 | `-airways` | | airway graph for flight plans |
 | `-log-dir`, `-data-dir` | `.` | the traffic log, local settings |
 | `-api-token`, `-view-token` | | tokens to control or to read the HTTP API (`auto`: a random one) |
-| `-jwks`, `-jwks-iss`, `-jwks-aud`, `-jwks-api` | | with `-listen`: verify each actuator's session token against a JWKS (URL or file) instead of `-token`, and what it gives on the API |
+| `-jwks`, `-jwks-iss`, `-jwks-aud`, `-jwks-api` | `-jwks-api`: `control` | with `-listen`: verify each actuator's session token against a JWKS (URL or file) instead of `-token`, and what it gives on the API (`control`, `view` or `none`) |
 | `-tls-cert`, `-tls-key` | | with `-listen`: serve the link over TLS |
 
 How the split works, multiplayer and the link protocol are on [Traffic World](traffic-world.md#split-a-director-anywhere-an-actuator-beside-the-simulator).

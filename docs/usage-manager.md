@@ -126,7 +126,7 @@ case manager.StateReconnecting:
 
 Returns the underlying engine client of the current connection. A new engine is made for each connection (and connection attempt), so do not keep the client across reconnects.
 
-Without an engine, `Client()` returns an `engine.Client` interface holding a nil `*engine.Engine`, which is not equal to `nil`. Check the connection state instead of comparing with `nil`:
+Without an engine, `Client()` returns `nil` (a nil interface, so `mgr.Client() == nil` holds). An engine also exists while a connection attempt is still running, so check the connection state before using the client:
 
 ```go
 if mgr.ConnectionState() == manager.StateAvailable {
@@ -162,7 +162,7 @@ mgr.RemoveConnectionStateChange(handlerID)
 
 ### OnSimStateChange
 
-Called when the simulator state changes (camera, pause/sim running state, crash and sound flags). Only the fields `SimState.Equal` compares trigger it (camera, pause, sim running, simulation rate, the `Is*` flags, crash, sound, realism settings, `SimOnGround`, `SmartCameraActive` and the avatar/mission fields); position, time and weather changes alone do not. `SimState()` always returns the latest values.
+Called when the simulator state changes (camera, pause/sim running state, crash and sound flags). Only the fields `SimState.Equal` compares trigger it (camera and substate, pause, sim running, simulation rate, the `Is*` flags, crash, sound, realism settings, `VisualModelRadius`, `SimDisabled`, `TrackIREnabled`, `UserInputEnabled`, `SimOnGround`, `SmartCameraActive` and the avatar/mission fields); position, time and weather changes alone do not. `SimState()` always returns the latest values.
 
 ```go
 handlerID := mgr.OnSimStateChange(func(oldState, newState manager.SimState) {

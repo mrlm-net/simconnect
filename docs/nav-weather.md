@@ -71,7 +71,7 @@ For every runway end of the layout (at least `MinLengthM` long), the headwind an
 2. Otherwise the end with the most headwind among those within the limits, ties (within 1 kt) going to the longer runway.
 3. When no end is within the limits, the one with the most headwind is taken and `WithinLimits` is false.
 
-`PreferredArrival` gives arrivals their own preference list, for split operations (`RunwayUse.Single()` is then false). `nav.RunwayLimitsFrom(airport.LimitsFor(...))` fills `Preferred` from the airport limits. `Approach` (also `ApproachFor(w)`) is `ApproachILS` when visibility is below 5000 m or the ceiling below 1500 ft, else `ApproachVisual` ("visual/RNAV"); pick the actual procedure from `airport.Procedures`.
+`PreferredArrival` gives arrivals their own preference list, for split operations (`RunwayUse.Single()` is then false). `nav.RunwayLimitsFrom(airport.LimitsFor(...))` fills `Preferred` from the airport limits. `Approach` (also `ApproachFor(w)`) is `ApproachILS` when visibility is below `VisualApproachVisibilityM` (8000 m) or the ceiling below `VisualApproachCeilingFt` (3000 ft), else `ApproachVisual` ("visual/RNAV"); pick the actual procedure from `airport.Procedures`.
 
 ### Parallel runways used together
 
@@ -99,7 +99,7 @@ var sel nav.RunwaySelector // one per airport, kept
 use := sel.Choose(time.Now(), layout, weather, limits)
 ```
 
-A runway is only chosen when it is `RunwayChoiceMarginKts` (2 kt) within its wind limits; one in use is kept up to the limits themselves. Below `RunwayCalmKts` (3 kt) the runway in use stays while it is within its limits. An out-of-limits runway changes at once only when another is within them. `Ready`, when set, picks the moment of a due change (a gap in the traffic), waiting at most `MaxChangeWait` (`RunwayChangeMaxWait`, 15 min); `Pending` reports the change coming, and `Seed` starts a selector from a runway already in use.
+A runway is only chosen when it is `RunwayChoiceMarginKts` (2 kt) within its wind limits; one in use is kept up to the limits themselves. Below `RunwayCalmKts` (3 kt), or when the better choice has less than `RunwayBetterByKts` (2.5 kt) more headwind, the runway in use stays while it is within its limits (a more preferred runway is still gone back to). A change is not made to a runway that the winds of the last `RunwayWindMemory` (30 min) would take out of its limits. An out-of-limits runway changes only when another is within them: at once when it is `RunwayForceOverKts` (2 kt) or more beyond its limits, else at the next `Ready` moment, at most `RunwayOutOfLimitsWait` (5 min) later. A runway listed in `RunwayLimits.Closed` changes at once, and `RunwayLimits.ChangeNow` changes to the choice at the next `Ready` moment without waiting `ChangeAfter`. `Ready`, when set, picks the moment of a due change (a gap in the traffic), waiting at most `MaxChangeWait` (`RunwayChangeMaxWait`, 15 min); `Pending` reports the change coming, and `Seed` starts a selector from a runway already in use.
 
 While it holds, the headwind and crosswind it reports are those of the runway kept. The airport map uses a selector per airport for traffic and for the Airport panel. Near a tailwind limit in light, variable wind, the runway had flipped between 06 and 24 from one minute to the next.
 

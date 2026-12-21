@@ -2,22 +2,20 @@
 
 ## Overview
 
-This example demonstrates how to query waypoint data from the simulator's facilities database. It shows how to request and parse waypoint information including coordinates, magnetic variation, and regional classification.
+This example requests the simulator's waypoint list and one airport's facility data on the same connection. It prints the number of waypoints in each list packet and LKPR's position and names.
 
 ## What It Does
 
-1. **Connects to the simulator** — Establishes connection and waits for simulator readiness
-2. **Requests waypoint list** — Queries all waypoints from the facilities database
-3. **Parses waypoint data** — Handles facility responses containing waypoint details
-4. **Extracts coordinates** — Retrieves latitude, longitude, and altitude for each waypoint
-5. **Displays results** — Shows waypoint identifiers, names, and positions
+1. **Connects to the simulator** — Retries every 2 seconds until the simulator is up; reconnects 5 seconds after it goes away
+2. **Defines a facility request** — `AddToFacilityDefinition` for LKPR: `LATITUDE`, `LONGITUDE`, `ALTITUDE`, `ICAO`, `NAME`, `NAME64` between `OPEN AIRPORT` and `CLOSE AIRPORT`
+3. **Requests the data** — `RequestFacilityData` for LKPR and `RequestFacilitiesList` for the waypoints
+4. **Prints the replies** — the open message, each facility data packet (its request IDs, type and list position, and for LKPR the airport's fields), the end of the facility data, and the size of each waypoint list packet
 
 ## Prerequisites
 
 - Windows OS (SimConnect is Windows-only)
 - Microsoft Flight Simulator 2020/2024 running
 - SimConnect SDK installed
-- SimConnect SDK libraries for facility queries
 
 ## Running the Example
 
@@ -29,47 +27,50 @@ go run main.go
 ## Expected Output
 
 ```
+ℹ️  (Press Ctrl+C to exit)
 ⏳ Waiting for simulator to start...
-✅ Connected to SimConnect...
-📍 Requesting waypoint data...
-✅ Waypoints loaded. Press Ctrl+C to exit...
-
-📍 Waypoints Found:
-   1. ABD - Latitude: 45.2341°N, Longitude: 10.1234°E
-   2. ABE - Latitude: 46.5234°N, Longitude: 9.8765°E
-   3. ABR - Latitude: 47.1234°N, Longitude: 11.2345°E
-   ...
-   
-Processing 2,847 waypoints...
-✅ Done
+✅ Connected to SimConnect, listening for messages...
+🏗️  Received SIMCONNECT_RECV_ID_FACILITY_DATA message!
+  UserRequestId: 123
+  ...
+  Data:
+    Latitude: ...
+    Longitude: ...
+    Altitude: ...
+    ICAO: 'LKPR'
+    ...
+🏁 Received SIMCONNECT_RECV_ID_FACILITY_DATA_END message!
+🛤️  Received SIMCONNECT_RECV_ID_WAYPOINT_LIST message!
+  Number of waypoints: ..., size: ...
 ```
+
+Every message also prints its ID first. The exact figures depend on the simulator and its scenery.
 
 ## Code Explanation
 
 ### Key APIs Used
 
-- **RequestFacilitiesList()** — Query facilities of type WAYPOINT
-- **RequestFacilityData()** — Get detailed waypoint information
-- **Facilities event parsing** — Handle multi-packet facility responses
+- **AddToFacilityDefinition()** and **RequestFacilityData()** — one airport's fields, read as a struct with `engine.CastDataAs`
+- **RequestFacilitiesList()** — the waypoint list, answered as `SIMCONNECT_RECV_ID_WAYPOINT_LIST` packets (`msg.AsWaypointList()`)
 
-### Waypoint Data Structure
+### Airport Data Structure
 
-Waypoints contain navigation information used in flight planning:
+The facility data for LKPR is cast to a struct that matches the definition's order:
 
 ```go
 type AirportData struct {
-    Latitude  float64   // Position in degrees
-    Longitude float64   // Position in degrees
-    Altitude  float64   // Elevation in feet
-    ICAO      [8]byte   // Waypoint identifier
-    Name      [32]byte  // Full waypoint name
-    Name64    [64]byte  // Extended name
+    Latitude  float64
+    Longitude float64
+    Altitude  float64
+    ICAO      [8]byte
+    Name      [32]byte
+    Name64    [64]byte
 }
 ```
 
 ### Facility Types
 
-SimConnect distinguishes several facility types:
+SimConnect distinguishes several facility list types:
 
 | Type | Description |
 |------|-------------|
@@ -81,49 +82,17 @@ SimConnect distinguishes several facility types:
 ### Requesting Waypoint Data
 
 ```go
-// Query all waypoints from facilities database
-client.RequestFacilitiesList(requestID, types.SIMCONNECT_FACILITY_LIST_TYPE_WAYPOINT)
+client.RequestFacilitiesList(3333, types.SIMCONNECT_FACILITY_LIST_WAYPOINT)
 
-// Handle facility responses
-for msg := range messageChan {
-    if msg.Type == SIMCONNECT_RECV_ID_FACILITY_DATA {
-        // Parse waypoint data
+for msg := range client.Stream() {
+    if types.SIMCONNECT_RECV_ID(msg.SIMCONNECT_RECV.DwID) == types.SIMCONNECT_RECV_ID_WAYPOINT_LIST {
+        list := msg.AsWaypointList()
+        fmt.Println(list.DwArraySize) // waypoints in this packet
     }
 }
 ```
 
-### Parsing Facility Packets
-
-Large datasets are split across multiple packets:
-
-```
-Packet 1 (Size: 65KB)
-├── Waypoint 1
-├── Waypoint 2
-└── ...
-
-Packet 2 (Size: 45KB)
-├── Waypoint N
-└── ...
-```
-
-Each packet must be parsed and combined to get the complete dataset.
-
-## Use Cases
-
-- **Navigation planning** — Access all available waypoints for flight planning
-- **Route building** — Create waypoint sequences for autopilot
-- **Map displays** — Show waypoint locations on moving map displays
-- **Flight log analysis** — Track flights through waypoint network
-- **SID/STAR procedures** — Access procedure waypoints
-
-## Data Characteristics
-
-- **Total waypoints** — Thousands of waypoints worldwide
-- **Coverage** — Complete coverage of default and addon scenery
-- **Coordinates** — High-precision lat/lon in decimal degrees
-- **Altitude** — Recommended flight levels and minimum altitudes
-- **Magnetic variation** — Regional magnetic declination values
+The list comes in several packets. The example prints only each packet's size; reading the entries is left commented out in `main.go`.
 
 ## Related Examples
 
@@ -135,4 +104,4 @@ Each packet must be parsed and combined to get the complete dataset.
 ## See Also
 
 - [Facilities Data](../../pkg/datasets/facilities) — Pre-built facility data definitions
-- [SimConnect Facilities API](../../docs/config-client.md) — Request facilities documentation
+- [Facilities guide](../../docs/guide-facilities.md) — Requesting facilities

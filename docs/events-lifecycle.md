@@ -444,7 +444,7 @@ The following names are reserved for built-in events and will return `ErrReserve
    └── connectWithRetry() → StateConnecting
        └── engine.Connect() → StateConnected
 
-2. OPEN message received → StateAvailable
+2. OPEN message received (the steps below run first, then StateAvailable and OnOpen)
    └── registerSimStateSubscriptions()
        ├── SubscribeToSystemEvent("Pause", ...)
        ├── SubscribeToSystemEvent("Sim", ...)

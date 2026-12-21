@@ -290,7 +290,7 @@ func main() {
 
 ## EX1 Variants — Livery Selection
 
-The `EX1` variants of all three aircraft creation methods add a `szLivery` parameter that lets you specify an exact livery by name rather than accepting the model's default.
+The `EX1` variants of all three aircraft creation methods, and `AICreateSimulatedObjectEX1`, add a `szLivery` parameter that lets you specify an exact livery by name rather than accepting the model's default.
 
 ```go
 func (e *Engine) AICreateParkedATCAircraftEX1(
@@ -316,6 +316,13 @@ func (e *Engine) AICreateNonATCAircraftEX1(
     szContainerTitle string,
     szLivery         string,
     szTailNumber     string,
+    initPos          types.SIMCONNECT_DATA_INITPOSITION,
+    RequestID        uint32,
+) error
+
+func (e *Engine) AICreateSimulatedObjectEX1(
+    szContainerTitle string,
+    szLivery         string,
     initPos          types.SIMCONNECT_DATA_INITPOSITION,
     RequestID        uint32,
 ) error

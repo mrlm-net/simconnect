@@ -92,6 +92,10 @@ cl, _ := s.ClassAt(lat, lon, altM, groundM)    // the class record (B–E), nil 
 - **Records with both limits 0** (2,020, of which 1,890 are `Broken()`) are skipped (`NoLimits`), not treated as surface to unlimited.
 - **Conditional activation is not in the data** (Prague TMA VIII, for example). The class is wrong there whenever the real airspace is not active.
 
+### Terminal stack
+
+`s.TerminalStack(lat, lon, groundM, topM)` is the control zone of the airport at a point and the terminal areas stacked on it, bottom up, as shapes. It starts at the class B–D record that holds the airport from the surface; each next layer is the controlled record holding the airport whose floor is the ceiling below, the lowest ceiling first. It reads no names, and it stops where no record goes on or at a ceiling above `topM` metres MSL. At LKPR: RUZYNE CTR to 3,500 ft, PRAGUE TMA II to 9,500 ft, PRAGUE TMA IX to 16,500 ft. `InStack(stack, lat, lon, altM, groundM, marginM)` reports whether a point is in one of the layers, with a margin above and below. The World uses it to keep overflights clear of terminal airspace.
+
 ### In the traffic World
 
 `world.Options.Airspaces` takes a store. With it, the World takes an aircraft's class from the records (G where none covers it) for who is separated from whom (#570), and `Options.Airspace` is not used. For the ground under an aircraft the World uses its height above ground; without one in the air, it uses the nearest managed airport's field elevation. Without the store, the World keeps the old stand-in: a managed airport's zone of `Options.Airspace` out to 10 NM and up to 5,000 ft above the field, and E everywhere else.

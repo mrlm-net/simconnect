@@ -332,11 +332,17 @@ A capture reads the simulator's own camera (`CameraGet` answers without taking i
 ```text
 GET  /api/camera                     mode, subject, shot; spotting: event, move (cut | travel | join | look)
 POST /api/camera {mode, id}          off | follow (id: the card) | auto
+POST /api/camera {mode: view, view, id, icao}   chase | cockpit | wing | front | top | tower (id -1: the user aircraft)
+POST /api/camera {mode: look, yaw, tilt, fov, swing}   turn the tower camera
+POST /api/camera {mode: sim, sim | step}   the simulator's own camera
 GET  /api/camera/scenes              the scenes
 POST /api/camera/scene?name=&icao=   play one
 GET  /api/camera/moves               the moves a shot takes
 GET  /api/camera/glides              the glides between picked frames
-POST /api/camera/shot {icao, tail, move | from, to | glide, side, sec, back, fov, at}   one shot; the camera goes back after it
+GET  /api/camera/moments?since=SEQ   the last moments after that number
+GET  /api/camera/spots?icao=         the airport's spots
+POST /api/camera/spot {icao, spot, id | tail, sec, share, lock}   play one spot
+POST /api/camera/shot {icao, tail, move | from, to | glide, side, sec, back, fov, at, long}   one shot; the camera goes back after it
 POST /api/camera/capture {icao, name, tail}   the simulator's camera, placed
 POST /api/camera/spotting {icao, kinds, types, events, share, lock, cutM, travelMaxM, travelSpeed}   the spotting director
 ```
