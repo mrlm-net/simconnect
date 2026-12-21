@@ -204,8 +204,11 @@ type ApproachSequencer struct {
 	// goneAt: when an arrival went missing from the arrivals (GoneGrace).
 	goneAt map[string]time.Time
 	cond   ApproachConditions
-	// depSlots: departures waiting for the runway, each to get a gap.
-	depSlots int
+	// depSlots: departures waiting for the runway, each to get a gap;
+	// depBacktrack: the longest line-up of those that backtrack
+	// (SetDepartureBacktrack).
+	depSlots     int
+	depBacktrack time.Duration
 	// notBefore: no arrival not yet established lands before it (a runway
 	// change: the old direction's departures go first); zero none.
 	notBefore time.Time
@@ -257,6 +260,18 @@ func (s *ApproachSequencer) SetDepartureSlots(n int) {
 	s.mu.Unlock()
 }
 
+// SetDepartureBacktrack sets the longest line-up time still ahead
+// (TaxiController.LineUpLeft) of the departures waiting for the runway
+// that backtrack on it; 0 none. One that backtracks never lines up behind
+// a landing arrival (#1680): its gap counts the leader off the runway and
+// then its whole line-up, as the tower does before it lets it go
+// (RunwayUser.LineUpIn).
+func (s *ApproachSequencer) SetDepartureBacktrack(d time.Duration) {
+	s.mu.Lock()
+	s.depBacktrack = max(0, d)
+	s.mu.Unlock()
+}
+
 // departureGap is the time a departure gap takes on final between lead
 // and follow, and its spacing: DepartureGapNM, and at least what the tower
 // needs (RunwayController): the leader off the runway, then the follower
@@ -278,6 +293,18 @@ func (s *ApproachSequencer) departureGap(lead, follow ApproachAircraft, c Approa
 	// The first rolls once lined up behind the leader (or the leader off
 	// the runway, if later), the next ones each DoubleGapExtraNM on.
 	ready := max(lead.occupancy(c.Surface), LineUpBehindReady)
+	// A departure that backtracks enters once the leader is off the runway
+	// and lines up from there (SetDepartureBacktrack). Before, its gap
+	// counted LineUpBehindReady while the tower counted its backtrack, so
+	// no gap was ever wide enough for it (VECTOR.PRO #133, LOWI 26 since
+	// v0.214.1: WZZ1228 held short 31 minutes, arrivals landing in every
+	// gap made for it).
+	s.mu.Lock()
+	back := s.depBacktrack
+	s.mu.Unlock()
+	if back > 0 {
+		ready = max(ready, lead.occupancy(c.Surface)+back)
+	}
 	if need := ready + SeparationTime(DepartureGapArrivalNM+extra+cmp, kts); need > g {
 		g = need
 		nm = g.Hours() * kts
