@@ -9,7 +9,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-Asked by VECTOR.PRO (its upstream ask #133: TFFJ arrivals stopped dead in their rollout, departures "awaiting taxi" with nothing asked or offered). Minor: new API (`Graph.NearerThanHolds`, `Graph.PastHold`).
+Asked by VECTOR.PRO (its upstream ask #133: TFFJ arrivals stopped dead in their rollout, departures "awaiting taxi" with nothing asked or offered). Minor: new API (`Graph.NearerThanHolds`, `Graph.PastHold`, `ApproachSequencer.SetDepartureBacktrack`).
 
 ### Added
 
@@ -22,6 +22,7 @@ Asked by VECTOR.PRO (its upstream ask #133: TFFJ arrivals stopped dead in their 
 - Traffic: an arrival off by an exit ahead keeps that exit clear of every aircraft standing on the ground off its stand (a departure holding short, pushed back waiting for its taxi or stopped taxiing; an arrival waiting for its taxi, holding short or stopped taxiing in), not only of departures holding short (#1719). Before, at TFFJ arrivals were planned off by B with a departure pushed back onto it, or with an earlier arrival stopped on it behind the departures queued for C, and stopped on the runway 8 m short of clearing it, for good (VECTOR.PRO #122 a, #111)
 - Traffic: an arrival of the AI's off by an exit ahead, with every exit it can make taken by one standing on it, is not cleared to land and is sent round while it can (`RunwayUser.WayOffBlocked`, as one rolling to the end, #1640); on its landing roll it keeps its exit. Before, it landed and stood at its exit's mouth, and the departures holding short waited for it
 - Traffic: a departure's stand is given up once it has taxied away from it (`onStandM`, 30 m, as "still on its stand" is already counted) or is done, not as it starts to taxi (VECTOR.PRO #122 d). Before, at TFFJ one taxiing out of 7W, a stand it faced out of, stopped at the stand's mouth giving way, the game spawned the next departure on 7W on top of it, and each stood "traffic ahead" of the other for good (a wait cycle none could break)
+- Traffic: a departure gap made in the arrivals for a departure that backtracks counts the arrival ahead off the runway and then the departure's whole line-up (`ApproachSequencer.SetDepartureBacktrack`, the line-up the tower counts, `TaxiController.LineUpLeft`), as such a departure never lines up behind a landing arrival (#1680). Before, the gap counted a conditional line-up (`LineUpBehindReady`, 95 s) while since 0.214.1 the tower counts the backtrack (#132 a), so no gap was ever wide enough (3m36s made, 4m05s needed for a 1m45s backtrack): at LOWI 26 with the game's arrivals coming, WZZ1228 held short 31 minutes and no departure got airborne for 25
 - Traffic: for an arrival off by an exit ahead, what its way-off search finds is put in place even if what stands on its exits moved meanwhile (it is looked at again a second later). Before, at TFFJ each search outlasted the next step of the queue it looked at, was dropped as stale, and the arrival landed by B with departures standing on it
 
 ## [0.214.1] - 2026-12-20
