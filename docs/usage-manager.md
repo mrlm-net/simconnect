@@ -424,12 +424,16 @@ for {
 
 ### SimState
 
-Returns the current simulator state when connected.
+Returns the current simulator state when connected. Check that the connection is ready (`StateAvailable`) before relying on it.
 
 ```go
-state := mgr.SimState()
-fmt.Printf("Camera: %v, Paused: %v, Crashed: %v\n", state.Camera, state.Paused, state.Crashed)
+if mgr.ConnectionState() == manager.StateAvailable {
+    state := mgr.SimState()
+    fmt.Printf("Camera: %v, Paused: %v, Crashed: %v\n", state.Camera, state.Paused, state.Crashed)
+}
 ```
+
+How often the state is requested is set with [`WithSimStatePeriod`](config-manager.md#withsimstateperiod).
 
 ### SimState Structure
 

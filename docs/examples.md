@@ -27,53 +27,7 @@ Start with the airport map. It uses most of the SDK at once, shows what the simu
 
 ### Run it
 
-From the repository root (the map is its own module: `-C` runs it from its folder):
-
-```bash
-# Live: connect to the simulator and open LKPR
-go run -C cmd/airport-map .
-
-# Another airport
-go run -C cmd/airport-map . -icao LOWW
-
-# Also save each fetched airport's raw data to <ICAO>.json
-go run -C cmd/airport-map . -dump
-
-# Offline: serve a saved dump, no simulator needed (layout and routes only)
-go run -C cmd/airport-map . -file LKPR.json
-```
-
-The map builds against the library in the checkout through a Go workspace (`go.work`, not committed); create it once in the repository root:
-
-```bash
-go work init . ./cmd/airport-map ./cmd/simvar-cli
-```
-
-The map is its own module, and it is not tagged with every library release: always run it from a simconnect checkout with `go run -C cmd/airport-map .` as above, not with `go install`.
-
-Open <http://127.0.0.1:8080/?icao=LKPR>. Click the airport at the top left and type another ICAO code to load it; **↻** fetches it again from the simulator.
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `-addr` | `127.0.0.1:8080` | HTTP listen address |
-| `-icao` | `LKPR` | Airport opened on start |
-| `-dump` | `false` | Write each fetched airport's raw facility records to `<ICAO>.json` |
-| `-dump-dir` | `.` | Directory for `-dump` files |
-| `-file` | | Serve a `-dump` file instead of connecting to the simulator |
-| `-log-dir` | `.` | Directory for the traffic control log, `traffic-<YYYYMMDD-HHMMSS>.log` |
-| `-airways` | `pkg/nav/testdata/LKPR-airways.json` | Airway graph for flight plans (see `spike-airways`); the airways around each loaded airport are read from the simulator and added either way, so `""` uses only those |
-| `-airspace` | `D` | Class of the managed airports' control zones for the VFR rules: `C`, `D`, `E` or `G` |
-| `-piper` | `bin/piper/piper.exe` | Piper executable for the voice (see the map's README) |
-| `-voices` | | Folder of piper voice models (`""`: voice-goio's user data folder) |
-| `-accents` | `false` | Controllers speak English with their airport's accent (Czech at LK, German at ED, French at LF, ...): the country's voice model on English phonemes |
-| `-token` | | Network play: the token another device needs to control the traffic (`auto`: a random one; `""`: none needed) |
-| `-view-token` | | Network play: a token to watch only, as a spectator (`auto`: a random one) |
-| `-scenes` | | Directory of camera scenes (`*.json`), read on every play; the built-in ones otherwise |
-| `-split` | `false` | Run the traffic split in this process: an actuator on the simulator and a director taking the decisions, linked as across a network |
-| `-pprof` | | Serve the Go profiler on this address (e.g. `127.0.0.1:6060`) |
-| `-pprof-locks` | `false` | With `-pprof`, also profile locks and blocking (short runs only: it has frozen the Go runtime) |
-
-The page loads Leaflet from cdnjs, the IBM Plex fonts from Google Fonts and map tiles from Esri and OpenStreetMap, so the browser needs internet access.
+Run it from a simconnect checkout with `go run -C cmd/airport-map .` (after a one-time `go work init`), then open <http://127.0.0.1:8080/?icao=LKPR>. The full steps, offline use (`-dump`, `-file`) and every flag are in the map's [README](https://github.com/mrlm-net/simconnect/blob/main/cmd/airport-map/README.md).
 
 ### A tour
 

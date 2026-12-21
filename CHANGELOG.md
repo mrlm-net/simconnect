@@ -7,6 +7,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.215.3] - 2026-12-21
+
+### Documentation
+
+- Removed private product names from the prose; code values that carry them (jetway helper titles, reserved airline codes) stay.
+- Merged repeated sections: client data areas and input events now have one main page each, departure gaps live in the air decisions page, and the airport-map run steps live in its README with links from the other pages.
+
 ## [0.215.2] - 2026-12-21
 
 ### Fixed

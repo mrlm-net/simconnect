@@ -54,9 +54,9 @@ A type not in the table takes the category of its wing span: below 15 m light, b
 
 ## Departures and the runway
 
-- `DepartureInterval(leader, follower, sameRoute)` is how long a departure waits after the one before it on the same runway (Doc 4444 §5.8.3). The default is 1 minute on diverging routes and 2 minutes on the same SID. A medium or light following a heavy waits 2 minutes. Anything following a super waits 3 minutes, or 2 if it is heavy or super. A follower climbing faster on the same route waits longer (`DepartureIntervalSpeeds`, see [Departure intervals](traffic-decisions-air.md#the-runway-controller)).
+- `DepartureInterval(leader, follower, sameRoute)` is how long a departure waits after the one before it on the same runway (Doc 4444 §5.8.3): 1 to 3 minutes by route, wake and climb speed (`DepartureIntervalSpeeds`). The table is in [Departure intervals](traffic-decisions-air.md#the-runway-controller).
 - `RunwayOccupancy(wake, landing)` is a typical time on the runway. Landing, it runs from the threshold until clear: 45–70 s by category. Departing, it runs from lining up until lift-off: 40–60 s.
-- Departure slots: `ApproachSequencer.SetDepartureSlots(n)` opens `n` gaps on final, one for each departure waiting at the runway, in front of the next arrivals not yet established. A gap is at least `DepartureGapNM` (`DefaultDepartureGapNM`, 6 NM), plus the compression of a follower faster than its leader. It is also at least what the tower needs: the arrival ahead off the runway, then the next arrival still `DepartureGapArrivalNM` (4.7 NM) out as the departure rolls (its roll, the tower's `LandingClearanceNM` and the 15 s the take-off clearance takes to say). The tower's `MinArrivalNM` is 4 NM. A gap already wide enough counts as a slot. The Sequence tab shows such spacing as "departure gap". The airport map counts the departures holding short of the runway, lining up or lined up, per runway end. A runway used only for departures gets no gaps. With a queue of `DoubleGapQueue` (3) departures or more, a gap fits two of them (a double gap): `DoubleGapExtraNM` (5.5 NM: the departure interval on one route, the second's roll and `LandingClearanceNM`) more, 11.5 NM in all. Two departures then cost 11.5 NM of arrival spacing instead of 12, and the queue drains while the arrivals keep coming. The tower releases the second inside the gap: about a minute after the first on another route with the arrival near 8 NM out, two minutes after on the same route with it near 5.5 NM.
+- Departure slots: `ApproachSequencer.SetDepartureSlots(n)` opens gaps on final for the departures waiting at the runway, two to a gap when three or more wait. Sizes and rules are in [Departure gaps](traffic-decisions-air.md#departure-gaps).
 
 The figures come from ICAO Doc 4444 (PANS-ATM) and EUROCONTROL RECAT-EU (2018). The assignments of types to RECAT-EU categories follow its tables where they list a type, and its weight and span criteria otherwise.
 
@@ -199,10 +199,12 @@ On the airport map, an arrival sent to hold uses the first STAR fix at least 15 
 
 | Clearance | When |
 |---|---|
-| take-off | the runway is free; the interval after the last departure has run (`DepartureInterval`: wake, same SID); the next arrival is farther than `MinArrivalNM` (4 NM; `MinArrivalLinedUpNM`, 3 NM, for one lined up) and lands later than this departure's runway occupancy plus the landing margin (`Margin`, 30 s, or the time the arrival flies `LandingClearanceNM`, 2 NM, if longer) |
+| take-off | the runway is free, the interval after the last departure has run, and the next arrival is far enough out (`MinArrivalNM`) and lands late enough (`LandsIn`, `LandingClearanceNM`) |
 | line up and go | the take-off is clear from the holding point |
 | line up and wait | only the interval or the traffic ahead still runs, and the next arrival leaves room |
-| cross | the runway is free and the next arrival lands later than `CrossTime` (40 s) plus the margin |
+| cross | the runway is free and the next arrival lands later than `CrossTime` (40 s) plus the landing margin |
+
+The rules and numbers for each clearance are in [The runway controller](traffic-decisions-air.md#the-runway-controller).
 
 Departures and crossings are first come, first served at the holding points, one on the runway at a time. `Waiting` says why each still waits: "DLH2 on a 3.0 NM final", "1m20s behind QTR1", "number 2 for departure", "DLH2 on the runway". Departures go in the gaps between arrivals, which is mixed-mode use.
 

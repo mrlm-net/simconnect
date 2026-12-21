@@ -56,7 +56,7 @@ After a reconnect, call `Reset`. When another aircraft loads, call `Use` with it
 
 `SpeedCheckKt` is the profile's speed check on the take-off roll: 80 by default (Boeing-style procedures), 100 for the A320 family.
 
-The tables by type are the dict table `systems.speeds` (`speeds.json`, fed from the MyCrew API's `aircraft-speeds` set; a local override wins). Its items look like `{"type": "A319", "aliases": ["A19N", "A318"], "speedCheckKt": 100, "measured": "…", "weightsKg": […], "flaps": {"1": {"v1": […], "vr": […], "v2": […]}, "*": {…}}}`.
+The tables by type are the dict table `systems.speeds` (`speeds.json`, fed from a host's `aircraft-speeds` set (see [API sets](dictionaries.md#api-sets)); a local override wins). Its items look like `{"type": "A319", "aliases": ["A19N", "A318"], "speedCheckKt": 100, "measured": "…", "weightsKg": […], "flaps": {"1": {"v1": […], "vr": […], "v2": […]}, "*": {…}}}`.
 
 - `SpeedsFor` picks a type by the ATC type, else by a type code in the title ("FenixA319": the A319's). A profile's own `takeoffSpeeds` and `speedCheckKt` win.
 - The "*" row serves a flaps position without its own row. Flaps given in a correction replace the rows whole.

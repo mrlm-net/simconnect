@@ -1,11 +1,11 @@
 ---
-title: "GSX and L:vars"
+title: "GSX"
 order: 15
 section: "packages"
-description: Read GSX Pro's state and write L:vars of your own for other add-ons.
+description: "Read GSX Pro's state and write L:vars of your own for other add-ons."
 ---
 
-# GSX and L:vars
+# GSX
 
 ## Reading GSX (`pkg/gsx`)
 

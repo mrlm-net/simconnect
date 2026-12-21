@@ -288,6 +288,22 @@ func main() {
 }
 ```
 
+## Simulated Objects
+
+`AICreateSimulatedObject` places a non-aircraft object (a ground vehicle, a boat, or any other container title that is not an aircraft) at an explicit position. It takes the same `SIMCONNECT_DATA_INITPOSITION` as `AICreateNonATCAircraft`, and has no tail number.
+
+```go
+func (e *Engine) AICreateSimulatedObject(
+    szContainerTitle string,
+    initPos          types.SIMCONNECT_DATA_INITPOSITION,
+    RequestID        uint32,
+) error
+```
+
+```go
+client.AICreateSimulatedObject("Generic Ground Vehicle", initPos, reqVehicle)
+```
+
 ## EX1 Variants — Livery Selection
 
 The `EX1` variants of all three aircraft creation methods, and `AICreateSimulatedObjectEX1`, add a `szLivery` parameter that lets you specify an exact livery by name rather than accepting the model's default.
@@ -415,17 +431,21 @@ case types.SIMCONNECT_RECV_ID_ENUMERATE_SIMOBJECT_AND_LIVERY_LIST:
     // list is *types.SIMCONNECT_RECV_ENUMERATE_SIMOBJECT_AND_LIVERY_LIST
     for _, entry := range list.Entries() {
         title := engine.BytesToString(entry.AircraftTitle[:])
-        livery := engine.BytesToString(entry.LiveryName[:])
+        livery := engine.BytesToString(entry.LiveryName[:]) // empty for a model without separate liveries
         fmt.Printf("Title: %q  Livery: %q\n", title, livery)
+    }
+    if list.DwEntryNumber+1 >= list.DwOutOf {
+        // last message of the enumeration
     }
 ```
 
-`AsSimObjectAndLiveryEnumeration()` returns `nil` when the message is not of that type. `RgData` is a zero-length marker: the batch's `DwArraySize` entries follow the 28-byte list header in the message buffer, and `Entries()` returns them as a slice (`addModels` in `pkg/traffic/world/control.go` reads them the same way by hand). SimConnect may send multiple messages for large model sets; collect them all before using the results.
+`AsSimObjectAndLiveryEnumeration()` returns `nil` when the message is not of that type. `RgData` is a zero-length marker: the batch's `DwArraySize` entries (each a `[256]byte` `AircraftTitle` and `[256]byte` `LiveryName`) follow the 28-byte list header in the message buffer, and `Entries()` returns them as a slice (`addModels` in `pkg/traffic/world/control.go` reads them the same way by hand). SimConnect may send multiple messages for large model sets: message `DwEntryNumber` (from 0) of `DwOutOf`. Collect them all before using the results.
 
 **Object type constants** for `EnumerateSimObjectsAndLiveries`:
 
 | Constant | Value | Description |
 |----------|-------|-------------|
+| `SIMCONNECT_SIMOBJECT_TYPE_USER` | 0 | The user's aircraft |
 | `SIMCONNECT_SIMOBJECT_TYPE_ALL` | 1 | All installed objects |
 | `SIMCONNECT_SIMOBJECT_TYPE_AIRCRAFT` | 2 | Fixed-wing aircraft only |
 | `SIMCONNECT_SIMOBJECT_TYPE_HELICOPTER` | 3 | Helicopters only |
