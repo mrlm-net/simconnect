@@ -123,7 +123,17 @@ func (t *towers) takeoffArrivals(items []*controlled, layout func(string) *airpo
 		b, behind := t.behind[it.Tail]
 		t.mu.Unlock()
 		it.behindGiven.Store(behind)
-		it.showArrivalHeld(takeoff, lineUp, b.arrival)
+		// The player's on its stand: not sent to a holding point an
+		// arrival's way in passes while it would wait there (holdForWayIn
+		// for the AI's ground, VECTOR.PRO #134 TNCM H).
+		wayIn := ""
+		if it.dep != nil && it.gates.Load() {
+			if o := it.holdPointArrival(); o != nil {
+				wayIn = o.Tail
+			}
+		}
+		it.wayInArr.Store(&wayIn)
+		it.showArrivalHeld(takeoff, lineUp, b.arrival, wayIn)
 	}
 }
 
@@ -135,12 +145,15 @@ func (t *towers) takeoffArrivals(items []*controlled, layout func(string) *airpo
 // Before, the player was charged for a departure kept short by the very
 // rule that took "lineup" and "takeoff" off its offer. What it said is
 // taken back once the arrival is no longer in its way.
-func (it *controlled) showArrivalHeld(takeoff, lineUp, behind string) {
+func (it *controlled) showArrivalHeld(takeoff, lineUp, behind, wayIn string) {
 	it.mu.Lock()
 	defer it.mu.Unlock()
 	held := ""
 	switch {
-	case !it.gates.Load() || it.view.State != traffic.TaxiHoldingShort.String():
+	case !it.gates.Load():
+	case wayIn != "" && (it.view.State == traffic.TaxiAwaitingPushback.String() || it.view.State == traffic.TaxiAwaitingTaxi.String()):
+		held = wayIn // kept on its stand for that one's way in
+	case it.view.State != traffic.TaxiHoldingShort.String():
 	case behind != "":
 		// Told by the player to line up behind it: waiting for that
 		// arrival as told, not on the player.
@@ -222,7 +235,12 @@ func (it *controlled) takeoffOffer(actions []string) []string {
 	// towers keep that clearance, the departure's controller does not
 	// know it; offered again, it was given every second, TNCM WIA682).
 	behind := it.behindGiven.Load()
+	wayIn := held(it.wayInArr.Load())
 	return slices.DeleteFunc(actions, func(a string) bool {
+		switch a {
+		case "pushback", "pushstart", "taxi", "upto":
+			return wayIn
+		}
 		return a == "takeoff" && takeoff || a == "lineup" && lineUp || a == "lineupbehind" && behind
 	})
 }

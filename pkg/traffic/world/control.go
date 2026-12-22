@@ -162,6 +162,9 @@ type controlled struct {
 	// wayInHeld: the arrival ground holds its push or taxi for, its way in
 	// passing its holding point (holdForWayIn), "" none (it.mu).
 	wayInHeld string
+	// wayInArr: the player's on its stand, the arrival whose way in passes
+	// its holding point while it would wait there, "" none (towers).
+	wayInArr atomic.Pointer[string]
 	// finished: its controller is done (view.Done), read without it.mu;
 	// doneAt when.
 	finished atomic.Bool
@@ -2102,8 +2105,13 @@ func (it *controlled) update(ev TaxiOrArrival) {
 		if e.State == traffic.TaxiTaxiing {
 			v.Actions = it.rollThroughOffer(v.Actions)
 		}
-		if e.State == traffic.TaxiHoldingShort || e.State == traffic.TaxiLiningUp || e.State == traffic.TaxiTaxiing {
+		switch e.State {
+		case traffic.TaxiHoldingShort, traffic.TaxiLiningUp, traffic.TaxiTaxiing:
 			v.Actions = it.takeoffOffer(v.Actions)
+		case traffic.TaxiAwaitingPushback, traffic.TaxiAwaitingTaxi:
+			if it.gates.Load() {
+				v.Actions = it.takeoffOffer(v.Actions)
+			}
 		}
 		if it.clearanceDue != nil {
 			v.Actions = append([]string{"clearance"}, v.Actions...)
