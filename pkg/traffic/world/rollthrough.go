@@ -247,3 +247,28 @@ func (it *controlled) takeoffOffer(actions []string) []string {
 		return a == "takeoff" && takeoff || a == "lineup" && lineUp || a == "lineupbehind" && behind
 	})
 }
+
+// takeoffBlocker is the arrival the tower would not let departure it go
+// ahead of from its holding point, its line-up lineUpIn from now (its
+// taxi there and its line-up), by its own rule (TakeoffArrival); "" none.
+func (t *towers) takeoffBlocker(it *controlled, l *airport.Layout, lineUpIn time.Duration) string {
+	it.mu.Lock()
+	v := it.view
+	it.mu.Unlock()
+	r, ok := runwayOf(l, v.Runway)
+	if !ok {
+		return ""
+	}
+	k := it.ICAO + " " + r.Name()
+	t.mu.Lock()
+	rc := t.ctl[k]
+	users := slices.Clone(t.users[k])
+	t.mu.Unlock()
+	if rc == nil {
+		return ""
+	}
+	u := traffic.RunwayUser{Callsign: v.Tail, Wake: traffic.WakeFor(v.Model), Route: v.Procedure, End: v.Runway, ClimbKts: climbKts(v.Model),
+		Backtracks: it.dep.Backtracks(), Phase: traffic.RunwayHoldingShort, LineUpIn: lineUpIn}
+	who, _ := rc.TakeoffArrival(users, u)
+	return who
+}

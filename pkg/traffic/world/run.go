@@ -532,6 +532,13 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 		}
 		return rc.TakeoffNeed(u)
 	}
+	cc.takeoffBlocker = func(it *controlled, lineUpIn time.Duration) string {
+		g, err := cc.graph(it.ICAO)
+		if err != nil {
+			return ""
+		}
+		return tw.takeoffBlocker(it, g.Layout, lineUpIn)
+	}
 	cc.departureArrival = func(it *controlled, action string) string {
 		g, err := cc.graph(it.ICAO)
 		if err != nil {

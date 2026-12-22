@@ -450,11 +450,20 @@ func (it *controlled) holdPointArrival() *controlled {
 		}
 	}
 	slices.SortStableFunc(list, func(a, b coming) int { return cmp.Compare(a.before, b.before) })
-	at := r.Length / (traffic.TaxiSpeedKts * 1852 / 3600) // at its holding point
+	taxi := r.Length / (traffic.TaxiSpeedKts * 1852 / 3600)
+	at := taxi // at its holding point
+	// The tower's own word on the first it could not go ahead of from
+	// there, at the runway's state now (its entry distance and margins too).
+	blocker := ""
+	if it.cc.takeoffBlocker != nil {
+		blocker = it.cc.takeoffBlocker(it, time.Duration(taxi*float64(time.Second))+it.dep.LineUpAtHold())
+	}
+	waited := blocker == ""
 	for _, c := range list {
-		if c.before >= at+need {
+		if c.before >= at+need && waited {
 			break // gone ahead of it, and of those after
 		}
+		waited = waited || c.o.Tail == blocker
 		c.o.mu.Lock()
 		oh, om := halfSpanOf(c.o.view.Model), c.o.view.Model
 		c.o.mu.Unlock()
