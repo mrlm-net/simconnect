@@ -3,6 +3,7 @@ package world
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -336,6 +337,8 @@ func TestHoldPointOnWayIn(t *testing.T) {
 	stand := g.Layout.Parking[0].Position
 	lane := offBy(stand, 0, 120)
 	hold := offBy(lane, 90, 300) // the end of the departure's route (pairOf)
+	// Its way in through the holding point from the far side, clear of the
+	// stand (inAlong: 400 m east to 300 m west of mid, westwards).
 	for _, tc := range []struct {
 		name  string
 		state traffic.ArrivalState
@@ -349,6 +352,7 @@ func TestHoldPointOnWayIn(t *testing.T) {
 		{"far out on its approach", traffic.ArrivalApproaching, 200000, hold, false},
 		{"its way in elsewhere", traffic.ArrivalTaxiing, 0, offBy(hold, 0, 1500), false},
 		{"parked", traffic.ArrivalParked, 0, hold, false},
+		{"its way in past where it stands too", traffic.ArrivalTaxiing, 0, hold, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plan := inAlong(t, g, tc.mid, true)
@@ -356,6 +360,9 @@ func TestHoldPointOnWayIn(t *testing.T) {
 			arr, dep := pairOf(cc, g, tc.state, plan, tc.out, stand, lane)
 			if tc.state == traffic.ArrivalTaxiing {
 				arr.view.Position = plan.Route.Points[0]
+			}
+			if strings.HasPrefix(tc.name, "its way in past where it stands") {
+				dep.view.Position = plan.Route.Points[1] // pushed onto that way already
 			}
 			dep.request = "taxi"
 			if got := dep.holdForWayIn("taxi"); got != tc.held {

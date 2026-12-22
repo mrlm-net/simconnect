@@ -429,9 +429,18 @@ func (it *controlled) holdPointArrival() *controlled {
 		o.mu.Lock()
 		oh := halfSpanOf(o.view.Model)
 		o.mu.Unlock()
-		if meetsPlace(apronWay{way, oh}, hold) {
-			return o
+		in := apronWay{way, oh}
+		if !meetsPlace(in, hold) {
+			continue
 		}
+		// Standing in that way in already, or with the arrival stopped
+		// behind it: kept there it would stand in the arrival's way for
+		// good (TNCM: WIA682 on H1, WIA212's way in to H2 past it); it
+		// goes first.
+		if place, ok := it.placeNow(); ok && meetsPlace(in, place) || it.stoppedBehindMe(o) {
+			continue
+		}
+		return o
 	}
 	return nil
 }
