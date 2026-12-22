@@ -2,6 +2,7 @@ package world
 
 import (
 	"cmp"
+	"fmt"
 	"math"
 	"slices"
 	"time"
@@ -475,7 +476,7 @@ func (it *controlled) holdPointArrival() *controlled {
 			occ += traffic.BacktrackOccupancy(p.BacktrackMeters())
 		}
 		at = math.Max(at, c.before+occ.Seconds())
-		if !meetsPlace(in, hold) {
+		if !meetsPlace(in, hold) || !c.o.onlyWayInPast(hold) {
 			continue
 		}
 		// Standing in that way in already, or with the arrival stopped
@@ -565,3 +566,47 @@ func (it *controlled) holdForWayIn(req string) bool {
 	it.cc.pending.later(it.cc.clock.Now().Add(pushPassRetry), func() { it.askGround(req) })
 	return true
 }
+
+// onlyWayInPast reports whether arrival it has no way in from its exit to
+// its stand clear of place (a route search round it, looked at again
+// every wayInLookEvery): only then is a departure kept off place for it.
+// Elsewhere its way in is planned round one holding there, as it is
+// round any aircraft standing on its exit (keepWayOffClear). Before, at
+// TFFJ departures were kept on their stands for arrivals that had another
+// way in, stuck 10 minutes and more.
+func (it *controlled) onlyWayInPast(place airport.Occupied) bool {
+	p := it.arr.Plan()
+	if p == nil || it.graph == nil || len(place.Points) == 0 {
+		return true
+	}
+	it.mu.Lock()
+	stand, model := it.stand, it.view.Model
+	key := fmt.Sprintf("%d %.6f %.6f", p.Exit.Node, place.Points[0].Lat, place.Points[0].Lon)
+	if l, ok := it.onlyWayIn[key]; ok && it.cc.clock.Now().Sub(l.at) < wayInLookEvery {
+		it.mu.Unlock()
+		return l.only
+	}
+	it.mu.Unlock()
+	if stand < 0 {
+		return true
+	}
+	_, err := it.graph.RouteFromRunway(p.Exit, stand, airport.RouteOptions{HalfSpan: halfSpanOf(model), Occupied: []airport.Occupied{place}})
+	only := err != nil
+	it.mu.Lock()
+	if it.onlyWayIn == nil {
+		it.onlyWayIn = map[string]wayInLook{}
+	}
+	it.onlyWayIn[key] = wayInLook{only, it.cc.clock.Now()}
+	it.mu.Unlock()
+	return only
+}
+
+// wayInLook is one onlyWayInPast search and when.
+type wayInLook struct {
+	only bool
+	at   time.Time
+}
+
+// wayInLookEvery: an arrival's way in round a holding point is searched
+// again this often.
+const wayInLookEvery = 30 * time.Second

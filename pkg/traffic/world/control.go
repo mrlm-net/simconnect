@@ -168,6 +168,9 @@ type controlled struct {
 	// wayInArr: the player's on its stand, the arrival whose way in passes
 	// its holding point while it would wait there, "" none (towers).
 	wayInArr atomic.Pointer[string]
+	// onlyWayIn: an arrival's onlyWayInPast searches, by exit and place
+	// (it.mu).
+	onlyWayIn map[string]wayInLook
 	// finished: its controller is done (view.Done), read without it.mu;
 	// doneAt when.
 	finished atomic.Bool

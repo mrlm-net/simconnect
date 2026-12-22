@@ -530,7 +530,11 @@ func (cc *controlCenter) gameTick(now time.Time) {
 		// across it (#118 VECTOR.PRO: TFFJ WIA452 lined up, its take-off
 		// held for WIA717 taxiing in over 10/28, charged a wait every 30 s).
 		across := v.OnGround && graph.RunwayAt(v.Position, 15) >= 0 // as the towers see one on it (onRunway)
-		if on || landing || across {
+		// Or taxiing in to its stand: a departure the engine keeps on its
+		// stand for its way in (holdForWayIn, departHeld) waits on it, not
+		// on the player (VECTOR.PRO #134).
+		taxiingIn := v.Kind == "arrival" && v.OnGround && v.State != traffic.ArrivalParked.String() && !v.Done
+		if on || landing || across || taxiingIn {
 			inWay[v.Tail] = true
 		}
 	}
