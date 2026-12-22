@@ -14,13 +14,21 @@ import (
 
 const pairModel = "FSLTL_A320_LYX"
 
-// pairDep is a departure waiting with its way out.
+// pairDep is a departure waiting with its way out (pushed: awaiting taxi).
 type pairDep struct {
 	passDep
-	route *airport.Route
+	route  *airport.Route
+	pushed bool
 }
 
 func (d *pairDep) Route() *airport.Route { return d.route }
+
+func (d *pairDep) State() traffic.TaxiState {
+	if d.pushed {
+		return traffic.TaxiAwaitingTaxi
+	}
+	return d.passDep.State()
+}
 
 func offBy(p airport.LatLon, hdg, m float64) airport.LatLon {
 	lat, lon := calc.DisplaceByHeading(p.Lat, p.Lon, hdg, m)
@@ -353,6 +361,7 @@ func TestHoldPointOnWayIn(t *testing.T) {
 		{"its way in elsewhere", traffic.ArrivalTaxiing, 0, offBy(hold, 0, 1500), false},
 		{"parked", traffic.ArrivalParked, 0, hold, false},
 		{"its way in past where it stands too", traffic.ArrivalTaxiing, 0, hold, false},
+		{"its way in past where it is parked", traffic.ArrivalTaxiing, 0, hold, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plan := inAlong(t, g, tc.mid, true)
@@ -361,8 +370,11 @@ func TestHoldPointOnWayIn(t *testing.T) {
 			if tc.state == traffic.ArrivalTaxiing {
 				arr.view.Position = plan.Route.Points[0]
 			}
-			if strings.HasPrefix(tc.name, "its way in past where it stands") {
-				dep.view.Position = plan.Route.Points[1] // pushed onto that way already
+			if strings.HasPrefix(tc.name, "its way in past where it") {
+				dep.view.Position = plan.Route.Points[1]
+				// Pushed onto that way already: it goes first; still parked
+				// there (TNCM H1, its start-up held): passed as parked, it stays.
+				dep.dep.(*pairDep).pushed = strings.HasSuffix(tc.name, "stands too")
 			}
 			dep.request = "taxi"
 			if got := dep.holdForWayIn("taxi"); got != tc.held {

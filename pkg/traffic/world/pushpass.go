@@ -482,7 +482,10 @@ func (it *controlled) holdPointArrival() *controlled {
 		// behind it: kept there it would stand in the arrival's way for
 		// good (TNCM: WIA682 on H1, WIA212's way in to H2 past it); it
 		// goes first.
-		if place, ok := it.placeNow(); ok && meetsPlace(in, place) || it.stoppedBehindMe(c.o) {
+		// Still parked on its stand (not pushed or started): passed as
+		// parked, it stays.
+		parked := it.dep.State() == traffic.TaxiAwaitingPushback
+		if place, ok := it.placeNow(); !parked && ok && meetsPlace(in, place) || it.stoppedBehindMe(c.o) {
 			continue
 		}
 		return c.o

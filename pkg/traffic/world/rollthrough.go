@@ -241,7 +241,7 @@ func (it *controlled) takeoffOffer(actions []string) []string {
 	wayIn := held(it.wayInArr.Load())
 	return slices.DeleteFunc(actions, func(a string) bool {
 		switch a {
-		case "pushback", "pushstart", "taxi", "upto":
+		case "pushback", "pushstart", "startup", "taxi", "upto":
 			return wayIn
 		}
 		return a == "takeoff" && takeoff || a == "lineup" && lineUp || a == "lineupbehind" && behind
