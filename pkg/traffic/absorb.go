@@ -758,7 +758,7 @@ func (c *ArrivalController) setCorners(wps []types.SIMCONNECT_DATA_WAYPOINT, nam
 	c.cornerNames = make([]string, len(wps))
 	copy(c.cornerNames, names)
 	c.cornerNext, c.cornerFrom = -1, airport.LatLon{}
-	c.vectors, c.vectored = nil, false // a new procedure: on its own navigation
+	c.vectors, c.vectored = nil, false   // a new procedure: on its own navigation
 	c.hadRoom, c.roomless = false, false // its room to lose time looked at afresh (CanLoseTime)
 }
 
