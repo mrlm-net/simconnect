@@ -440,6 +440,12 @@ func (it *controlled) holdPointArrival() *controlled {
 			continue
 		}
 		if way, before, ok := o.wayInAhead(); ok {
+			o.mu.Lock()
+			unknown := o.view.Position == (airport.LatLon{})
+			o.mu.Unlock()
+			if unknown {
+				before = 0 // just appeared, where not known yet: as coming now
+			}
 			list = append(list, coming{o, way, before})
 		}
 	}
@@ -450,10 +456,16 @@ func (it *controlled) holdPointArrival() *controlled {
 			break // gone ahead of it, and of those after
 		}
 		c.o.mu.Lock()
-		oh := halfSpanOf(c.o.view.Model)
+		oh, om := halfSpanOf(c.o.view.Model), c.o.view.Model
 		c.o.mu.Unlock()
 		in := apronWay{c.way, oh}
-		at = math.Max(at, c.before)
+		// It waits for that one off the runway: its landing roll and, one
+		// backtracking, its backtrack (as the sequence counts it).
+		occ := traffic.RunwayOccupancyIn(traffic.WakeFor(om), true, traffic.RunwayDry)
+		if p := c.o.arr.Plan(); p != nil && p.Backtrack {
+			occ += traffic.BacktrackOccupancy(p.BacktrackMeters())
+		}
+		at = math.Max(at, c.before+occ.Seconds())
 		if !meetsPlace(in, hold) {
 			continue
 		}
