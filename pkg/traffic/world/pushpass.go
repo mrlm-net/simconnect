@@ -383,3 +383,128 @@ func (it *controlled) holdForBacktrack(req string) bool {
 	it.cc.pending.later(now.Add(pushPassRetry), func() { it.askGround(req) })
 	return true
 }
+
+// A departure's holding point on an arrival's way in (VECTOR.PRO #134,
+// TNCM: from 10, H is the only exit with a way on to H2, and it runs
+// through H's holding point; WIA682, sent there, stood in WIA212's way
+// in, the two 17 m apart and then 1-3 m as it lined up). Ground keeps the
+// departure off that holding point, on its stand or where it was pushed
+// to, while an arrival's way in from the runway passes it: one still on
+// its approach that is down before the departure could taxi there, line
+// up and be off the runway (pairLeadS, rollThroughLineUp and its runway
+// occupancy), or one landed until it is by. Found from the layout's
+// routes: the arrival's planned way in against the holding point at the
+// end of the departure's route; told as "landing traffic to pass" and
+// named in departHeld.
+
+// holdPointArrival is the arrival whose way in passes departure it's
+// holding point (the end of its route), nil none.
+func (it *controlled) holdPointArrival() *controlled {
+	if it.dep == nil {
+		return nil
+	}
+	switch it.dep.State() {
+	case traffic.TaxiAwaitingPushback, traffic.TaxiAwaitingTaxi:
+	default:
+		return nil
+	}
+	r := it.dep.Route()
+	if r == nil || len(r.Points) < 2 {
+		return nil
+	}
+	it.mu.Lock()
+	half, model := halfSpanOf(it.view.Model), it.view.Model
+	it.mu.Unlock()
+	hold := airport.Occupied{Points: []airport.LatLon{r.Points[len(r.Points)-1]}, HalfSpan: half}
+	need := pairLeadS + r.Length/(traffic.TaxiSpeedKts*1852/3600) +
+		(rollThroughLineUp + traffic.RunwayOccupancyIn(traffic.WakeFor(model), false, traffic.RunwayDry)).Seconds()
+	for _, o := range it.cc.snapshotItems() {
+		if o == it || o.ICAO != it.ICAO || o.arr == nil {
+			continue
+		}
+		way, ok := o.wayInAhead(need)
+		if !ok {
+			continue
+		}
+		o.mu.Lock()
+		oh := halfSpanOf(o.view.Model)
+		o.mu.Unlock()
+		if meetsPlace(apronWay{way, oh}, hold) {
+			return o
+		}
+	}
+	return nil
+}
+
+// wayInAhead is arrival it's way in still to go, from the runway to its
+// stand: on its approach only when it reaches its exit within need
+// seconds; landed, from where it is; false parked, gone or none planned.
+func (it *controlled) wayInAhead(need float64) ([]airport.LatLon, bool) {
+	switch it.arr.State() {
+	case traffic.ArrivalApproaching, traffic.ArrivalLanding, traffic.ArrivalRollout, traffic.ArrivalVacating:
+		way, before, ok := it.inboundWay()
+		if !ok || it.arr.State() == traffic.ArrivalApproaching && before >= need {
+			return nil, false
+		}
+		if it.arr.State() == traffic.ArrivalVacating {
+			way = it.fromHere(way)
+		}
+		return way, len(way) >= 2
+	case traffic.ArrivalAwaitingTaxi, traffic.ArrivalTaxiing:
+		p := it.arr.Plan()
+		if p == nil || p.Route == nil || len(p.Route.Points) < 2 {
+			return nil, false
+		}
+		way := it.fromHere(p.Route.Points)
+		return way, len(way) >= 2
+	}
+	return nil, false
+}
+
+// fromHere is way from its point nearest arrival it now (the edge it is
+// on) to its end.
+func (it *controlled) fromHere(way []airport.LatLon) []airport.LatLon {
+	it.mu.Lock()
+	pos := it.view.Position
+	it.mu.Unlock()
+	from, best := 0, math.Inf(1)
+	for i, q := range way {
+		if d := calc.HaversineMeters(pos.Lat, pos.Lon, q.Lat, q.Lon); d < best {
+			from, best = i, d
+		}
+	}
+	return way[max(from-1, 0):]
+}
+
+// holdForWayIn is whether ground holds departure it's push or taxi (req)
+// for an arrival whose way in passes its holding point (holdPointArrival);
+// it asks again every pushPassRetry.
+func (it *controlled) holdForWayIn(req string) bool {
+	o := it.holdPointArrival()
+	it.mu.Lock()
+	if o == nil || it.request != req {
+		if it.wayInHeld != "" {
+			if it.view.DepartHeld == it.wayInHeld {
+				it.view.DepartHeld = ""
+			}
+			if it.view.GroundHeld == "landing traffic to pass: "+it.wayInHeld {
+				it.view.GroundHeld = ""
+			}
+			it.wayInHeld = ""
+		}
+		it.mu.Unlock()
+		return false
+	}
+	it.wayInHeld = o.Tail
+	it.view.GroundHeld, it.view.DepartHeld = "landing traffic to pass: "+o.Tail, o.Tail
+	first := !it.spoken["standby wayin "+o.Tail]
+	it.spoken["standby wayin "+o.Tail] = true
+	it.mu.Unlock()
+	if first {
+		it.cc.log.printf("%-6s ground: %s held — %s's way in passes its holding point", it.Tail, req, o.Tail)
+		it.say(traffic.Transmission{Position: traffic.PosGround, Callsign: it.Tail, Intent: traffic.IntentStandby,
+			Text: it.Tail + ", standby, landing traffic to pass"})
+	}
+	it.cc.pending.later(it.cc.clock.Now().Add(pushPassRetry), func() { it.askGround(req) })
+	return true
+}

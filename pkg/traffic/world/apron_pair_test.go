@@ -324,3 +324,46 @@ func TestPairedArrivalStoppedBehind(t *testing.T) {
 		t.Errorf("first once: held for %s again", o.Tail)
 	}
 }
+
+// TestHoldPointOnWayIn (VECTOR.PRO #134, TNCM H): a departure whose
+// holding point lies on an arrival's way in is held on its stand (or
+// where pushed) while that arrival comes or is landed, named in
+// departHeld; not for one whose way in runs elsewhere, nor one still far
+// out on its approach. Before, WIA682 was sent to H's holding point with
+// WIA212's only way in to H2 passing it.
+func TestHoldPointOnWayIn(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	hold := offBy(lane, 90, 300) // the end of the departure's route (pairOf)
+	for _, tc := range []struct {
+		name  string
+		state traffic.ArrivalState
+		out   float64
+		mid   airport.LatLon
+		held  bool
+	}{
+		{"taxiing in through its holding point", traffic.ArrivalTaxiing, 0, hold, true},
+		{"rolling out, its way in through it", traffic.ArrivalRollout, 0, hold, true},
+		{"on a short final, its way in through it", traffic.ArrivalApproaching, 3000, hold, true},
+		{"far out on its approach", traffic.ArrivalApproaching, 200000, hold, false},
+		{"its way in elsewhere", traffic.ArrivalTaxiing, 0, offBy(hold, 0, 1500), false},
+		{"parked", traffic.ArrivalParked, 0, hold, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := inAlong(t, g, tc.mid, true)
+			plan.Backtrack = false
+			arr, dep := pairOf(cc, g, tc.state, plan, tc.out, stand, lane)
+			if tc.state == traffic.ArrivalTaxiing {
+				arr.view.Position = plan.Route.Points[0]
+			}
+			dep.request = "taxi"
+			if got := dep.holdForWayIn("taxi"); got != tc.held {
+				t.Errorf("held %v, want %v", got, tc.held)
+			}
+			if tc.held && dep.view.DepartHeld != arr.Tail {
+				t.Errorf("departHeld %q, want %s", dep.view.DepartHeld, arr.Tail)
+			}
+		})
+	}
+}

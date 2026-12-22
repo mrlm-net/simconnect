@@ -159,6 +159,9 @@ type controlled struct {
 	// behindGiven: told to line up behind an arrival (towers' behind),
 	// as at the towers' last look.
 	behindGiven atomic.Bool
+	// wayInHeld: the arrival ground holds its push or taxi for, its way in
+	// passing its holding point (holdForWayIn), "" none (it.mu).
+	wayInHeld string
 	// finished: its controller is done (view.Done), read without it.mu;
 	// doneAt when.
 	finished atomic.Bool

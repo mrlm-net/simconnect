@@ -552,7 +552,13 @@ func (c *TaxiController) onDepartureFrame(m taxiMonitor) {
 		c.last.GivingWayTo, c.last.GiveWayHoldShort = c.givingWay, hs
 		c.emit(nil, true)
 	}
-	if by := map[bool]string{true: c.stoppedBy(pose)}[c.state == TaxiTaxiing]; by != c.last.StoppedBy {
+	by := map[bool]string{true: c.stoppedBy(pose)}[c.state == TaxiTaxiing]
+	if c.state != TaxiHoldingShort {
+		c.entryBy = 0
+	} else if c.entryBy != 0 {
+		by = fmt.Sprintf("traffic ahead #%d", c.entryBy) // its way onto the runway
+	}
+	if by != c.last.StoppedBy {
 		c.last.StoppedBy = by
 		c.emit(nil, true)
 	}
@@ -628,7 +634,7 @@ func (c *TaxiController) onDepartureFrame(m taxiMonitor) {
 		// Cleared for take-off on the way: no stop at the holding point, on
 		// into the line-up at its speed (traffic ahead still stops it: the
 		// mover keeps its gap).
-		if c.takeoffCleared && c.lineUpHeld == "" && !c.hasPad && c.runwayGate(true) && c.mover.Path().Length()-pose.Distance <= rollOnMeters {
+		if c.takeoffCleared && c.lineUpHeld == "" && !c.hasPad && c.runwayGate(true) && c.mover.Path().Length()-pose.Distance <= rollOnMeters && c.entryTraffic(now) == 0 {
 			c.holdingCrossing = false
 			c.startLineUp()
 			return
@@ -650,6 +656,12 @@ func (c *TaxiController) onDepartureFrame(m taxiMonitor) {
 		}
 	case TaxiHoldingShort:
 		if !c.holdingCrossing && c.lineUpHeld == "" && c.runwayGate(c.lineUpCleared || c.takeoffCleared) {
+			// Not into one taxiing across its way on (VECTOR.PRO #134, TNCM:
+			// WIA682 lined up into WIA212 taxiing past its holding point on
+			// H, 1-3 m apart): it waits for that one to be by.
+			if c.entryBy = c.entryTraffic(now); c.entryBy != 0 {
+				break
+			}
 			c.startLineUp()
 			return
 		}
@@ -2358,6 +2370,30 @@ func (c *TaxiController) LineUpLeft() time.Duration {
 		return 0
 	}
 	return time.Duration(m / (LineUpSpeedKts * knot) * float64(time.Second))
+}
+
+// entryTraffic is the aircraft standing or taxiing in the departure's way
+// from its holding point onto the runway and aligned (entryPath), as the
+// ground picture has it, 0 none: it does not start its line-up into it.
+// Not one stopped behind it (that one waits for it to go). c.mu held.
+func (c *TaxiController) entryTraffic(now time.Time) uint32 {
+	if c.picture == nil || c.mover == nil || c.route == nil || len(c.route.Nodes) == 0 {
+		return 0
+	}
+	pose, prof := c.mover.Pose(), c.profile()
+	pts := append([]airport.LatLon{NoseGear(pose.Position, pose.Heading, prof)}, c.entryPath()...)
+	along := math.Max(0, alongHeading(c.end.Threshold, c.end.Heading, pts[len(pts)-1]))
+	along = math.Max(along, c.end.TakeoffStartM)
+	pts = append(pts, offsetHeading(c.end.Threshold, c.end.Heading, along+LineUpAlignMeters))
+	path, err := NewGroundPath(pts, prof)
+	if err != nil {
+		return 0
+	}
+	body, who := c.picture.blocking(c.objectID, path, 0, path.Length(), c.halfSpan(), now)
+	if math.IsInf(body, 1) || c.picture.Behind(who.id) == c.objectID {
+		return 0
+	}
+	return who.id
 }
 
 // lineUpStartIn: a departure told to line up moves off this long after.

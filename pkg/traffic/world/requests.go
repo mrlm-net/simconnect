@@ -227,6 +227,11 @@ func (it *controlled) answer(req string) {
 	if (req == "pushback" || req == "taxi") && it.holdForBacktrack(req) {
 		return
 	}
+	// Its holding point on an arrival's way in (VECTOR.PRO #134, TNCM H):
+	// kept off it till that one is by (pushpass.go).
+	if (req == "pushback" || req == "taxi") && it.holdForWayIn(req) {
+		return
+	}
 	it.mu.Lock()
 	if it.request != req {
 		it.mu.Unlock()
