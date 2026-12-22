@@ -193,6 +193,12 @@ func (r *remoteDep) LineUpLeft() time.Duration {
 	return o0
 }
 
+func (r *remoteDep) LineUpAtHold() time.Duration {
+	var o0 time.Duration
+	r.c.dropped(r.c.call(r.t, "LineUpAtHold", []any{}, &o0))
+	return o0
+}
+
 func (r *remoteDep) Backtracks() bool {
 	var o0 bool
 	r.c.dropped(r.c.call(r.t, "Backtracks", []any{}, &o0))

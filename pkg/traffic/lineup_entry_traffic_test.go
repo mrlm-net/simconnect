@@ -53,3 +53,31 @@ func TestLineUpWaitsForTrafficOnItsWayOn(t *testing.T) {
 		t.Fatalf("the way on clear: %v, want lining up", ctl.State())
 	}
 }
+
+// TestLineUpAtHold (VECTOR.PRO #134, TNCM H): on its stand a departure
+// already tells the line-up it will take from the holding point its route
+// ends at, as it tells it there (LineUpLeft), so ground can keep it off a
+// holding point it would wait at.
+func TestLineUpAtHold(t *testing.T) {
+	ctl, _, run, _ := injectedDeparture(t, TaxiRequest{HoldForClearances: true})
+	go func() {
+		for range ctl.Events() {
+		}
+	}()
+	if !run(TaxiAwaitingPushback, 600) {
+		t.Fatalf("state %v", ctl.State())
+	}
+	before := ctl.LineUpAtHold()
+	ctl.ClearPushback()
+	if !run(TaxiAwaitingTaxi, 60*900) {
+		t.Fatalf("state %v", ctl.State())
+	}
+	ctl.ClearToTaxi()
+	if !run(TaxiHoldingShort, 60*900) {
+		t.Fatalf("state %v", ctl.State())
+	}
+	there := ctl.LineUpLeft()
+	if before <= 0 || before < there*2/3 || before > there*3/2 {
+		t.Errorf("on its stand %v, at the holding point %v", before, there)
+	}
+}

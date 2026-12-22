@@ -2396,6 +2396,27 @@ func (c *TaxiController) entryTraffic(now time.Time) uint32 {
 	return who.id
 }
 
+// LineUpAtHold is how long the departure's line-up takes from the holding
+// point its route ends at (the entry and the alignment; backtracking, the
+// backtrack too), as LineUpLeft counts it there; 0 no route yet.
+func (c *TaxiController) LineUpAtHold() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.route == nil || len(c.route.Points) == 0 || len(c.route.Nodes) == 0 {
+		return 0
+	}
+	at := c.route.Points[len(c.route.Points)-1]
+	if c.Backtracks() {
+		return c.backtrackLeft(at)
+	}
+	pts := append([]airport.LatLon{at}, c.entryPath()...)
+	along := math.Max(0, alongHeading(c.end.Threshold, c.end.Heading, pts[len(pts)-1]))
+	along = math.Max(along, c.end.TakeoffStartM)
+	pts = append(pts, offsetHeading(c.end.Threshold, c.end.Heading, along+LineUpAlignMeters))
+	m := pathLen(pts) + lineUpStartIn.Seconds()*LineUpSpeedKts*knot
+	return time.Duration(m / (LineUpSpeedKts * knot) * float64(time.Second))
+}
+
 // lineUpStartIn: a departure told to line up moves off this long after.
 const lineUpStartIn = 8 * time.Second
 
