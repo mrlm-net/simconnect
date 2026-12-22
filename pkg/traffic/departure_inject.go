@@ -2420,6 +2420,72 @@ func (c *TaxiController) LineUpAtHold() time.Duration {
 // lineUpStartIn: a departure told to line up moves off this long after.
 const lineUpStartIn = 8 * time.Second
 
+// RollToEnd is how long the departure's take-off roll and climb-out take
+// until it is past the end of the runway in use (ICAO runway separation,
+// RunwayController.TakeoffArrival), as its take-off mover flies them:
+// rolling, from where it is (a copy of its mover); before that (on its
+// stand, taxiing, holding short, lining up, lined up), from its line-up
+// point from a standstill; 0 not known or past it.
+func (c *TaxiController) RollToEnd() time.Duration {
+	c.mu.Lock()
+	if c.runwayLength <= 0 {
+		c.mu.Unlock()
+		return 0
+	}
+	thr, hdg, length := c.end.Threshold, c.end.Heading, c.runwayLength
+	var m TakeoffMover
+	switch {
+	case c.state == TaxiDeparting && c.takeoff != nil:
+		m = *c.takeoff
+	case c.state == TaxiAwaitingPushback || c.state == TaxiAwaitingTaxi || c.state == TaxiTaxiing || c.state == TaxiHoldingShort || c.state == TaxiLiningUp || c.state == TaxiLinedUp:
+		at, ok := c.lineUpPoint()
+		if !ok {
+			c.mu.Unlock()
+			return 0
+		}
+		m = *NewTakeoffMover(at, hdg, 0, c.takeoffProfile())
+	default:
+		c.mu.Unlock()
+		return 0
+	}
+	c.mu.Unlock()
+	left := length - math.Max(0, alongHeading(thr, hdg, m.start))
+	const dt = 0.1
+	var t time.Duration
+	for m.x < left && t < rollToEndMax {
+		m.Step(dt)
+		t += time.Duration(dt * float64(time.Second))
+	}
+	if m.x < left {
+		return rollToEndMax
+	}
+	return t
+}
+
+// rollToEndMax: RollToEnd forecasts no further ahead.
+const rollToEndMax = 5 * time.Minute
+
+// lineUpPoint is where the departure's take-off roll will start: lining up
+// or lined up, the end of its alignment; before, abeam its way on (its
+// entry) aligned, as startLineUp lays it out, or for one that backtracks
+// at its threshold's take-off start aligned. c.mu held.
+func (c *TaxiController) lineUpPoint() (airport.LatLon, bool) {
+	thr, hdg := c.end.Threshold, c.end.Heading
+	if (c.state == TaxiLiningUp || c.state == TaxiLinedUp) && c.mover != nil && c.alignDist > 0 {
+		return c.mover.Path().PointAt(c.alignDist), true
+	}
+	if c.route == nil || len(c.route.Nodes) == 0 {
+		return airport.LatLon{}, false
+	}
+	along := math.Max(0, c.end.TakeoffStartM)
+	if !c.Backtracks() {
+		if entry := c.entryPath(); len(entry) > 0 {
+			along = math.Max(along, alongHeading(thr, hdg, entry[len(entry)-1]))
+		}
+	}
+	return offsetHeading(thr, hdg, along+LineUpAlignMeters), true
+}
+
 // lineUpForecastMax: LineUpLeft forecasts a line-up no further ahead (a
 // mover stopped short of its line-up point by itself never gets there).
 const lineUpForecastMax = 10 * time.Minute

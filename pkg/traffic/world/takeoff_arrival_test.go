@@ -20,6 +20,7 @@ func (d liningUpDep) LineUpLeft() time.Duration  { return d.left }
 func (d liningUpDep) Backtracks() bool           { return false }
 func (d liningUpDep) Cleared(action string) bool { return false }
 func (d liningUpDep) LineUpClearedAt() time.Time { return time.Time{} }
+func (d liningUpDep) RollToEnd() time.Duration   { return 40 * time.Second } // its roll and climb-out to the runway end
 
 // TestTakeoffNotOfferedLiningUpBeforeArrival (VECTOR.PRO #134 a): LKPR 24,
 // TVS1292 lining up 52 s from its roll, CSA1416 cleared to land 70 s out:

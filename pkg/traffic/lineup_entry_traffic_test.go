@@ -1,6 +1,9 @@
 package traffic
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // TestLineUpWaitsForTrafficOnItsWayOn (VECTOR.PRO #134, TNCM): cleared to
 // line up, a departure does not start onto the runway into an aircraft
@@ -79,5 +82,50 @@ func TestLineUpAtHold(t *testing.T) {
 	there := ctl.LineUpLeft()
 	if before <= 0 || before < there*2/3 || before > there*3/2 {
 		t.Errorf("on its stand %v, at the holding point %v", before, there)
+	}
+}
+
+// TestRollToEndAsFlown (the user's decision, 2026-12-22): lined up, a
+// departure's forecast of its roll and climb-out to the end of the runway
+// in use is its take-off as flown, to within a few seconds.
+func TestRollToEndAsFlown(t *testing.T) {
+	ctl, _, run, now := injectedDeparture(t, TaxiRequest{HoldForClearances: true})
+	go func() {
+		for range ctl.Events() {
+		}
+	}()
+	for _, gate := range []struct {
+		state TaxiState
+		clear func()
+	}{{TaxiAwaitingPushback, ctl.ClearPushback}, {TaxiAwaitingTaxi, ctl.ClearToTaxi}} {
+		if !run(gate.state, 60*900) {
+			t.Fatalf("state %v", ctl.State())
+		}
+		gate.clear()
+	}
+	if !run(TaxiHoldingShort, 60*900) {
+		t.Fatalf("state %v", ctl.State())
+	}
+	ctl.ClearToLineUp()
+	if !run(TaxiLinedUp, 60*300) {
+		t.Fatalf("state %v, want lined up", ctl.State())
+	}
+	told := ctl.RollToEnd()
+	ctl.ClearForTakeoff()
+	if !run(TaxiDeparting, 60*120) {
+		t.Fatalf("state %v, want departing", ctl.State())
+	}
+	start := *now
+	past := func() bool {
+		ctl.mu.Lock()
+		defer ctl.mu.Unlock()
+		return ctl.takeoff != nil && alongHeading(ctl.end.Threshold, ctl.end.Heading, ctl.takeoff.Pose().Position) >= ctl.runwayLength
+	}
+	for i := 0; i < 60*300 && !past(); i++ {
+		run(TaxiComplete, 1)
+	}
+	flown := now.Sub(start)
+	if !past() || told <= 0 || (told-flown).Abs() > 5*time.Second {
+		t.Errorf("past the end: told %v, flown %v", told.Round(time.Second), flown.Round(time.Second))
 	}
 }

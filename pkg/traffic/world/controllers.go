@@ -46,6 +46,7 @@ type departureCtl interface {
 	DepartureRoute() []airport.NavPoint
 	LineUpLeft() time.Duration
 	LineUpAtHold() time.Duration
+	RollToEnd() time.Duration
 	Backtracks() bool
 	LimitClimb(ft float64) bool
 	TurnAfterDeparture(t traffic.DepartureTurn) bool

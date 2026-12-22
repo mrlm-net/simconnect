@@ -428,7 +428,7 @@ func (it *controlled) holdPointArrival() *controlled {
 	if it.cc.takeoffNeed != nil {
 		// Its own line-up from there: a backtrack the length of the runway
 		// at TNCM's H, not the tower's minute.
-		need = it.cc.takeoffNeed(it.ICAO, rwy, traffic.RunwayUser{Callsign: it.Tail, Wake: traffic.WakeFor(model), Phase: traffic.RunwayHoldingShort, LineUpIn: it.dep.LineUpAtHold()}).Seconds()
+		need = it.cc.takeoffNeed(it.ICAO, rwy, traffic.RunwayUser{Callsign: it.Tail, Wake: traffic.WakeFor(model), Phase: traffic.RunwayHoldingShort, LineUpIn: it.dep.LineUpAtHold(), RollToEnd: it.dep.RollToEnd()}).Seconds()
 	}
 	type coming struct {
 		o      *controlled

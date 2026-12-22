@@ -84,7 +84,7 @@ func (t *towers) rollThroughChecks(now time.Time, it *controlled, layout func(st
 	// still to come.
 	taxi := time.Duration(v.TaxiRemainingM / (traffic.TaxiSpeedKts * 1852 / 3600) * float64(time.Second))
 	u := traffic.RunwayUser{Callsign: v.Tail, Wake: traffic.WakeFor(v.Model), Route: v.Procedure, End: v.Runway,
-		Phase: traffic.RunwayHoldingShort, ClimbKts: climbKts(v.Model), LineUpIn: taxi + rollThroughLineUp}
+		Phase: traffic.RunwayHoldingShort, ClimbKts: climbKts(v.Model), LineUpIn: taxi + rollThroughLineUp, RollToEnd: it.dep.RollToEnd()}
 	d := rc.Decide(now, append(list, u))
 	takeoff := slices.Contains(d.Takeoff, v.Tail)
 	if takeoff {
@@ -211,7 +211,7 @@ func (t *towers) departureArrival(it *controlled, l *airport.Layout, action stri
 	if !ok {
 		return ""
 	}
-	u := traffic.RunwayUser{Callsign: v.Tail, Wake: traffic.WakeFor(v.Model), Route: v.Procedure, End: v.Runway, ClimbKts: climbKts(v.Model), Backtracks: it.dep.Backtracks()}
+	u := traffic.RunwayUser{Callsign: v.Tail, Wake: traffic.WakeFor(v.Model), Route: v.Procedure, End: v.Runway, ClimbKts: climbKts(v.Model), Backtracks: it.dep.Backtracks(), RollToEnd: it.dep.RollToEnd()}
 	switch {
 	case v.State == traffic.TaxiHoldingShort.String() && (v.HoldingShortOf == "" || v.HoldingShortOf == r.Name()):
 		u.Phase, u.LineUpIn = traffic.RunwayHoldingShort, it.dep.LineUpLeft()
@@ -280,7 +280,7 @@ func (t *towers) takeoffBlocker(it *controlled, l *airport.Layout, lineUpIn time
 		return ""
 	}
 	u := traffic.RunwayUser{Callsign: v.Tail, Wake: traffic.WakeFor(v.Model), Route: v.Procedure, End: v.Runway, ClimbKts: climbKts(v.Model),
-		Backtracks: it.dep.Backtracks(), Phase: traffic.RunwayHoldingShort, LineUpIn: lineUpIn}
+		Backtracks: it.dep.Backtracks(), Phase: traffic.RunwayHoldingShort, LineUpIn: lineUpIn, RollToEnd: it.dep.RollToEnd()}
 	who, _ := rc.TakeoffArrival(users, u)
 	return who
 }

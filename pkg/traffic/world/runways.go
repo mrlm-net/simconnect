@@ -213,7 +213,7 @@ func (t *towers) tick(now time.Time) {
 			u.Phase, u.Crossing = traffic.RunwayHoldingShort, true
 			rk = key{it.ICAO, x.Name()}
 		case it.dep != nil && (v.State == "holding short" || behindNext):
-			u.Phase, u.LineUpIn = traffic.RunwayHoldingShort, it.dep.LineUpLeft()
+			u.Phase, u.LineUpIn, u.RollToEnd = traffic.RunwayHoldingShort, it.dep.LineUpLeft(), it.dep.RollToEnd()
 			u.AlongM = alongRunway(l, v.Runway, v.Position) // its way in: an intersection's
 			u.Backtracks = it.dep.Backtracks()
 			// Cleared to line up (behind the one departing or landing too) and
@@ -225,7 +225,7 @@ func (t *towers) tick(now time.Time) {
 			u.LineUpCleared = t.given[v.Tail+" lineup"]
 			t.mu.Unlock()
 		case it.dep != nil && (v.State == "lining up" || v.State == "lined up"):
-			u.Phase, u.LiningUp = traffic.RunwayLinedUp, v.State == "lining up"
+			u.Phase, u.LiningUp, u.RollToEnd = traffic.RunwayLinedUp, v.State == "lining up", it.dep.RollToEnd()
 			if u.LiningUp {
 				u.LineUpIn = it.dep.LineUpLeft()
 			}
@@ -235,7 +235,7 @@ func (t *towers) tick(now time.Time) {
 				u.AlongM = math.Max(0, d*math.Cos((b-end.Heading)*math.Pi/180))
 			}
 		case it.dep != nil && v.State == "departing" && v.OnGround:
-			u.Phase, u.GroundKts = traffic.RunwayRolling, v.GroundSpeed
+			u.Phase, u.GroundKts, u.RollToEnd = traffic.RunwayRolling, v.GroundSpeed, it.dep.RollToEnd()
 			u.AlongM = alongRunway(l, v.Runway, v.Position)
 		case it.dep != nil && v.State == "departing":
 			u.Phase = traffic.RunwayAirborne
