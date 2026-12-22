@@ -97,6 +97,22 @@ func TestTakeoffNotOfferedLiningUpBeforeArrival(t *testing.T) {
 		t.Errorf("told to line up behind CSA1416: offered again %v, departHeld %q", offeredOf("lineupbehind"), dep.view.DepartHeld)
 	}
 	delete(tw.behind, "TVS1292")
+	// Another of ours told to line up behind on that runway: not offered,
+	// and given anyway, held for that one (TNCM: JBU436 and WIA558 both
+	// lined up behind the 747, -100).
+	tw.behind["WIA558"] = behindClearance{arrival: "CSA1416", icao: "LKPR", rwy: r.Name()}
+	if offeredOf("lineupbehind") {
+		t.Error("another told to line up behind on 24: offered to TVS1292 too")
+	}
+	dep.graph = g
+	if err := tw.behindNext(dep); err != nil || dep.view.DepartHeld != "WIA558" {
+		t.Errorf("given anyway: %v, departHeld %q", err, dep.view.DepartHeld)
+	}
+	if _, ok := tw.behind["TVS1292"]; ok {
+		t.Error("given anyway: TVS1292 told to line up behind too")
+	}
+	delete(tw.behind, "WIA558")
+	dep.departHeld, dep.view.DepartHeld = "", ""
 	offeredOf("lineup")
 	dep.gates.Store(false)
 	if !offeredOf("lineup") || dep.departureHeld("lineup") {

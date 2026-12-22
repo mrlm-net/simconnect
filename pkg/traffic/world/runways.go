@@ -517,16 +517,40 @@ func (t *towers) nextArrival(it *controlled) string {
 // behindNext is the user's conditional line-up of departure it behind the
 // next arrival (#509); an error when none is to land.
 func (t *towers) behindNext(it *controlled) error {
-	arr := t.nextArrival(it)
-	if arr == "" {
-		return errors.New("no arrival to line up behind")
-	}
 	it.mu.Lock()
 	rwy := it.view.Runway
 	it.mu.Unlock()
 	r, _ := runwayOf(it.graph.Layout, rwy)
+	// One of ours told to line up behind already on that runway: not a
+	// second, held (the AI's tower gives one, Decide; VECTOR.PRO #134,
+	// TNCM: JBU436 and WIA558 told 0.4 s apart behind the landing 747, both
+	// lined up as it passed, -100).
+	if other := t.behindOther(it.Tail, it.ICAO, r.Name()); other != "" {
+		it.mu.Lock()
+		it.departHeld, it.view.DepartHeld = other, other
+		it.mu.Unlock()
+		it.cc.log.printf("%-6s lineupbehind: %s told to line up behind already, hold position", it.Tail, other)
+		return nil
+	}
+	arr := t.nextArrival(it)
+	if arr == "" {
+		return errors.New("no arrival to line up behind")
+	}
 	t.clearBehind(it, arr, it.ICAO, r.Name())
 	return nil
+}
+
+// behindOther is a departure other than tail told to line up behind an
+// arrival on icao's runway rwy (by name), "" none.
+func (t *towers) behindOther(tail, icao, rwy string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for dep, b := range t.behind {
+		if dep != tail && !b.cross && !b.departing && b.icao == icao && b.rwy == rwy {
+			return dep
+		}
+	}
+	return ""
 }
 
 // arrivalSaid is an arrival as a tower names it in a condition: its type

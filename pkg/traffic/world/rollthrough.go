@@ -123,6 +123,18 @@ func (t *towers) takeoffArrivals(items []*controlled, layout func(string) *airpo
 		b, behind := t.behind[it.Tail]
 		t.mu.Unlock()
 		it.behindGiven.Store(behind)
+		taken := false
+		if it.dep != nil {
+			it.mu.Lock()
+			rwy := it.view.Runway
+			it.mu.Unlock()
+			if l := layout(it.ICAO); l != nil {
+				if r, ok := runwayOf(l, rwy); ok {
+					taken = t.behindOther(it.Tail, it.ICAO, r.Name()) != ""
+				}
+			}
+		}
+		it.behindTaken.Store(taken)
 		// The player's on its stand: not sent to a holding point an
 		// arrival's way in passes while it would wait there (holdForWayIn
 		// for the AI's ground, VECTOR.PRO #134 TNCM H).
@@ -237,7 +249,7 @@ func (it *controlled) takeoffOffer(actions []string) []string {
 	// Told to line up behind an arrival already: not said again (the
 	// towers keep that clearance, the departure's controller does not
 	// know it; offered again, it was given every second, TNCM WIA682).
-	behind := it.behindGiven.Load()
+	behind := it.behindGiven.Load() || it.behindTaken.Load()
 	wayIn := held(it.wayInArr.Load())
 	return slices.DeleteFunc(actions, func(a string) bool {
 		switch a {

@@ -159,6 +159,9 @@ type controlled struct {
 	// behindGiven: told to line up behind an arrival (towers' behind),
 	// as at the towers' last look.
 	behindGiven atomic.Bool
+	// behindTaken: another of ours is told to line up behind on its
+	// runway (towers' behind), as at the towers' last look.
+	behindTaken atomic.Bool
 	// wayInHeld: the arrival ground holds its push or taxi for, its way in
 	// passing its holding point (holdForWayIn), "" none (it.mu).
 	wayInHeld string
@@ -3581,7 +3584,7 @@ func registerControl(mux *http.ServeMux, st *state) {
 			it.spoken[k] = true
 		}
 		// Any other clearance than the one held: that hold is over.
-		if action != "lineup" && action != "takeoff" {
+		if action != "lineup" && action != "takeoff" && action != "lineupbehind" {
 			it.departHeld, it.view.DepartHeld = "", ""
 		}
 		var m *traffic.TrafficManager
@@ -3631,7 +3634,7 @@ func registerControl(mux *http.ServeMux, st *state) {
 		switch action {
 		case "land":
 			heldBy = it.landHeld
-		case "lineup", "takeoff":
+		case "lineup", "takeoff", "lineupbehind":
 			heldBy = it.departHeld
 		}
 		if heldBy != "" {
@@ -3664,7 +3667,7 @@ func registerControl(mux *http.ServeMux, st *state) {
 		case "clearance", "handoff":
 			// Said by the exchange they start (live in the test: "Airfrans
 			// 1288, clearance" before the clearance itself).
-		case "lineup", "takeoff":
+		case "lineup", "takeoff", "lineupbehind":
 			// Not given, an arrival landing: "hold position" (#1688).
 			if heldBy != "" {
 				said := traffic.HoldPosition(it.Tail)
