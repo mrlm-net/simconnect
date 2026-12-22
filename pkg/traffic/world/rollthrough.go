@@ -127,7 +127,10 @@ func (t *towers) takeoffArrivals(items []*controlled, layout func(string) *airpo
 		// arrival's way in passes while it would wait there (holdForWayIn
 		// for the AI's ground, VECTOR.PRO #134 TNCM H).
 		wayIn := ""
-		if it.dep != nil && it.gates.Load() {
+		it.mu.Lock()
+		st := it.view.State
+		it.mu.Unlock()
+		if it.dep != nil && it.gates.Load() && (st == traffic.TaxiAwaitingPushback.String() || st == traffic.TaxiAwaitingTaxi.String()) {
 			if o := it.holdPointArrival(); o != nil {
 				wayIn = o.Tail
 			}
