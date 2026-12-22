@@ -519,6 +519,19 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 	cc.landCleared = tw.landCleared
 	cc.runwayBusy = tw.runwayBusy
 	cc.arrivalLanding = tw.arrivalLanding
+	cc.takeoffNeed = func(icao, rwy string, u traffic.RunwayUser) time.Duration {
+		rc := traffic.NewRunwayController(traffic.RunwayControllerOptions{})
+		if g, err := cc.graph(icao); err == nil {
+			if r, ok := runwayOf(g.Layout, rwy); ok {
+				tw.mu.Lock()
+				if c := tw.ctl[icao+" "+r.Name()]; c != nil {
+					rc = c
+				}
+				tw.mu.Unlock()
+			}
+		}
+		return rc.TakeoffNeed(u)
+	}
 	cc.departureArrival = func(it *controlled, action string) string {
 		g, err := cc.graph(it.ICAO)
 		if err != nil {

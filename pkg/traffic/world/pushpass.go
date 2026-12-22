@@ -1,7 +1,9 @@
 package world
 
 import (
+	"cmp"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
@@ -398,7 +400,12 @@ func (it *controlled) holdForBacktrack(req string) bool {
 // named in departHeld.
 
 // holdPointArrival is the arrival whose way in passes departure it's
-// holding point (the end of its route), nil none.
+// holding point (the end of its route) while it would still wait there,
+// nil none. The arrivals in the order they reach their exits: one the
+// departure could not go ahead of (its taxi there, then the tower's own
+// take-off rule, TakeoffNeed) keeps it at the holding point until that
+// one is off the runway; one of those whose way in passes the holding
+// point is waited for on the stand.
 func (it *controlled) holdPointArrival() *controlled {
 	if it.dep == nil {
 		return nil
@@ -413,23 +420,38 @@ func (it *controlled) holdPointArrival() *controlled {
 		return nil
 	}
 	it.mu.Lock()
-	half, model := halfSpanOf(it.view.Model), it.view.Model
+	half, model, rwy := halfSpanOf(it.view.Model), it.view.Model, it.view.Runway
 	it.mu.Unlock()
 	hold := airport.Occupied{Points: []airport.LatLon{r.Points[len(r.Points)-1]}, HalfSpan: half}
-	need := pairLeadS + r.Length/(traffic.TaxiSpeedKts*1852/3600) +
-		(rollThroughLineUp + traffic.RunwayOccupancyIn(traffic.WakeFor(model), false, traffic.RunwayDry)).Seconds()
+	need := pairLeadS + rollThroughLineUp.Seconds() + traffic.RunwayOccupancyIn(traffic.WakeFor(model), false, traffic.RunwayDry).Seconds()
+	if it.cc.takeoffNeed != nil {
+		need = it.cc.takeoffNeed(it.ICAO, rwy, traffic.RunwayUser{Callsign: it.Tail, Wake: traffic.WakeFor(model), Phase: traffic.RunwayHoldingShort}).Seconds()
+	}
+	type coming struct {
+		o      *controlled
+		way    []airport.LatLon
+		before float64
+	}
+	var list []coming
 	for _, o := range it.cc.snapshotItems() {
 		if o == it || o.ICAO != it.ICAO || o.arr == nil {
 			continue
 		}
-		way, ok := o.wayInAhead(need)
-		if !ok {
-			continue
+		if way, before, ok := o.wayInAhead(); ok {
+			list = append(list, coming{o, way, before})
 		}
-		o.mu.Lock()
-		oh := halfSpanOf(o.view.Model)
-		o.mu.Unlock()
-		in := apronWay{way, oh}
+	}
+	slices.SortStableFunc(list, func(a, b coming) int { return cmp.Compare(a.before, b.before) })
+	at := r.Length / (traffic.TaxiSpeedKts * 1852 / 3600) // at its holding point
+	for _, c := range list {
+		if c.before >= at+need {
+			break // gone ahead of it, and of those after
+		}
+		c.o.mu.Lock()
+		oh := halfSpanOf(c.o.view.Model)
+		c.o.mu.Unlock()
+		in := apronWay{c.way, oh}
+		at = math.Max(at, c.before)
 		if !meetsPlace(in, hold) {
 			continue
 		}
@@ -437,37 +459,37 @@ func (it *controlled) holdPointArrival() *controlled {
 		// behind it: kept there it would stand in the arrival's way for
 		// good (TNCM: WIA682 on H1, WIA212's way in to H2 past it); it
 		// goes first.
-		if place, ok := it.placeNow(); ok && meetsPlace(in, place) || it.stoppedBehindMe(o) {
+		if place, ok := it.placeNow(); ok && meetsPlace(in, place) || it.stoppedBehindMe(c.o) {
 			continue
 		}
-		return o
+		return c.o
 	}
 	return nil
 }
 
 // wayInAhead is arrival it's way in still to go, from the runway to its
-// stand: on its approach only when it reaches its exit within need
-// seconds; landed, from where it is; false parked, gone or none planned.
-func (it *controlled) wayInAhead(need float64) ([]airport.LatLon, bool) {
+// stand, and how long before it reaches its exit (0 landed): landed,
+// from where it is; false parked, gone or none planned.
+func (it *controlled) wayInAhead() ([]airport.LatLon, float64, bool) {
 	switch it.arr.State() {
 	case traffic.ArrivalApproaching, traffic.ArrivalLanding, traffic.ArrivalRollout, traffic.ArrivalVacating:
 		way, before, ok := it.inboundWay()
-		if !ok || it.arr.State() == traffic.ArrivalApproaching && before >= need {
-			return nil, false
+		if !ok {
+			return nil, 0, false
 		}
 		if it.arr.State() == traffic.ArrivalVacating {
 			way = it.fromHere(way)
 		}
-		return way, len(way) >= 2
+		return way, before, len(way) >= 2
 	case traffic.ArrivalAwaitingTaxi, traffic.ArrivalTaxiing:
 		p := it.arr.Plan()
 		if p == nil || p.Route == nil || len(p.Route.Points) < 2 {
-			return nil, false
+			return nil, 0, false
 		}
 		way := it.fromHere(p.Route.Points)
-		return way, len(way) >= 2
+		return way, 0, len(way) >= 2
 	}
-	return nil, false
+	return nil, 0, false
 }
 
 // fromHere is way from its point nearest arrival it now (the edge it is

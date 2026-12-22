@@ -357,6 +357,20 @@ func (r *RunwayController) TakeoffArrival(users []RunwayUser, u RunwayUser) (str
 	return r.arrivalBefore(slices.DeleteFunc(slices.Clone(users), func(v RunwayUser) bool { return v.Callsign == u.Callsign }), need, r.entryNM(u))
 }
 
+// TakeoffNeed is how long before an arrival lands a take-off of u from
+// its holding point must be given, by the rule the tower clears its own
+// with (Decide, TakeoffArrival): the call, its line-up (LineUpIn, at least
+// LineUpTime), the roll and the landing margin.
+func (r *RunwayController) TakeoffNeed(u RunwayUser) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	need := takeoffSaidIn + r.lineUpFrom(u) + RunwayOccupancyIn(u.Wake, false, r.opts.Surface) + r.landMargin(nil)
+	if u.LineUpIn == 0 {
+		need += lineUpGoSlack
+	}
+	return need
+}
+
 // LineUpArrival is the arrival a line-up given now to u, ours holding
 // short of its runway (or taxiing up to it, its taxi in LineUpIn), would
 // leave it lined up in the way of, by the rule the tower lines up its own

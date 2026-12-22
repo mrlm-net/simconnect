@@ -738,6 +738,10 @@ type controlCenter struct {
 	// given now to a departure could not go ahead of (the tower), "" none;
 	// nil none.
 	departureArrival func(it *controlled, action string) string
+	// takeoffNeed is how long before an arrival lands the tower must clear
+	// u's take-off from its holding point on icao's runway end rwy
+	// (RunwayController.TakeoffNeed); nil none.
+	takeoffNeed func(icao, rwy string, u traffic.RunwayUser) time.Duration
 	// departureCleared reports a departure cleared to line up or take off,
 	// departuresAhead the departures to go before one (the tower); nil none.
 	departureCleared func(cs string) bool
