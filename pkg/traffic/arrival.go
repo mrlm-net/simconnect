@@ -324,6 +324,10 @@ type ArrivalController struct {
 	timing        timing            // this aircraft's draw of the spreads (#343)
 	lightsChanged bool              // the sim reported a light change since the last event
 	approach      *ApproachMover    // injected approach until the rollout hand-over
+	// hadRoom: seen on its procedure with STAR to lose time on, before the
+	// final part; roomless: it came onto it with none (CanLoseTime). Both
+	// afresh with each new procedure.
+	hadRoom, roomless bool
 	rush          bool              // expedite vacating (Expedite, #510)
 	proc          *ArrivalProcedure // STAR and approach flown by MSFS AI (Procedure)
 	flyingProc    bool

@@ -989,14 +989,17 @@ func (q *sequences) tick(now time.Time) {
 		if r := it.arr.ProcedureRoute(); len(r) > 0 {
 			fixesOf[v.Tail] = namedAhead(p, r, fixesAhead(fixes, r))
 			full := it.circuit != nil && q.fullCircuit(v.Tail)
-			add(it.ICAO, v.Runway, v.Tail, v.Model, p, kts, r, true, full, it.circuit != nil && !full && it.arr.OnDownwind())
+			// With none of its STAR to lose time on since it came onto it
+			// (CanLoseTime): fixed, its slot its own, the delay and the
+			// departure gaps for those that can fly them (VECTOR.PRO #133).
+			add(it.ICAO, v.Runway, v.Tail, v.Model, p, kts, r, true, full || !it.arr.CanLoseTime(), it.circuit != nil && !full && it.arr.OnDownwind())
 			continue
 		}
 		if v.State == "spawning" {
 			add(it.ICAO, v.Runway, v.Tail, v.Model, p, kts, remaining(p, route), false, false, false)
 			continue
 		}
-		add(it.ICAO, v.Runway, v.Tail, v.Model, p, kts, nil, true, false, false)
+		add(it.ICAO, v.Runway, v.Tail, v.Model, p, kts, nil, true, !it.arr.CanLoseTime(), false)
 	}
 	// Enroute arrivals, on their way to the STAR entry.
 	q.s.mu.Lock()

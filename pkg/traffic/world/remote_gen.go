@@ -297,6 +297,12 @@ func (r *remoteArr) AbsorbWithin(delay time.Duration, withinNM float64) (traffic
 	return o0, err
 }
 
+func (r *remoteArr) CanLoseTime() bool {
+	var o0 bool
+	r.c.dropped(r.c.call(r.t, "CanLoseTime", []any{}, &o0))
+	return o0
+}
+
 func (r *remoteArr) AnotherCircuit() (time.Duration, error) {
 	var o0 time.Duration
 	err := r.c.call(r.t, "AnotherCircuit", []any{}, &o0)

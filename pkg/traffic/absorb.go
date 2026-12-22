@@ -129,6 +129,49 @@ var (
 	ErrHolding        = errors.New("traffic: holding")
 )
 
+// CanLoseTime reports whether approach can still make the arrival lose
+// time: flying its STAR with some of it left before the final part (the
+// align and join points: AbsorbDelay, AbsorbWithin), holding, in a VFR
+// circuit, or not flying it yet. False, until it lands, for one that came
+// onto its procedure with none of its STAR left before the final part,
+// put there at or past its STAR's last fix: speed, path and hold all
+// refuse it ("not flying the STAR", "on the final"), and so does its
+// injected approach after. The sequencer counts it fixed: its slot is its
+// own and the delay goes to those that can lose it (VECTOR.PRO #133, LOWI:
+// the game's draws on two-leg STARs given 1 to 11 minutes and departure
+// gaps 20 to 50 NM out that nothing could fly; #135 a). One that had STAR
+// to lose time on keeps the closing-up on its final as before.
+func (c *ArrivalController) CanLoseTime() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.holding != nil || c.req.Circuit != nil {
+		return true
+	}
+	switch {
+	case c.flyingProc && c.proc != nil && len(c.proc.Waypoints) >= 3:
+		if c.last.Position == (airport.LatLon{}) {
+			return true // where it is not known yet
+		}
+		wps := c.proc.Waypoints
+		final := len(wps) - 2
+		left := c.procWaypoint(wps[:final]) < final
+		if n := len(c.corners); left && n >= 3 && c.cornerAhead() >= n-2 {
+			left = false
+		}
+		if left {
+			c.hadRoom = true
+			return true
+		}
+	case c.flyingProc, !c.flyingProc && c.approach != nil:
+	default:
+		return true
+	}
+	if !c.hadRoom {
+		c.roomless = true
+	}
+	return !c.roomless
+}
+
 // AbsorbDelay has an arrival on its STAR (MSFS AI, before the final) lose
 // delay: slower on the rest of the STAR and, if need be, a longer downwind —
 // on along it past the last STAR point and onto the final that much further
@@ -716,6 +759,7 @@ func (c *ArrivalController) setCorners(wps []types.SIMCONNECT_DATA_WAYPOINT, nam
 	copy(c.cornerNames, names)
 	c.cornerNext, c.cornerFrom = -1, airport.LatLon{}
 	c.vectors, c.vectored = nil, false // a new procedure: on its own navigation
+	c.hadRoom, c.roomless = false, false // its room to lose time looked at afresh (CanLoseTime)
 }
 
 // cornerAhead is the index of the corner the aircraft flies to, tracked
