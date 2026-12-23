@@ -526,3 +526,33 @@ func TestHoldForArrivalParkingAcross(t *testing.T) {
 		}
 	}
 }
+
+// TestHoldForArrivalTaxiingToCrossToItsStand (VECTOR.PRO #134, TNCM:
+// WIA682 let go as WIA212 taxied the last metres to H2, then swung across
+// its way out, 9 m apart): a departure waits for an arrival taxiing in
+// whose stand leg crosses its way out when, as their movers drive, the
+// arrival is due there before the departure is past; not for one so far
+// off the departure is past first.
+func TestHoldForArrivalTaxiingToCrossToItsStand(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	across := offBy(lane, 90, 100)
+	for _, tc := range []struct {
+		name string
+		from float64 // metres south of its way out
+		held bool
+	}{{"the last metres to its stand", 60, true}, {"far off", 3000, false}} {
+		p := &traffic.ArrivalPlan{VacateIndex: 0, Route: &airport.Route{Points: []airport.LatLon{
+			offBy(across, 180, tc.from), across, offBy(across, 0, 20)}}}
+		_, end, _ := g.Layout.RunwayEnd("24")
+		p.End = end
+		arr, dep := pairOf(cc, g, traffic.ArrivalTaxiing, p, 0, stand, lane)
+		dep.dep.(*pairDep).pushed = true
+		arr.view.Position = p.Route.Points[0]
+		dep.request = "taxi"
+		if got := dep.holdForWayIn("taxi"); got != tc.held {
+			t.Errorf("%s: held %v, want %v", tc.name, got, tc.held)
+		}
+	}
+}

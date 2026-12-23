@@ -513,7 +513,23 @@ func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
 		// Landed, swinging onto its stand across the departure's way out:
 		// no way round it now (TNCM: WIA212 onto H2 across WIA682's way out
 		// of H1, 8 m apart, as the hold ended).
-		crossing := c.o.arr.State() == traffic.ArrivalParking && meetsPlace(in, airport.Occupied{Points: sampledWay(r.Points), HalfSpan: half})
+		// Or taxiing in to swing onto it so (VECTOR.PRO #134, TNCM: WIA682
+		// let go as WIA212 taxied the last metres to H2, 9 m apart): its
+		// stand leg across the departure's way out, the arrival due there
+		// before the departure, as their movers drive, is past it (one still
+		// to push back is not: no forecast of its push).
+		crossing := false
+		depWay := airport.Occupied{Points: sampledWay(r.Points), HalfSpan: half}
+		switch c.o.arr.State() {
+		case traffic.ArrivalParking:
+			crossing = meetsPlace(in, depWay)
+		case traffic.ArrivalAwaitingTaxi, traffic.ArrivalTaxiing:
+			if leg, to := standLeg(c.way); len(leg) >= 2 && meetsPlace(apronWay{leg, oh}, depWay) {
+				legAt := airport.Occupied{Points: sampledWay(leg), HalfSpan: oh}
+				crossing = it.dep.State() == traffic.TaxiAwaitingPushback ||
+					driveTime(c.way, to, om) <= passTime(r.Points, half, legAt, model)
+			}
+		}
 		if !opposed && !crossing && (!meetsPlace(in, hold) || !c.o.onlyWayInPast(hold)) {
 			continue
 		}
@@ -534,7 +550,7 @@ func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
 		case opposed:
 			where = airport.Occupied{Points: met, HalfSpan: half}
 		case crossing:
-			where = airport.Occupied{Points: sampledWay(r.Points), HalfSpan: half}
+			where = depWay
 		}
 		return c.o, time.Duration((c.before + passTime(c.way, oh, where, om)) * float64(time.Second))
 	}
@@ -677,6 +693,45 @@ func taxiForecast(r *airport.Route, model string) float64 {
 	}
 	m := traffic.NewGroundMover(path, prof)
 	return m.TimeTo(path.Length()-0.5, 30*time.Minute).Seconds()
+}
+
+// standLeg is the end of way an arrival drives onto its stand
+// (traffic.ParkingLegMeters), and how far along way it starts.
+func standLeg(way []airport.LatLon) ([]airport.LatLon, float64) {
+	total := 0.0
+	for i := 1; i < len(way); i++ {
+		total += calc.HaversineMeters(way[i-1].Lat, way[i-1].Lon, way[i].Lat, way[i].Lon)
+	}
+	from := total - traffic.ParkingLegMeters
+	if from <= 0 {
+		return way, 0
+	}
+	run := 0.0
+	for i := 1; i < len(way); i++ {
+		a, b := way[i-1], way[i]
+		d := calc.HaversineMeters(a.Lat, a.Lon, b.Lat, b.Lon)
+		if run+d >= from {
+			f := (from - run) / d
+			start := airport.LatLon{Lat: a.Lat + f*(b.Lat-a.Lat), Lon: a.Lon + f*(b.Lon-a.Lon)}
+			return append([]airport.LatLon{start}, way[i:]...), from
+		}
+		run += d
+	}
+	return nil, total
+}
+
+// driveTime is how long an aircraft of model takes, as a mover drives way
+// from its start, to cover meters of it, seconds.
+func driveTime(way []airport.LatLon, meters float64, model string) float64 {
+	if meters <= 0 || len(way) < 2 {
+		return 0
+	}
+	prof := traffic.MotionProfileFor(model)
+	path, err := traffic.NewGroundPath(way, prof)
+	if err != nil {
+		return 0
+	}
+	return traffic.NewGroundMover(path, prof).TimeTo(math.Min(meters, path.Length()), 30*time.Minute).Seconds()
 }
 
 // passTime is how long an aircraft of model takes, as a mover drives way
