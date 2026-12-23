@@ -492,3 +492,30 @@ func TestHoldForArrivalOnItsWayOutOnlyWayIn(t *testing.T) {
 		t.Errorf("a way in round the stretch: held for %s", dep.view.DepartHeld)
 	}
 }
+
+// TestHoldForArrivalParkingAcross (VECTOR.PRO #134, TNCM H): a departure
+// is kept while a landed arrival swings onto its stand across the
+// departure's way out; not once it is parked. Before, at TNCM WIA682 was
+// let go as WIA212 swung onto H2 across its way out of H1, 8 m apart.
+func TestHoldForArrivalParkingAcross(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	across := offBy(lane, 90, 100)
+	for _, tc := range []struct {
+		state traffic.ArrivalState
+		held  bool
+	}{{traffic.ArrivalParking, true}, {traffic.ArrivalParked, false}} {
+		// Across its way out, northwards, clear of its holding point.
+		p := &traffic.ArrivalPlan{VacateIndex: 0, Route: &airport.Route{Points: []airport.LatLon{
+			offBy(across, 180, 100), across, offBy(across, 0, 100)}}}
+		_, end, _ := g.Layout.RunwayEnd("24")
+		p.End = end
+		arr, dep := pairOf(cc, g, tc.state, p, 0, stand, lane)
+		arr.view.Position = p.Route.Points[0]
+		dep.request = "taxi"
+		if got := dep.holdForWayIn("taxi"); got != tc.held {
+			t.Errorf("%v across its way out: held %v, want %v", tc.state, got, tc.held)
+		}
+	}
+}

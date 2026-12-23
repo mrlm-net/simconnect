@@ -509,7 +509,11 @@ func (it *controlled) holdPointArrival() *controlled {
 				opposed = c.o.onlyWayInPast(airport.Occupied{Points: met, HalfSpan: half})
 			}
 		}
-		if !opposed && (!meetsPlace(in, hold) || !c.o.onlyWayInPast(hold)) {
+		// Landed, swinging onto its stand across the departure's way out:
+		// no way round it now (TNCM: WIA212 onto H2 across WIA682's way out
+		// of H1, 8 m apart, as the hold ended).
+		crossing := c.o.arr.State() == traffic.ArrivalParking && meetsPlace(in, airport.Occupied{Points: sampledWay(r.Points), HalfSpan: half})
+		if !opposed && !crossing && (!meetsPlace(in, hold) || !c.o.onlyWayInPast(hold)) {
 			continue
 		}
 		// Standing in that way in already, or with the arrival stopped
