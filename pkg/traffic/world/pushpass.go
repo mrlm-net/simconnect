@@ -418,18 +418,18 @@ func (it *controlled) holdForBacktrack(req string) bool {
 // take-off rule, TakeoffNeed) keeps it at the holding point until that
 // one is off the runway; one of those whose way in passes the holding
 // point is waited for on the stand.
-func (it *controlled) holdPointArrival() *controlled {
+func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
 	if it.dep == nil {
-		return nil
+		return nil, 0
 	}
 	switch it.dep.State() {
 	case traffic.TaxiAwaitingPushback, traffic.TaxiAwaitingTaxi:
 	default:
-		return nil
+		return nil, 0
 	}
 	r := it.dep.Route()
 	if r == nil || len(r.Points) < 2 {
-		return nil
+		return nil, 0
 	}
 	it.mu.Lock()
 	half, model, rwy := halfSpanOf(it.view.Model), it.view.Model, it.view.Runway
@@ -504,8 +504,9 @@ func (it *controlled) holdPointArrival() *controlled {
 		// they taxi (oncoming, #775). Before, at LKPR KLM406 was kept on its
 		// stand 10 minutes for CSA1416, which had other ways in.
 		opposed := false
+		var met []airport.LatLon
 		if c.before < taxi {
-			if met := opposedStretch(r.Points, c.way, backtrackOpposedM, false); len(met) > 0 {
+			if met = opposedStretch(r.Points, c.way, backtrackOpposedM, false); len(met) > 0 {
 				opposed = c.o.onlyWayInPast(airport.Occupied{Points: met, HalfSpan: half})
 			}
 		}
@@ -526,9 +527,18 @@ func (it *controlled) holdPointArrival() *controlled {
 		if place, ok := it.placeNow(); !parked && ok && meetsPlace(in, place) || it.stoppedBehindMe(c.o) {
 			continue
 		}
-		return c.o
+		// When it will be by: at its exit (as counted above), then its own
+		// drive along its way in until past where they meet.
+		where := hold
+		switch {
+		case opposed:
+			where = airport.Occupied{Points: met, HalfSpan: half}
+		case crossing:
+			where = airport.Occupied{Points: sampledWay(r.Points), HalfSpan: half}
+		}
+		return c.o, time.Duration((c.before + passTime(c.way, oh, where, om)) * float64(time.Second))
 	}
-	return nil
+	return nil, 0
 }
 
 // wayInAhead is arrival it's way in still to go, from the runway to its
@@ -575,7 +585,7 @@ func (it *controlled) fromHere(way []airport.LatLon) []airport.LatLon {
 // for an arrival whose way in passes its holding point (holdPointArrival);
 // it asks again every pushPassRetry.
 func (it *controlled) holdForWayIn(req string) bool {
-	o := it.holdPointArrival()
+	o, in := it.holdPointArrival()
 	it.mu.Lock()
 	if o == nil || it.request != req {
 		if it.wayInHeld != "" {
@@ -585,6 +595,7 @@ func (it *controlled) holdForWayIn(req string) bool {
 			if it.view.GroundHeld == "landing traffic to pass: "+it.wayInHeld {
 				it.view.GroundHeld = ""
 			}
+			it.view.DepartHeldUntil = nil
 			it.wayInHeld = ""
 		}
 		it.mu.Unlock()
@@ -592,11 +603,13 @@ func (it *controlled) holdForWayIn(req string) bool {
 	}
 	it.wayInHeld = o.Tail
 	it.view.GroundHeld, it.view.DepartHeld = "landing traffic to pass: "+o.Tail, o.Tail
+	until := it.cc.clock.Now().Add(in)
+	it.view.DepartHeldUntil = &until
 	first := !it.spoken["standby wayin "+o.Tail]
 	it.spoken["standby wayin "+o.Tail] = true
 	it.mu.Unlock()
 	if first {
-		it.cc.log.printf("%-6s ground: %s held — %s's way in passes its holding point", it.Tail, req, o.Tail)
+		it.cc.log.printf("%-6s ground: %s held — %s's way in passes its holding point (by in %s)", it.Tail, req, o.Tail, in.Round(time.Second))
 		it.say(traffic.Transmission{Position: traffic.PosGround, Callsign: it.Tail, Intent: traffic.IntentStandby,
 			Text: it.Tail + ", standby, landing traffic to pass"})
 	}
@@ -664,4 +677,25 @@ func taxiForecast(r *airport.Route, model string) float64 {
 	}
 	m := traffic.NewGroundMover(path, prof)
 	return m.TimeTo(path.Length()-0.5, 30*time.Minute).Seconds()
+}
+
+// passTime is how long an aircraft of model takes, as a mover drives way
+// from its start, until it is past every point of way that comes within
+// reach of place (meetsPlace), seconds; 0 none of it does.
+func passTime(way []airport.LatLon, half float64, place airport.Occupied, model string) float64 {
+	last := -1
+	for i := 0; i+1 < len(way); i++ {
+		if meetsPlace(apronWay{way[i : i+2], half}, place) {
+			last = i + 1
+		}
+	}
+	if last < 1 {
+		return 0
+	}
+	prof := traffic.MotionProfileFor(model)
+	path, err := traffic.NewGroundPath(way[:last+1], prof)
+	if err != nil {
+		return 0
+	}
+	return traffic.NewGroundMover(path, prof).TimeTo(path.Length()-0.5, 30*time.Minute).Seconds()
 }

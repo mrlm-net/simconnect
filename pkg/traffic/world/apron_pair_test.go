@@ -384,6 +384,13 @@ func TestHoldPointOnWayIn(t *testing.T) {
 			if tc.held && dep.view.DepartHeld != arr.Tail {
 				t.Errorf("departHeld %q, want %s", dep.view.DepartHeld, arr.Tail)
 			}
+			// When the arrival will be by, from the same forecasts: in the
+			// future.
+			if u := dep.view.DepartHeldUntil; tc.held && (u == nil || u.Before(cc.clock.Now())) {
+				t.Errorf("held: departHeldUntil %v", u)
+			} else if !tc.held && u != nil {
+				t.Errorf("not held: departHeldUntil %v", u)
+			}
 		})
 	}
 }

@@ -143,9 +143,15 @@ func (t *towers) takeoffArrivals(items []*controlled, layout func(string) *airpo
 		st := it.view.State
 		it.mu.Unlock()
 		if it.dep != nil && it.gates.Load() && (st == traffic.TaxiAwaitingPushback.String() || st == traffic.TaxiAwaitingTaxi.String()) {
-			if o := it.holdPointArrival(); o != nil {
+			o, in := it.holdPointArrival()
+			it.mu.Lock()
+			it.view.DepartHeldUntil = nil
+			if o != nil {
 				wayIn = o.Tail
+				until := t.cc.clock.Now().Add(in)
+				it.view.DepartHeldUntil = &until
 			}
+			it.mu.Unlock()
 		}
 		it.wayInArr.Store(&wayIn)
 		it.showArrivalHeld(takeoff, lineUp, b.arrival, wayIn)
@@ -184,7 +190,7 @@ func (it *controlled) showArrivalHeld(takeoff, lineUp, behind, wayIn string) {
 		// for now.
 		it.view.DepartHeld, it.arrHeldShown = held, held
 	case held == "" && it.arrHeldShown != "" && it.view.DepartHeld == it.arrHeldShown:
-		it.view.DepartHeld, it.arrHeldShown = "", ""
+		it.view.DepartHeld, it.arrHeldShown, it.view.DepartHeldUntil = "", "", nil
 	}
 }
 
