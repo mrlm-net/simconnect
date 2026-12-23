@@ -7,9 +7,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [Unreleased]
+## [0.216.0] - 2026-12-23
 
-Asked by VECTOR.PRO (its upstream ask #134: the rush-hour sweep, the real timetable at density 2.5).
+Asked by VECTOR.PRO (its upstream asks #134 and #135 a, mrlm-net/simconnect#1761 and #1762: the rush-hour sweep, the real timetable at density 2.5). Minor: new API (`GroundMover.TimeTo`, `RunwayController.TakeoffArrival` and `LineUpArrival`, `GroundPicture.Behind`, `ServiceError`, `ControlView.DepartHeldUntil`, `traffic.ParkingLegMeters` and the others listed under Added).
 
 ### Added
 
