@@ -7,6 +7,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.215.4] - 2026-12-23
+
+### Changed
+
+- CI (test bed): the nightly race run's Whole-World job gets 200 minutes for its tests (was 130) and 220 for the job (was 150). It took 1h39m to 2h10m on the same code and ran out twice with every finished test green. No test changed.
+
 ## [0.215.3] - 2026-12-21
 
 ### Documentation

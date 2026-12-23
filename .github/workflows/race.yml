@@ -51,7 +51,10 @@ jobs:
     # director-linux.yml does, skipping the same tests (its SKIP, read from
     # there so the two lists cannot part).
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    # The worldtest run took 1h39m to 2h10m on these runners (December
+    # 2026); 2h10m ran out in nightly race runs 51020523849 and
+    # 51292061163 with every finished test green.
+    timeout-minutes: 220
     steps:
       - uses: actions/checkout@v4
 
@@ -70,7 +73,7 @@ jobs:
           cp pkg/airport/testdata/LKPR-procedures.json data/LKPR/procedures.json
           export SIMCONNECT_DATA="$PWD/data"
           code=0
-          go test -race ./pkg/traffic/world/worldtest/ -v -count=1 -timeout 130m -skip "$SKIP" > full.txt 2>&1 || code=$?
+          go test -race ./pkg/traffic/world/worldtest/ -v -count=1 -timeout 200m -skip "$SKIP" > full.txt 2>&1 || code=$?
           grep -aE '^(--- |ok|FAIL|panic)|^[[:space:]]+--- FAIL|_test.go:[0-9]+:' full.txt || true
           if grep -aqE '^[[:space:]]*--- FAIL' full.txt; then
             {
