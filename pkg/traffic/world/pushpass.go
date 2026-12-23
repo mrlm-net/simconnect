@@ -536,7 +536,8 @@ func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
 			if leg, to := standLeg(c.way); len(leg) >= 2 && meetsPlace(apronWay{leg, oh}, depWay) {
 				legAt := airport.Occupied{Points: sampledWay(leg), HalfSpan: oh}
 				crossing = it.dep.State() == traffic.TaxiAwaitingPushback ||
-					driveTime(c.way, to, om) <= passTime(r.Points, half, legAt, model)
+					it.driveOnce(driveKey{"drive", c.o.Tail, r, len(c.way), c.way[0], to}, func() float64 { return driveTime(c.way, to, om) }) <=
+						it.driveOnce(driveKey{"leg", c.o.Tail, r, len(c.way), c.way[0], to}, func() float64 { return passTime(r.Points, half, legAt, model) })
 			}
 		}
 		if !opposed && !crossing && (!meetsPlace(in, hold) || !c.o.onlyWayInPast(hold)) {
@@ -561,7 +562,15 @@ func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
 		case crossing:
 			where = depWay
 		}
-		return c.o, time.Duration((c.before + passTime(c.way, oh, where, om)) * float64(time.Second))
+		what := "hold"
+		switch {
+		case opposed:
+			what = "opposed"
+		case crossing:
+			what = "crossing"
+		}
+		pass := it.driveOnce(driveKey{what, c.o.Tail, r, len(c.way), c.way[0], 0}, func() float64 { return passTime(c.way, oh, where, om) })
+		return c.o, time.Duration((c.before + pass) * float64(time.Second))
 	}
 	return nil, 0
 }
@@ -763,3 +772,35 @@ func passTime(way []airport.LatLon, half float64, place airport.Occupied, model 
 	}
 	return traffic.NewGroundMover(path, prof).TimeTo(path.Length()-0.5, 30*time.Minute).Seconds()
 }
+
+// driveKey is one of holdPointArrival's mover forecasts: what, for which
+// arrival and the departure's route, along the arrival's way as it is now
+// (its points left and first point), to how far.
+type driveKey struct {
+	what, tail string
+	route      *airport.Route
+	n          int
+	first      airport.LatLon
+	to         float64
+}
+
+// driveOnce is the forecast under k, f stepped only the first time.
+func (it *controlled) driveOnce(k driveKey, f func() float64) float64 {
+	it.mu.Lock()
+	v, ok := it.driveFc[k]
+	it.mu.Unlock()
+	if ok {
+		return v
+	}
+	v = f()
+	it.mu.Lock()
+	if it.driveFc == nil || len(it.driveFc) >= driveFcMax {
+		it.driveFc = map[driveKey]float64{}
+	}
+	it.driveFc[k] = v
+	it.mu.Unlock()
+	return v
+}
+
+// driveFcMax: driveOnce keeps this many forecasts, then starts afresh.
+const driveFcMax = 64

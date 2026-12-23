@@ -173,6 +173,10 @@ type controlled struct {
 	onlyWayIn map[string]wayInLook
 	// taxiFc: its route's taxi forecast (taxiForecast), seconds (it.mu).
 	taxiFc map[*airport.Route]float64
+	// driveFc: driveTime and passTime forecasts of holdPointArrival, by
+	// what, whose way and from where along it: a mover's drive stepped
+	// once, not every tick (worldtest TestNightStops 40 s to 388 s). it.mu.
+	driveFc map[driveKey]float64
 	// finished: its controller is done (view.Done), read without it.mu;
 	// doneAt when.
 	finished atomic.Bool

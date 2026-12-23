@@ -2410,16 +2410,55 @@ func (c *TaxiController) LineUpAtHold() time.Duration {
 	if c.route == nil || len(c.route.Points) == 0 || len(c.route.Nodes) == 0 {
 		return 0
 	}
-	at := c.route.Points[len(c.route.Points)-1]
-	if c.Backtracks() {
-		return c.backtrackLeft(at)
+	if c.forecastKept(fcHasAtHold) {
+		return c.fcAtHold
 	}
-	pts := append([]airport.LatLon{at}, c.entryPath()...)
-	along := math.Max(0, alongHeading(c.end.Threshold, c.end.Heading, pts[len(pts)-1]))
-	along = math.Max(along, c.end.TakeoffStartM)
-	pts = append(pts, offsetHeading(c.end.Threshold, c.end.Heading, along+LineUpAlignMeters))
-	m := pathLen(pts) + lineUpStartIn.Seconds()*LineUpSpeedKts*knot
-	return time.Duration(m / (LineUpSpeedKts * knot) * float64(time.Second))
+	at := c.route.Points[len(c.route.Points)-1]
+	var d time.Duration
+	if c.Backtracks() {
+		d = c.backtrackLeft(at)
+	} else {
+		pts := append([]airport.LatLon{at}, c.entryPath()...)
+		along := math.Max(0, alongHeading(c.end.Threshold, c.end.Heading, pts[len(pts)-1]))
+		along = math.Max(along, c.end.TakeoffStartM)
+		pts = append(pts, offsetHeading(c.end.Threshold, c.end.Heading, along+LineUpAlignMeters))
+		m := pathLen(pts) + lineUpStartIn.Seconds()*LineUpSpeedKts*knot
+		d = time.Duration(m / (LineUpSpeedKts * knot) * float64(time.Second))
+	}
+	c.fcAtHold, c.fcHas = d, c.fcHas|fcHasAtHold
+	return d
+}
+
+// forecastKey is what LineUpAtHold and RollToEnd before the roll are
+// forecast from: the route, the runway end and entry, and the line-up
+// once laid out (lining up or lined up, from its alignment), and the
+// take-off configuration chosen for the runway.
+type forecastKey struct {
+	route      *airport.Route
+	config     *TakeoffConfig
+	end, entry string
+	align      float64
+	lining     bool
+}
+
+const (
+	fcHasAtHold uint8 = 1 << iota
+	fcHasRoll
+)
+
+// forecastKept reports whether the forecast what (fcHasAtHold,
+// fcHasRoll) is kept for the plan as it is now; a new plan drops both.
+// c.mu held.
+func (c *TaxiController) forecastKept(what uint8) bool {
+	k := forecastKey{route: c.route, config: c.toConfig, end: c.end.Name, entry: c.req.Entry,
+		lining: (c.state == TaxiLiningUp || c.state == TaxiLinedUp) && c.mover != nil && c.alignDist > 0}
+	if k.lining {
+		k.align = c.alignDist
+	}
+	if k != c.fcKey {
+		c.fcKey, c.fcHas = k, 0
+	}
+	return c.fcHas&what != 0
 }
 
 // lineUpStartIn: a departure told to line up moves off this long after.
@@ -2443,6 +2482,11 @@ func (c *TaxiController) RollToEnd() time.Duration {
 	case c.state == TaxiDeparting && c.takeoff != nil:
 		m = *c.takeoff
 	case c.state == TaxiAwaitingPushback || c.state == TaxiAwaitingTaxi || c.state == TaxiTaxiing || c.state == TaxiHoldingShort || c.state == TaxiLiningUp || c.state == TaxiLinedUp:
+		if c.forecastKept(fcHasRoll) {
+			d := c.fcRoll
+			c.mu.Unlock()
+			return d
+		}
 		at, ok := c.lineUpPoint()
 		if !ok {
 			c.mu.Unlock()
@@ -2453,6 +2497,8 @@ func (c *TaxiController) RollToEnd() time.Duration {
 		c.mu.Unlock()
 		return 0
 	}
+	rolling := c.state == TaxiDeparting
+	key := c.fcKey
 	c.mu.Unlock()
 	left := length - math.Max(0, alongHeading(thr, hdg, m.start))
 	const dt = 0.1
@@ -2462,7 +2508,14 @@ func (c *TaxiController) RollToEnd() time.Duration {
 		t += time.Duration(dt * float64(time.Second))
 	}
 	if m.x < left {
-		return rollToEndMax
+		t = rollToEndMax
+	}
+	if !rolling {
+		c.mu.Lock()
+		if c.fcKey == key { // the plan it was forecast on still
+			c.fcRoll, c.fcHas = t, c.fcHas|fcHasRoll
+		}
+		c.mu.Unlock()
 	}
 	return t
 }

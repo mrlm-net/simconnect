@@ -13,6 +13,7 @@ Asked by VECTOR.PRO (its upstream asks #134 and #135 a, mrlm-net/simconnect#1761
 
 ### Added
 
+- Traffic: a departure's line-up from its holding point and its roll to the runway end (`TaxiController.LineUpAtHold`, `RollToEnd` before the roll) are forecast once per plan, and the stand hold's movers once per way, not stepped again every tick for every departure: the whole-flight tests ran up to ten times slower (TestNightStops 40 s to 388 s)
 - Traffic: `GroundMover.TimeTo(d, limit)`, how long a mover takes, as it moves now, to bring its nose gear to a distance along its path (stepped on a copy: its speed, the path's speeds and turns, its hold); `RunwayController.TakeoffArrival(users, u)` and `RunwayController.LineUpArrival(users, u)`, the arrival a take-off or a line-up given now to a departure would not go ahead of, by the rules the tower clears its own with; `GroundPicture.Behind(id)`, the aircraft one stands stopped behind; `ServiceError`, a stand service's own error; `SimObjectStairs.ArriveIn` and `SimObjectBus.ArriveIn`, how long they still take to drive in; `ArrivalController.CanLoseTime`, whether approach can still make an arrival lose time; `TaxiController.LineUpAtHold`, a departure's line-up from the holding point its route ends at; `RunwayController.TakeoffNeed`; `RunwayUser.RollToEnd` and `TaxiController.RollToEnd`, a departure's roll and climb-out to the runway end as its take-off mover flies them
 
 ### Fixed
