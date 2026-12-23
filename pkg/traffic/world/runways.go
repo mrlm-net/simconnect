@@ -572,6 +572,7 @@ func (t *towers) lineUpBehind(rc *traffic.RunwayController, icao, rwy string, li
 	t.mu.Lock()
 	var due, noRoom []string
 	crossing := map[string]bool{}
+	noRoomFor := map[string]string{} // the arrival there was no time before
 	for dep, b := range t.behind {
 		if b.icao != icao || b.rwy != rwy {
 			continue
@@ -632,13 +633,13 @@ func (t *towers) lineUpBehind(rc *traffic.RunwayController, icao, rwy string, li
 			// and goes behind the next one (live, TVS1124 lined up and LOT775
 			// went around).
 			var first traffic.RunwayUser
-			then := math.Inf(1)
+			then, thenTail := math.Inf(1), ""
 			for _, u := range list {
 				switch {
 				case u.Callsign == b.arrival:
 					first = u
-				case u.Phase == traffic.RunwayFinal:
-					then = math.Min(then, u.LandsIn().Seconds())
+				case u.Phase == traffic.RunwayFinal && u.LandsIn().Seconds() < then:
+					then, thenTail = u.LandsIn().Seconds(), u.Callsign
 				}
 			}
 			if first.Callsign == "" {
@@ -656,6 +657,7 @@ func (t *towers) lineUpBehind(rc *traffic.RunwayController, icao, rwy string, li
 				delete(t.behind, dep)
 				delete(t.given, dep+" lineup")
 				noRoom = append(noRoom, dep)
+				noRoomFor[dep] = thenTail
 				if t.heldFor == nil {
 					t.heldFor = map[string]string{}
 				}
@@ -677,7 +679,17 @@ func (t *towers) lineUpBehind(rc *traffic.RunwayController, icao, rwy string, li
 	}
 	t.mu.Unlock()
 	for _, dep := range noRoom {
-		ours[dep].say(traffic.HoldPosition(dep))
+		// Its line-up behind taken back by the tower, for the arrival after
+		// (#107): it waits on that one, not on the player, as a clearance
+		// held (game.go). Before, nothing named it, and the player was
+		// charged a wait every 30 s for the line-up the tower had taken
+		// back (VECTOR.PRO #134, TNCM: WIA957 told "hold position" for
+		// JBU1371, -1 every 30 s till given it again).
+		it := ours[dep]
+		it.mu.Lock()
+		it.departHeld, it.view.DepartHeld = noRoomFor[dep], noRoomFor[dep]
+		it.mu.Unlock()
+		it.say(traffic.HoldPosition(dep))
 		t.cc.log.printf("%-6s holds: no time to line up and go before the next arrival", dep)
 	}
 	for _, dep := range due {
