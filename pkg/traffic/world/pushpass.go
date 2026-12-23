@@ -603,8 +603,13 @@ func (it *controlled) onlyWayInPast(place airport.Occupied) bool {
 	if stand < 0 {
 		return true
 	}
-	_, err := it.graph.RouteFromRunway(p.Exit, stand, airport.RouteOptions{HalfSpan: halfSpanOf(model), Occupied: []airport.Occupied{place}})
-	only := err != nil
+	half := halfSpanOf(model)
+	r, err := it.graph.RouteFromRunway(p.Exit, stand, airport.RouteOptions{HalfSpan: half, Occupied: []airport.Occupied{place}})
+	// A way round only if it also clears the place as ground judges a
+	// meeting (meetsPlace, the wingtip margin): the route search's own
+	// clearance is looser, and at TNCM its "way round" H's holding point
+	// still passed it.
+	only := err != nil || r == nil || meetsPlace(apronWay{r.Points, half}, place)
 	it.mu.Lock()
 	if it.onlyWayIn == nil {
 		it.onlyWayIn = map[string]wayInLook{}
