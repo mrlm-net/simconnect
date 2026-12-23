@@ -339,3 +339,28 @@ func nearWay(pts []airport.LatLon) []airport.LatLon {
 	}
 	return append(out, pts[len(pts)-1])
 }
+
+// turnBackWay is the way home for a vehicle shown at shown (its pose in
+// its lane) told to leave while still on its way in: from its front axle
+// (wheelbase ahead: the mover puts it a wheelbase behind the way's start)
+// round in a loop FuelTurnMeters on and FuelTurnWidthMeters to the side
+// away from the aircraft at ac, then along the roads to depot, or
+// FuelDriveOffMeters on without a depot or road, as a fuel truck turns
+// back (SimObjectFuelTruck.turnBack).
+func turnBackWay(l *airport.Layout, shown GroundPose, wheelbase float64, ac, depot airport.LatLon, hasDepot bool) []airport.LatLon {
+	h := shown.Heading
+	p := offsetHeading(shown.Position, h, wheelbase)
+	a := offsetHeading(p, h, FuelTurnMeters)
+	b := offsetHeading(a, h+90, FuelTurnWidthMeters)
+	if o := offsetHeading(a, h-90, FuelTurnWidthMeters); localDist(o, ac) > localDist(b, ac) {
+		b = o
+	}
+	c := offsetHeading(b, h+180, FuelTurnMeters)
+	pts := []airport.LatLon{p, a, b, c}
+	if hasDepot && l != nil {
+		if route, err := l.VehicleRoutePose(c, h+180, depot, noHeading); err == nil {
+			return append(pts, route...)
+		}
+	}
+	return append(pts, offsetHeading(c, h+180, FuelDriveOffMeters))
+}

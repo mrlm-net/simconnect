@@ -2333,6 +2333,12 @@ func (c *TaxiController) LineUpLeft() time.Duration {
 	var m float64
 	switch {
 	case c.state == TaxiLiningUp && c.mover != nil && c.alignDist > 0:
+		// As it moves, not all at LineUpSpeedKts: the turn round at the end
+		// of a backtrack is slower, and it brakes to its stop (#1761: LOWI
+		// 26, 24 s told, 35 s flown).
+		if s, ok := c.mover.secondsTo(c.alignDist, lineUpLeftMax.Seconds()); ok {
+			return time.Duration(s * float64(time.Second))
+		}
 		m = math.Max(0, c.alignDist-c.mover.Pose().Distance)
 	case c.state == TaxiHoldingShort && c.last.HoldingShortOf == c.runway.Name() && c.mover != nil && c.route != nil && len(c.route.Nodes) > 0 && !c.Backtracks():
 		pose := c.mover.Pose()
@@ -2349,6 +2355,9 @@ func (c *TaxiController) LineUpLeft() time.Duration {
 	}
 	return time.Duration(m / (LineUpSpeedKts * knot) * float64(time.Second))
 }
+
+// lineUpLeftMax: LineUpLeft runs a lining-up mover on this far at most.
+const lineUpLeftMax = 5 * time.Minute
 
 // lineUpStartIn: a departure told to line up moves off this long after.
 const lineUpStartIn = 8 * time.Second

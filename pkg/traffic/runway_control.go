@@ -958,3 +958,36 @@ func IntersectionPassed(cs string) float64 {
 	}
 	return 400 + float64(h%401)
 }
+
+// TakeoffAhead is the arrival among users that departure u, at its holding
+// point, lining up or lined up, cannot take off ahead of now by the
+// tower's own rule: inside the floor for it (MinArrivalNM from the holding
+// point, MinArrivalLinedUpNM once on the runway), or landing before u's
+// line-up still to come (its own, LineUpIn, when known), its runway
+// occupancy and the landing margin have run. "" none. For a take-off
+// clearance the tower does not give itself, a player's: before, one was
+// taken from a departure still lining up with an arrival cleared to land
+// 52 s away, which went around "runway occupied" (#1761).
+func (r *RunwayController) TakeoffAhead(u RunwayUser, users []RunwayUser) string {
+	lineUp, minNM := time.Duration(0), r.opts.MinArrivalLinedUpNM
+	switch {
+	case u.Phase == RunwayHoldingShort:
+		lineUp, minNM = r.lineUpFrom(u), r.opts.MinArrivalNM
+	case u.LiningUp:
+		lineUp = r.liningUpLeft(u)
+	}
+	need := lineUp + RunwayOccupancyIn(u.Wake, false, r.opts.Surface)
+	if lineUp > 0 && u.LineUpIn == 0 {
+		need += lineUpGoSlack
+	}
+	who, first := "", time.Duration(math.MaxInt64)
+	for _, a := range users {
+		if !a.Arrival || a.Callsign == u.Callsign || a.Phase != RunwayFinal || !a.Established || a.End != "" && u.End != "" && a.End != u.End {
+			continue
+		}
+		if in := a.LandsIn(); (a.DistanceNM < minNM || in < need+r.landMargin(&a)) && in < first {
+			who, first = a.Callsign, in
+		}
+	}
+	return who
+}

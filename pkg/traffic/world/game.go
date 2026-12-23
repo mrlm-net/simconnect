@@ -734,11 +734,14 @@ func (g *game) finalSpacing(cc *controlCenter, icao string, items []*controlled,
 	}
 	// Ours, and spaced by the player: the spacing on final is approach's work, so with
 	// approach the AI's it is not the player's to pay for (#107 VECTOR.PRO: LKPR, the
-	// player on tower alone, charged -25 for the AI approach's spacing).
+	// player on tower alone, charged -25 for the AI approach's spacing). And
+	// only one approach has worked: an arrival that came straight onto the
+	// tower had nobody to space it (#1764: TFFJ, no approach station, the
+	// game's arrivals spawn on a short final).
 	ours := map[string]bool{}
 	for _, it := range items {
 		it.mu.Lock()
-		done := it.view.Done
+		done := it.view.Done || !it.hadApproach
 		it.mu.Unlock()
 		if done {
 			continue

@@ -2,6 +2,7 @@ package traffic
 
 import (
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -165,8 +166,8 @@ func (c *TaxiController) updateStandService(v FuelService, st *standService, dt 
 		c.giveTraffic(v)
 		c.note(st.what, nil)
 		if err := v.Attach(pose); err != nil {
-			c.fuelErr(err)
-			c.fuelErr(v.Remove())
+			c.serviceErr(st.what, err)
+			c.serviceErr(st.what, v.Remove())
 		}
 		return
 	}
@@ -175,7 +176,7 @@ func (c *TaxiController) updateStandService(v FuelService, st *standService, dt 
 	}
 	leave := c.state != TaxiAwaitingPushback || c.pushCleared || !c.pushAt.IsZero() || !now.Before(leaveBy) ||
 		st.stay > 0 && !st.arrivedAt.IsZero() && !now.Before(st.arrivedAt.Add(st.stay))
-	c.fuelErr(v.Update(pose, leave, dt))
+	c.serviceErr(st.what, v.Update(pose, leave, dt))
 }
 
 // takeService reserves the service's vehicle from the fleet.
@@ -223,8 +224,9 @@ func (c *TaxiController) stairsClear() bool {
 			clear = false
 			continue
 		}
-		c.fuelErr(errors.New("the " + st.what + " did not leave: removed"))
-		c.fuelErr(v.Remove())
+		// Its own error, not the fuel truck's (#1761).
+		c.serviceErr(st.what, errors.New("did not leave: removed"))
+		c.serviceErr(st.what, v.Remove())
 	}
 	return clear
 }
@@ -246,5 +248,13 @@ func (c *TaxiController) removeStairs() {
 			c.note(x.s.what, x.v.Remove())
 		}
 		c.giveService(x.s)
+	}
+}
+
+// serviceErr reports an error of the stand service what (the stairs, a
+// bus) as an event; the departure goes on without it.
+func (c *TaxiController) serviceErr(what string, err error) {
+	if err != nil {
+		c.emit(fmt.Errorf("traffic: %s: %w", what, err), true)
 	}
 }

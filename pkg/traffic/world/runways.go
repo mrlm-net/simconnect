@@ -1184,6 +1184,13 @@ func (t *towers) arrivalLanding(icao, rwy, tail string, takeoff bool) string {
 		it.mu.Unlock()
 		entering = st == traffic.TaxiHoldingShort.String() || st == traffic.TaxiTaxiing.String()
 	}
+	// A take-off given by the player: only ahead of the next arrival by the
+	// tower's own rule, at its real line-up still to come (#1761).
+	if takeoff {
+		if who := t.takeoffAhead(icao, r.Name(), list, tail); who != "" {
+			return who
+		}
+	}
 	if who := t.runwayInWay(list, tail, takeoff, meBack, entering); who != "" || !entering {
 		return who
 	}
@@ -1652,4 +1659,21 @@ func (t *towers) stillHeld(tails []string, list []traffic.RunwayUser, c *traffic
 		keep = append(keep, tail)
 	}
 	return keep
+}
+
+// takeoffAhead is the arrival in list (the users of runway rwy at icao)
+// that departure tail cannot take off ahead of now by the tower's rule
+// (RunwayController.TakeoffAhead); "" none, or tail not listed.
+func (t *towers) takeoffAhead(icao, rwy string, list []traffic.RunwayUser, tail string) string {
+	i := slices.IndexFunc(list, func(u traffic.RunwayUser) bool { return u.Callsign == tail })
+	if i < 0 {
+		return ""
+	}
+	t.mu.Lock()
+	rc := t.ctl[icao+" "+rwy]
+	t.mu.Unlock()
+	if rc == nil {
+		rc = traffic.NewRunwayController(traffic.RunwayControllerOptions{})
+	}
+	return rc.TakeoffAhead(list[i], list)
 }

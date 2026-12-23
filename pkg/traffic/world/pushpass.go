@@ -355,6 +355,11 @@ func waysOpposed(a, b []airport.LatLon, reach float64) bool {
 func (it *controlled) holdForBacktrack(req string) bool {
 	o, approaching := it.pairedArrival()
 	now := it.cc.clock.Now()
+	// Not for one stopped behind it: neither would move (#1761: LOWI,
+	// BAW406 held for AFR1802, landed and stopped for BAW406, 20 minutes).
+	if o != nil && o.stoppedFor(it) {
+		o = nil
+	}
 	it.mu.Lock()
 	if o == nil {
 		// Not reset here: between one arrival parked and the next paired

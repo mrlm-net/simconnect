@@ -411,6 +411,22 @@ func (m *GroundMover) stop() float64 {
 // ClearHold lets the aircraft continue to the end of the path.
 func (m *GroundMover) ClearHold() { m.hold = m.path.Length() }
 
+// secondsTo is how long the mover takes from where it is to come to d
+// metres along its path, stopped there when it holds at d, moving as it
+// does (a copy of it is run on; the path is only read); at most limit
+// seconds, false when it does not come there by then.
+func (m *GroundMover) secondsTo(d, limit float64) (float64, bool) {
+	c := *m
+	const dt = 0.1
+	for t := 0.0; t <= limit; t += dt {
+		if c.s >= d-0.5 && (c.v == 0 || c.hold > d+0.5) {
+			return t, true
+		}
+		c.step(dt)
+	}
+	return limit, false
+}
+
 // SlowAt makes the aircraft slow down to kts with its nose gear at distance
 // d along the path and carry on without stopping (a rolling clearance).
 func (m *GroundMover) SlowAt(d, kts float64) { m.slowAt, m.slowKts = d, kts }

@@ -81,3 +81,16 @@ func (it *controlled) takenOnGround() airport.Occupied {
 	}
 	return airport.Occupied{Points: pts, HalfSpan: traffic.MotionProfileFor(model).SpanMeters / 2}
 }
+
+// stoppedFor reports whether it stands still for o: o among what it is
+// stopped by (TaxiEvent.StoppedBy names it by object ID).
+func (it *controlled) stoppedFor(o *controlled) bool {
+	id := o.object()
+	if id == 0 {
+		return false
+	}
+	it.mu.Lock()
+	by := it.stoppedBy
+	it.mu.Unlock()
+	return slices.Contains(objectIDs.FindAllString(by, -1), "#"+strconv.FormatUint(uint64(id), 10))
+}

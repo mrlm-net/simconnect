@@ -7,6 +7,16 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [0.215.5] - 2026-12-23
+
+### Fixed
+
+- Game: spacing on final is charged only for arrivals that approach worked. Arrivals that came straight onto the tower (TFFJ: no approach station, the game's arrivals spawn on a short final) had nobody to space them (#1764).
+- Tower: a take-off the player gives is held, with the arrival it is held for in `DepartHeld`, unless the departure can go ahead of the next arrival by the tower's own rule (`RunwayController.TakeoffAhead`, new). Before, a take-off given while lining up was taken with an arrival cleared to land 52 s away, which went around "runway occupied" (#1761 a).
+- Departures: a departure lining up counts the line-up still to come as it actually moves, the slower turn at the end of a backtrack and the braking to its stop included (LOWI 26: 24 s counted, 35 s flown; now 1m39s counted, 1m45s flown) (#1761 a).
+- Ground: a departure is no longer held for a landed arrival that is itself stopped behind it. Neither moved for 20 minutes at LOWI (#1761 b).
+- Stand services: stairs and buses told to leave while still driving in turn round and go home, as fuel trucks do. At LFPG they drove on in from a depot 5.4 km away and were removed at the push. Their errors now name the service, not "fuel truck" (#1761 d).
+
 ## [0.215.4] - 2026-12-23
 
 ### Changed

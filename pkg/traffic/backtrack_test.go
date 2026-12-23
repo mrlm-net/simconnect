@@ -143,8 +143,19 @@ func TestBacktrackLineUpLeft(t *testing.T) {
 			}
 			start := now
 			ctl.ClearToLineUp()
+			// Lining up, what is left is told at the speeds it flies, the turn
+			// round at the end of the backtrack too (#1761: LOWI 26, 24 s told,
+			// 35 s flown).
+			type sample struct {
+				at   time.Time
+				told time.Duration
+			}
+			var samples []sample
 			for i := 0; i < 60*600 && ctl.State() != TaxiLinedUp; i++ {
 				frame()
+				if ctl.State() == TaxiLiningUp && i%(60*5) == 0 {
+					samples = append(samples, sample{now, ctl.LineUpLeft()})
+				}
 			}
 			if ctl.State() != TaxiLinedUp {
 				t.Fatalf("state %v, not lined up", ctl.State())
@@ -153,6 +164,12 @@ func TestBacktrackLineUpLeft(t *testing.T) {
 			t.Logf("%s: told %v, flown %v", endName, told.Round(time.Second), flown.Round(time.Second))
 			if d := math.Abs(told.Seconds() - flown.Seconds()); d > flown.Seconds()/4 {
 				t.Errorf("told %v, flown %v", told.Round(time.Second), flown.Round(time.Second))
+			}
+			for _, s := range samples {
+				left := now.Sub(s.at)
+				if d := math.Abs(s.told.Seconds() - left.Seconds()); d > math.Max(5, left.Seconds()/5) {
+					t.Errorf("lining up, %v in: told %v left, flown %v", s.at.Sub(start).Round(time.Second), s.told.Round(time.Second), left.Round(time.Second))
+				}
 			}
 		})
 	}

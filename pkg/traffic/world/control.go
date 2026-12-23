@@ -238,6 +238,9 @@ type controlled struct {
 	// given the ATIS letter (#418).
 	atc      traffic.Position
 	atisSaid bool
+	// hadApproach: approach has worked it at some time (atc was PosApproach;
+	// the spacing on final it is charged for, game.finalSpacing).
+	hadApproach bool
 	// procSaid is its SID or STAR as said ("BALTU 7D"), climbSaid a
 	// departure's initial climb ("5000 feet"), heightFt its height on the
 	// climb-out, vacateSaid the tower's "when vacated contact ground" (#462).
@@ -5756,6 +5759,7 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 	it.view.ATC, it.view.Frequency = string(pos), freq
 	if it.atc == "" || it.view.Done {
 		it.atc = pos
+		it.hadApproach = it.hadApproach || pos == traffic.PosApproach
 		return
 	}
 	if pos == it.atc {
@@ -5805,6 +5809,7 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 	it.offerHandoff()
 	from := it.atc
 	it.atc = pos
+	it.hadApproach = it.hadApproach || pos == traffic.PosApproach
 	// Approach clears the arrival for its approach before handing it to
 	// tower on the final.
 	if ev.arr != nil && from == traffic.PosApproach && pos == traffic.PosTower && !it.gates.Load() {
