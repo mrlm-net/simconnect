@@ -518,27 +518,6 @@ func (cc *controlCenter) gameTick(now time.Time) {
 		views[i].startedOnStand = it.dep != nil && it.view.State == traffic.TaxiAwaitingTaxi.String() && it.onStand() != ""
 		it.mu.Unlock()
 	}
-	// On the runway or landing on it: a line-up or take-off the player gave
-	// and the engine holds for one of these (ControlView.DepartHeld) waits
-	// on nobody until it is gone (#107 VECTOR.PRO: charged "waiting (lined
-	// up)" every 30 s while the runway was not free).
-	inWay := map[string]bool{}
-	for _, v := range views {
-		_, on := runwayOccupied(graph, v)
-		landing := v.Kind == "arrival" && (v.State == traffic.ArrivalApproaching.String() && !v.OnGround ||
-			v.State == traffic.ArrivalLanding.String() || v.State == traffic.ArrivalRollout.String())
-		// Or on the runway's surface whatever its state: taxiing along or
-		// across it (#118 VECTOR.PRO: TFFJ WIA452 lined up, its take-off
-		// held for WIA717 taxiing in over 10/28, charged a wait every 30 s).
-		across := v.OnGround && graph.RunwayAt(v.Position, 15) >= 0 // as the towers see one on it (onRunway)
-		// Or taxiing in to its stand: a departure the engine keeps on its
-		// stand for its way in (holdForWayIn, departHeld) waits on it, not
-		// on the player (VECTOR.PRO #134).
-		taxiingIn := v.Kind == "arrival" && v.OnGround && v.State != traffic.ArrivalParked.String() && !v.Done
-		if on || landing || across || taxiingIn {
-			inWay[v.Tail] = true
-		}
-	}
 	g.waits = nil
 	for i, it := range items {
 		it.mu.Lock()
@@ -556,7 +535,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 			}
 			g.event(now, GameEventFlight, g.Rules.FlightPoints, tailsOf(v.Tail), "%s %s", v.Tail, verb)
 		}
-		if w, ok := playerWait(v); ok && pastTime(pushAt, now) && !inWay[v.DepartHeld] {
+		if w, ok := playerWait(v); ok && pastTime(pushAt, now) && !engineHolds(v) {
 			// A new duty is a new wait: the clearance given, the pushback asked for.
 			if g.waitFrom[v.ID].IsZero() || g.waitFor[v.ID] != w {
 				g.waitFrom[v.ID], g.waitFor[v.ID] = now, w
@@ -803,6 +782,19 @@ func gameWaitOf(v ControlView, w gameDuty, since, paid time.Time, rules GameRule
 // it waits on nobody the player is: a flight on a position the player does
 // not work (not under the player's control, ControlView.manual) is the
 // AI's to answer, and costs the player nothing (#107 VECTOR.PRO).
+// engineHolds reports a flight the engine holds, not the player: one whose
+// runway clearance the player gave and the engine held, or that it keeps
+// on its stand or short of the runway for an arriving aircraft
+// (ControlView.DepartHeld). The hold is the engine's, so the wait is not
+// charged to the player, whoever it names and wherever that one is now
+// (VECTOR.PRO #134, TNCM: WIA957's line-up held, then held for JBU1371
+// told to line up behind first, charged every 30 s for 13 minutes).
+// Before, it was charged unless the one named was still on the runway or
+// landing (#107).
+func engineHolds(v ControlView) bool {
+	return v.DepartHeld != ""
+}
+
 func playerWait(v ControlView) (gameDuty, bool) {
 	if !v.Manual {
 		return gameDuty{}, false
