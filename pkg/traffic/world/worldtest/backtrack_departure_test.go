@@ -126,6 +126,9 @@ func meetRunAt(t *testing.T, at meetField, data, first, until string, after time
 	spawn := func(kind string) {
 		t.Helper()
 		r := world.SpawnRequest{Kind: kind, ICAO: at.icao, Tail: tails[kind], Runway: at.runway, Stand: at.standFor(kind), Model: title, InjectApproach: kind == "arrival"}
+		if kind == "arrival" {
+			r.SpawnNm = at.arrivalNm
+		}
 		if _, err := h.World.Do(http.MethodPost, "/api/control", r); err != nil {
 			t.Fatalf("%s: %v", kind, err)
 		}
