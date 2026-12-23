@@ -521,7 +521,7 @@ func (it *controlled) wayInAhead() ([]airport.LatLon, float64, bool) {
 			way = it.fromHere(way)
 		}
 		return way, before, len(way) >= 2
-	case traffic.ArrivalAwaitingTaxi, traffic.ArrivalTaxiing:
+	case traffic.ArrivalAwaitingTaxi, traffic.ArrivalTaxiing, traffic.ArrivalParking: // till parked (TNCM: WIA682 let go as WIA212 swung onto H2 beside it, 8 m)
 		p := it.arr.Plan()
 		if p == nil || p.Route == nil || len(p.Route.Points) < 2 {
 			return nil, 0, false
