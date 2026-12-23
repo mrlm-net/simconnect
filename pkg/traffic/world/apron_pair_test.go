@@ -22,6 +22,7 @@ type pairDep struct {
 }
 
 func (d *pairDep) Route() *airport.Route { return d.route }
+func (d *pairDep) FacesOut() bool        { return false }
 
 func (d *pairDep) State() traffic.TaxiState {
 	if d.pushed {
@@ -397,7 +398,7 @@ func TestHoldPointOnlyWayIn(t *testing.T) {
 	stand := g.Layout.Parking[0].Position
 	lane := offBy(stand, 0, 120)
 	hold := offBy(lane, 90, 300)
-	plan := inAlong(t, g, hold, true)
+	plan := inAlong(t, g, hold, false) // the same way as its way out: not met head-on, through its holding point
 	plan.Backtrack = false
 	exits, err := g.RunwayExits("24")
 	if err != nil || len(exits) == 0 {
@@ -411,5 +412,55 @@ func TestHoldPointOnlyWayIn(t *testing.T) {
 	dep.request = "taxi"
 	if dep.holdForWayIn("taxi") {
 		t.Errorf("a way in round its holding point: held for %s", dep.view.DepartHeld)
+	}
+}
+
+// faceOutDep is a departure started up on a stand it taxis out of.
+type faceOutDep struct{ pairDep }
+
+func (d *faceOutDep) State() traffic.TaxiState { return traffic.TaxiAwaitingTaxi }
+func (d *faceOutDep) FacesOut() bool           { return true }
+
+// TestHoldForArrivalOnItsWayOut (VECTOR.PRO #134, TNCM H): a departure
+// whose way out to its holding point runs along an arrival's way in the
+// other way is not released while the arrival would come along it within
+// the departure's own taxi there (a mover's drive of its route): held on
+// its stand, one started up on a stand it taxis out of too (passed as
+// parked). Before, at TNCM WIA682 taxied out along H as WIA212 came in by
+// it and lined up 1-14 m from it. One far out still goes.
+func TestHoldForArrivalOnItsWayOut(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	for _, tc := range []struct {
+		name    string
+		state   traffic.ArrivalState
+		out     float64
+		started bool
+		held    bool
+	}{
+		{"taxiing in along its way out", traffic.ArrivalTaxiing, 0, false, true},
+		{"taxiing in, it started up on its stand", traffic.ArrivalTaxiing, 0, true, true},
+		{"far out on its approach", traffic.ArrivalApproaching, 200000, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Its way in westwards along the lane, short of the departure's
+			// holding point (300 m east): met on the way only.
+			p := &traffic.ArrivalPlan{VacateIndex: 1, Route: &airport.Route{Points: []airport.LatLon{
+				offBy(lane, 90, 250), offBy(lane, 90, 150), lane, offBy(lane, 270, 300)}}}
+			_, end, _ := g.Layout.RunwayEnd("24")
+			p.End = end
+			arr, dep := pairOf(cc, g, tc.state, p, tc.out, stand, lane)
+			if tc.state == traffic.ArrivalTaxiing {
+				arr.view.Position = p.Route.Points[0]
+			}
+			if tc.started {
+				dep.dep = &faceOutDep{*dep.dep.(*pairDep)}
+			}
+			dep.request = "taxi"
+			if got := dep.holdForWayIn("taxi"); got != tc.held {
+				t.Errorf("held %v, want %v (departHeld %q)", got, tc.held, dep.view.DepartHeld)
+			}
+		})
 	}
 }

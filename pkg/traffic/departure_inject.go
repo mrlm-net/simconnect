@@ -346,7 +346,12 @@ func (c *TaxiController) onDepartureFrame(m taxiMonitor) {
 		}
 		c.reportGround(c.objectID, pos, hdg, now)
 		if c.objectID != 0 {
-			c.picture.ReportParked(c.objectID, c.state == TaxiSpawning || c.state == TaxiAwaitingPushback)
+			// Started up on a stand it taxis out of, not moved off it yet: as
+			// parked, taxiing traffic passing behind it as the stand is laid
+			// out (VECTOR.PRO #134, TNCM: WIA682 started on H1, kept there
+			// for WIA212's way in to H2, which then stood behind it).
+			onStand := c.state == TaxiAwaitingTaxi && c.facesOut() && (c.mover == nil || c.mover.Pose().Distance < 1)
+			c.picture.ReportParked(c.objectID, c.state == TaxiSpawning || c.state == TaxiAwaitingPushback || onStand)
 		}
 		if c.last.Position == (airport.LatLon{}) {
 			c.last.Position, c.last.Heading = pos, hdg // known from the first frame, before it moves

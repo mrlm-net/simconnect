@@ -451,7 +451,15 @@ func (it *controlled) holdPointArrival() *controlled {
 		}
 	}
 	slices.SortStableFunc(list, func(a, b coming) int { return cmp.Compare(a.before, b.before) })
-	taxi := r.Length / (traffic.TaxiSpeedKts * 1852 / 3600)
+	it.mu.Lock()
+	taxi, ok := it.taxiFc[r]
+	it.mu.Unlock()
+	if !ok { // once per route: a mover's drive over it
+		taxi = taxiForecast(r, model)
+		it.mu.Lock()
+		it.taxiFc = map[*airport.Route]float64{r: taxi}
+		it.mu.Unlock()
+	}
 	at := taxi // at its holding point
 	// The tower's own word on the first it could not go ahead of from
 	// there, at the runway's state now (its entry distance and margins too).
@@ -476,16 +484,21 @@ func (it *controlled) holdPointArrival() *controlled {
 			occ += traffic.BacktrackOccupancy(p.BacktrackMeters())
 		}
 		at = math.Max(at, c.before+occ.Seconds())
-		if !meetsPlace(in, hold) || !c.o.onlyWayInPast(hold) {
+		// Meeting it on its way out, coming the other way along the same
+		// pavement while it still taxis there (its taxi as its mover would
+		// drive it, the arrival at its exit by then), or at the holding
+		// point it would wait at, the arrival's only way in.
+		opposed := c.before < taxi && waysOpposed(r.Points, c.way, backtrackOpposedM)
+		if !opposed && (!meetsPlace(in, hold) || !c.o.onlyWayInPast(hold)) {
 			continue
 		}
 		// Standing in that way in already, or with the arrival stopped
 		// behind it: kept there it would stand in the arrival's way for
-		// good (TNCM: WIA682 on H1, WIA212's way in to H2 past it); it
-		// goes first.
-		// Still parked on its stand (not pushed or started): passed as
-		// parked, it stays.
-		parked := it.dep.State() == traffic.TaxiAwaitingPushback
+		// good; it goes first. Still on its stand (not pushed; started on
+		// one it taxis out of, reported parked): passed as parked, it stays
+		// (TNCM: WIA682 started on H1, WIA212's way in to H2 past it).
+		st := it.dep.State()
+		parked := st == traffic.TaxiAwaitingPushback || st == traffic.TaxiAwaitingTaxi && it.dep.FacesOut()
 		if place, ok := it.placeNow(); !parked && ok && meetsPlace(in, place) || it.stoppedBehindMe(c.o) {
 			continue
 		}
@@ -610,3 +623,16 @@ type wayInLook struct {
 // wayInLookEvery: an arrival's way in round a holding point is searched
 // again this often.
 const wayInLookEvery = 30 * time.Second
+
+// taxiForecast is how long departure route r takes to taxi, as a mover
+// drives it from a standstill (GroundMover.TimeTo: the profile's speeds and
+// the route's turns), seconds; route length at taxi speed when no path.
+func taxiForecast(r *airport.Route, model string) float64 {
+	prof := traffic.MotionProfileFor(model)
+	path, err := traffic.NewGroundPath(r.Points, prof)
+	if err != nil {
+		return r.Length / (traffic.TaxiSpeedKts * 1852 / 3600)
+	}
+	m := traffic.NewGroundMover(path, prof)
+	return m.TimeTo(path.Length()-0.5, 30*time.Minute).Seconds()
+}

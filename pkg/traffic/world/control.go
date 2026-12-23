@@ -171,6 +171,8 @@ type controlled struct {
 	// onlyWayIn: an arrival's onlyWayInPast searches, by exit and place
 	// (it.mu).
 	onlyWayIn map[string]wayInLook
+	// taxiFc: its route's taxi forecast (taxiForecast), seconds (it.mu).
+	taxiFc map[*airport.Route]float64
 	// finished: its controller is done (view.Done), read without it.mu;
 	// doneAt when.
 	finished atomic.Bool
