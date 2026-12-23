@@ -498,6 +498,10 @@ func vehicleView(kind string, id uint32, title string, state traffic.VehicleStat
 }
 
 type ControlView struct {
+	// startedOnStand: a departure started up and still on its stand
+	// (game.go standingOnStand); not served.
+	startedOnStand bool
+
 	ID int `json:"id"`
 	// ObjectID is its simulator object, the ID /api/traffic and the
 	// actuator's poses key it by; 0 (omitted) until the object exists.

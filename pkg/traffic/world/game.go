@@ -515,6 +515,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 	for i, it := range items {
 		it.mu.Lock()
 		views[i] = it.view
+		views[i].startedOnStand = it.dep != nil && it.view.State == traffic.TaxiAwaitingTaxi.String() && it.onStand() != ""
 		it.mu.Unlock()
 	}
 	// On the runway or landing on it: a line-up or take-off the player gave
@@ -712,7 +713,11 @@ func standingOnStand(t Traffic, views map[string]ControlView) bool {
 	case traffic.TaxiAwaitingPushback.String(), traffic.ArrivalParked.String(), "spawning":
 		return true
 	}
-	return false
+	// Started up and still on its stand (one it taxis out of, not moved
+	// off it), as the ground picture has it parked: one parking next door
+	// beside it is not the player's to pay for (VECTOR.PRO #134, TNCM: WIA212
+	// onto H2 beside WIA682 started on H1, kept there for it).
+	return v.startedOnStand
 }
 
 // scoreNoLandingClearance costs a go-around for a landing clearance not
