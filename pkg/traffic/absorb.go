@@ -140,7 +140,9 @@ var (
 // own and the delay goes to those that can lose it (VECTOR.PRO #133, LOWI:
 // the game's draws on two-leg STARs given 1 to 11 minutes and departure
 // gaps 20 to 50 NM out that nothing could fly; #135 a). One that had STAR
-// to lose time on keeps the closing-up on its final as before.
+// to lose time on keeps the closing-up on its final as before, and so does
+// one with no STAR at all, put on its injected approach (its final speed
+// and dog-leg, #1728).
 func (c *ArrivalController) CanLoseTime() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -162,6 +164,13 @@ func (c *ArrivalController) CanLoseTime() bool {
 			c.hadRoom = true
 			return true
 		}
+	case len(c.req.Procedure) == 0:
+		// No STAR at all, put on its injected approach: the sequencer has
+		// it lose time on the final (finalSpeedForGap, its dog-leg; offline
+		// XDEC #1728, the A320 40 NM out held for the departure off the
+		// other end). Counted fixed, the gap went and the departure waited
+		// for it (TestDeclaredFieldTypes jetBoth, 4 of 8).
+		return true
 	case c.flyingProc, !c.flyingProc && c.approach != nil:
 	default:
 		return true
