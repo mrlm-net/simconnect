@@ -464,3 +464,31 @@ func TestHoldForArrivalOnItsWayOut(t *testing.T) {
 		})
 	}
 }
+
+// TestHoldForArrivalOnItsWayOutOnlyWayIn (VECTOR.PRO #134): the meeting
+// on the way out holds the departure only for an arrival with no way in
+// clear of that stretch; one whose exit leads to its stand round it is
+// kept apart as the two taxi (LKPR: KLM406 kept on its stand 10 minutes
+// for CSA1416, which had other ways in).
+func TestHoldForArrivalOnItsWayOutOnlyWayIn(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	p := &traffic.ArrivalPlan{VacateIndex: 1, Route: &airport.Route{Points: []airport.LatLon{
+		offBy(lane, 90, 250), offBy(lane, 90, 150), lane, offBy(lane, 270, 300)}}}
+	_, end, _ := g.Layout.RunwayEnd("24")
+	p.End = end
+	exits, err := g.RunwayExits("24")
+	if err != nil || len(exits) == 0 {
+		t.Fatal("no exit off 24")
+	}
+	p.Exit = exits[0]
+	arr, dep := pairOf(cc, g, traffic.ArrivalTaxiing, p, 0, stand, lane)
+	arr.view.Position = p.Route.Points[0]
+	c22, _ := g.Layout.ParkingIndex("C22")
+	arr.stand = c22 // its exit has a way there clear of the stretch
+	dep.request = "taxi"
+	if dep.holdForWayIn("taxi") {
+		t.Errorf("a way in round the stretch: held for %s", dep.view.DepartHeld)
+	}
+}

@@ -319,6 +319,12 @@ const backtrackOpposedM = 30.0
 // waysOpposed reports whether ways a and b come within reach of each other
 // heading at least 120° apart somewhere (sampled every pushPassStepM*2).
 func waysOpposed(a, b []airport.LatLon, reach float64) bool {
+	return len(opposedStretch(a, b, reach, true)) > 0
+}
+
+// opposedStretch is the points of way a within reach of way b heading at
+// least 120° apart (sampled as waysOpposed); first: the first only.
+func opposedStretch(a, b []airport.LatLon, reach float64, first bool) []airport.LatLon {
 	type sample struct {
 		p   airport.LatLon
 		hdg float64
@@ -341,14 +347,19 @@ func waysOpposed(a, b []airport.LatLon, reach float64) bool {
 		return out
 	}
 	sa, sb := sampled(a), sampled(b)
+	var out []airport.LatLon
 	for _, x := range sa {
 		for _, y := range sb {
 			if math.Abs(math.Mod(y.hdg-x.hdg+540, 360)-180) >= 120 && calc.HaversineMeters(x.p.Lat, x.p.Lon, y.p.Lat, y.p.Lon) < reach {
-				return true
+				out = append(out, x.p)
+				if first {
+					return out
+				}
+				break
 			}
 		}
 	}
-	return false
+	return out
 }
 
 // holdForBacktrack is whether ground holds its push or taxi (req) for a
@@ -488,7 +499,16 @@ func (it *controlled) holdPointArrival() *controlled {
 		// pavement while it still taxis there (its taxi as its mover would
 		// drive it, the arrival at its exit by then), or at the holding
 		// point it would wait at, the arrival's only way in.
-		opposed := c.before < taxi && waysOpposed(r.Points, c.way, backtrackOpposedM)
+		// Only where the arrival has no way in clear of the departure's way
+		// out (that single taxiway): elsewhere the two are kept apart as
+		// they taxi (oncoming, #775). Before, at LKPR KLM406 was kept on its
+		// stand 10 minutes for CSA1416, which had other ways in.
+		opposed := false
+		if c.before < taxi {
+			if met := opposedStretch(r.Points, c.way, backtrackOpposedM, false); len(met) > 0 {
+				opposed = c.o.onlyWayInPast(airport.Occupied{Points: met, HalfSpan: half})
+			}
+		}
 		if !opposed && (!meetsPlace(in, hold) || !c.o.onlyWayInPast(hold)) {
 			continue
 		}
