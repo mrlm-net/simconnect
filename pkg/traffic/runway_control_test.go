@@ -699,13 +699,13 @@ func TestLineUpOnlyIfItCanGoBeforeTheArrival(t *testing.T) {
 	// Its interval has a little more than the line-up time left.
 	at := now.Add(DepartureIntervalSpeeds(WakeFor("B77W"), csa.Wake, true, 0, 0) - r.opts.LineUpTime - LineUpWaitMax + time.Second)
 	left := r.intervalLeft(at, csa)
-	occ := RunwayOccupancyIn(csa.Wake, false, RunwayDry) + r.opts.Margin
-	// The arrival lands after line-up and roll, but before the interval
-	// has run and the roll is done; not yet cleared to land.
-	sec := ((r.opts.LineUpTime + occ + r.opts.Margin) + (left + occ + r.opts.Margin)).Seconds() / 2
-	if nm := sec * 140 / 3600; nm <= r.opts.ClearToLandNM {
-		t.Fatalf("arrival at %.1f NM, inside the clear-to-land range", nm)
-	}
+	// The arrival at the threshold after it could line up and go and be
+	// past the runway end, but before it could once its interval has run
+	// (ICAO runway separation, the user's decision 2026-12-22). Inside
+	// ClearToLandNM now (the margins it was placed outside of are gone);
+	// its landing clearance does not decide the line-up.
+	roll := r.rollToEnd(csa)
+	sec := ((takeoffSaidIn + r.opts.LineUpTime + roll) + (takeoffSaidIn + max(left, r.opts.LineUpWaitTime) + roll)).Seconds() / 2
 	if left <= r.opts.LineUpTime {
 		t.Fatalf("interval left %v, want more than the line-up time", left)
 	}
@@ -720,7 +720,10 @@ func TestLineUpOnlyIfItCanGoBeforeTheArrival(t *testing.T) {
 // waits for the frequency, its time rule still kept.
 func TestTakeoffGrantedStands(t *testing.T) {
 	r := NewRunwayController(RunwayControllerOptions{})
-	need := takeoffSaidIn + RunwayOccupancyIn(WakeFor("E190"), false, RunwayDry) + r.landMargin(nil)
+	// Lined up: the call and its roll to the runway end before the
+	// arrival's threshold (ICAO runway separation, the user's decision
+	// 2026-12-22).
+	need := takeoffSaidIn + r.rollToEnd(dep("AUA5", "E190", RunwayLinedUp))
 	nm := func(d time.Duration) float64 { return d.Hours() * 140 }
 	now := time.Now()
 	c := r.Decide(now, []RunwayUser{dep("AUA5", "E190", RunwayLinedUp), final("KLM1", nm(need+2*time.Second))})
@@ -746,7 +749,7 @@ func TestLineUpAndGoGrantedStands(t *testing.T) {
 	r := NewRunwayController(RunwayControllerOptions{})
 	now := time.Now()
 	tvs := dep("TVS8", "B738", RunwayHoldingShort)
-	need := takeoffSaidIn + r.opts.LineUpTime + RunwayOccupancyIn(tvs.Wake, false, RunwayDry) + lineUpGoSlack + r.landMargin(nil)
+	need := takeoffSaidIn + r.opts.LineUpTime + r.rollToEnd(tvs) + lineUpGoSlack // the ICAO rule
 	nm := func(d time.Duration) float64 { return d.Seconds() * 140 / 3600 }
 	c := r.Decide(now, []RunwayUser{tvs, final("TVS1", nm(need+2*time.Second))})
 	if !slices.Contains(c.Takeoff, "TVS8") {
@@ -788,15 +791,15 @@ func TestLineUpAndWaitTime(t *testing.T) {
 	r.lastDep = &RunwayUser{Callsign: "CSA1", Wake: WakeFor("A320"), Route: "OTHER1"}
 	iv := DepartureIntervalSpeeds(r.lastDep.Wake, u.Wake, false, 0, 0)
 	r.lastAt = now.Add(-iv + 30*time.Second) // 30 s of the interval left
-	occ := RunwayOccupancyIn(u.Wake, false, r.opts.Surface) + r.opts.Margin
-	in := r.opts.LineUpTime + occ + r.opts.Margin + 12*time.Second // room for 60 s, not 85 s (arrivalClear adds the margin again)
+	roll := r.rollToEnd(u)
+	// Room for a 60 s line-up, not the 85 s of lining up to a stop, and its
+	// roll to the runway end before the arrival's threshold (ICAO runway
+	// separation, the user's decision 2026-12-22).
+	in := takeoffSaidIn + r.opts.LineUpTime + roll + 12*time.Second
 	a := final("AFR765", in.Hours()*140)
-	if a.DistanceNM < r.opts.MinArrivalNM+1 {
-		t.Fatalf("arrival %.1f NM: inside the minimum", a.DistanceNM)
-	}
 	c := r.Decide(now, []RunwayUser{u, a})
 	if slices.Contains(c.LineUp, "OKWMV") {
-		t.Errorf("lined up with %v of room, lining up to a stop takes %v (arrival %.1f NM)", in, r.opts.LineUpWaitTime+occ, a.DistanceNM)
+		t.Errorf("lined up with %v of room, lining up to a stop and going takes %v (arrival %.1f NM)", in, takeoffSaidIn+r.opts.LineUpWaitTime+roll, a.DistanceNM)
 	}
 }
 
