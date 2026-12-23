@@ -556,3 +556,25 @@ func TestHoldForArrivalTaxiingToCrossToItsStand(t *testing.T) {
 		}
 	}
 }
+
+// TestHoldForArrivalParkingTillItStands (VECTOR.PRO #134, TNCM: WIA682
+// let go 0.6 s before WIA212 stood on H2, taxiing out of H1 9 m from it):
+// an arrival turning onto its stand across the departure's way out holds
+// it till it stands, though what is left of its swing no longer meets it.
+func TestHoldForArrivalParkingTillItStands(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	across := offBy(lane, 90, 100)
+	p := &traffic.ArrivalPlan{VacateIndex: 0, Route: &airport.Route{Points: []airport.LatLon{
+		offBy(across, 180, 100), across, offBy(across, 0, 60), offBy(across, 0, 70)}}}
+	_, end, _ := g.Layout.RunwayEnd("24")
+	p.End = end
+	arr, dep := pairOf(cc, g, traffic.ArrivalParking, p, 0, stand, lane)
+	dep.dep.(*pairDep).pushed = true
+	arr.view.Position = p.Route.Points[3] // the last metres of its swing
+	dep.request = "taxi"
+	if !dep.holdForWayIn("taxi") {
+		t.Error("let go while it still turned onto its stand across its way out")
+	}
+}

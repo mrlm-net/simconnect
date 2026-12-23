@@ -522,7 +522,16 @@ func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
 		depWay := airport.Occupied{Points: sampledWay(r.Points), HalfSpan: half}
 		switch c.o.arr.State() {
 		case traffic.ArrivalParking:
+			// Its whole stand leg, not only what is left of it: the last
+			// metres of its swing left nothing that met, and the departure
+			// was let go 0.6 s before it stood (TNCM: WIA682 taxiing out of
+			// H1 9 m from WIA212 still parking on H2).
 			crossing = meetsPlace(in, depWay)
+			if p := c.o.arr.Plan(); !crossing && p != nil && p.Route != nil {
+				if leg, _ := standLeg(p.Route.Points); len(leg) >= 2 {
+					crossing = meetsPlace(apronWay{leg, oh}, depWay)
+				}
+			}
 		case traffic.ArrivalAwaitingTaxi, traffic.ArrivalTaxiing:
 			if leg, to := standLeg(c.way); len(leg) >= 2 && meetsPlace(apronWay{leg, oh}, depWay) {
 				legAt := airport.Occupied{Points: sampledWay(leg), HalfSpan: oh}
