@@ -9,6 +9,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.217.0] - 2026-12-24
+
 Asked by VECTOR.PRO (its upstream ask #138, mrlm-net/simconnect#1765: a full lighting panel backed by the engine, the AI working it for every position the player does not hold). Minor: new API (`GET`/`POST /api/lighting`, `LightingView`, `LightingSwitch`, `ControlView.StopBar`, `GameEventLighting`, `TaxiController.HoldAtStopBar`/`ClearStopBar` and the arrival's, `airport.RunwayLights`, `RunwayEnd.Lights`, `TaxiPath.CentrelineLights`, `traffic.StopBarLit`, `traffic.RunwayUnlit`).
 
 ### Added
