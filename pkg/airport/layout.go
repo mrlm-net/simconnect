@@ -125,6 +125,30 @@ type RunwayEnd struct {
 	// facility's VOR record has the frequency), "" without one.
 	ILS       string `json:"ils,omitempty"`
 	ILSRegion string `json:"ilsRegion,omitempty"`
+	// Lights are the end's aerodrome lighting systems as the airport data
+	// has them (#1765); nil when the data says nothing about them (the
+	// layouts from the simulator's facility data today: its runway
+	// APPROACH_LIGHTS and VASI records and runway light flags are not
+	// loaded).
+	Lights *RunwayLights `json:"lights,omitempty"`
+}
+
+// RunwayLights are a runway end's lighting systems (Annex 14, Volume I,
+// Chapter 5.3: approach lighting, visual approach slope indicators, runway
+// edge, centre line and touchdown zone lights), each nil when not fitted.
+type RunwayLights struct {
+	Edge          *LightSystem `json:"edge,omitempty"`
+	Centreline    *LightSystem `json:"centreline,omitempty"`
+	TouchdownZone *LightSystem `json:"touchdownZone,omitempty"`
+	Approach      *LightSystem `json:"approach,omitempty"`
+	// PAPI: the visual approach slope indicator, a PAPI or a VASI.
+	PAPI *LightSystem `json:"papi,omitempty"`
+}
+
+// LightSystem is one lighting system as fitted: Steps is how many
+// intensity steps its control has as the data gives them, 0 on/off only.
+type LightSystem struct {
+	Steps int `json:"steps,omitempty"`
 }
 
 // LandingThreshold is where a landing on this end crosses the threshold:
@@ -252,6 +276,10 @@ type TaxiPath struct {
 	// End is a taxi point index, or a parking index when Type is PARKING.
 	End       int32  `json:"end"`
 	NameIndex uint32 `json:"nameIndex"`
+	// CentrelineLights: the path has taxiway centre line lights (the
+	// facility's CENTER_LINE_LIGHTED, #1765); false when the data says
+	// nothing (the layouts today do not carry it).
+	CentrelineLights bool `json:"centrelineLights,omitempty"`
 }
 
 // EndsAtParking reports whether End is a parking index rather than a taxi

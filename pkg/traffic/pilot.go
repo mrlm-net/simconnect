@@ -743,6 +743,27 @@ func RejectingTakeoff(cs string) Transmission {
 	return pilotTx(PosTower, cs, IntentPilotReject, nil, cs+", stopping")
 }
 
+// StopBarLit is a crew stopped at a lit stop bar it was cleared past
+// (#1765), told to pos (the position switching the bar), at the taxiway
+// at ("" none): "CSA1, holding at the stop bar at Z, the stop bar is lit".
+// The wording is the engine's: no published phrase is quoted.
+func StopBarLit(pos Position, cs, at string) Transmission {
+	where := "the stop bar"
+	if at != "" {
+		where += " at " + at
+	}
+	return pilotTx(pos, cs, IntentPilotStopBar, map[string]string{ParamEntry: at},
+		fmt.Sprintf("%s, holding at %s, the stop bar is lit", cs, where))
+}
+
+// RunwayUnlit is a departure's crew declining a take-off from a runway
+// whose lights are off at night (#1765): "CSA1, unable, runway 24 lights
+// are off". The engine's wording, no published phrase quoted.
+func RunwayUnlit(cs, runway string) Transmission {
+	return pilotTx(PosTower, cs, IntentPilotRunwayUnlit, map[string]string{ParamRunway: runway},
+		fmt.Sprintf("%s, unable, runway %s lights are off", cs, runway))
+}
+
 // Acknowledge is a controller's "roger" to a crew's report: "CSA1, roger".
 func Acknowledge(pos Position, cs string) Transmission {
 	return Transmission{Position: pos, Callsign: cs, Intent: IntentAcknowledge, Text: cs + ", roger"}
