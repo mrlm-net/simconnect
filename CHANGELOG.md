@@ -9,6 +9,20 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.218.0] - 2026-12-24
+
+The parts of mrlm-net/simconnect#1761, #1762 and #1764 not in 0.216.0. Minor: new API (`ControlView.CanHold`).
+
+### Added
+- `ControlView.CanHold`: whether the approach Hold works for the arrival now, so a client can hide it where it cannot (#1762 c, LOWI: no STAR fix 15 NM out). `holdat` is not bound by it.
+
+### Fixed
+- Final spacing is charged only for arrivals approach has worked; one handed straight to tower is not approach's (#1764).
+- Stairs and buses told to leave while still driving in turn round and drive home, as fuel trucks did already (#1761 d).
+- A Slow that changes neither the speed nor the track is answered "nothing more to slow" instead of taken (#1762 b).
+- A departure cleared onto the runway holds it from the clearance, still taxiing to it: no second one lined up meanwhile (#1762 e).
+- A ground vehicle's call and its answer wait behind the aircraft calls on the frequency (#1762 f).
+
 ## [0.217.0] - 2026-12-24
 
 Asked by VECTOR.PRO (its upstream ask #138, mrlm-net/simconnect#1765: a full lighting panel backed by the engine, the AI working it for every position the player does not hold). Minor: new API (`GET`/`POST /api/lighting`, `LightingView`, `LightingSwitch`, `ControlView.StopBar`, `GameEventLighting`, `TaxiController.HoldAtStopBar`/`ClearStopBar` and the arrival's, `airport.RunwayLights`, `RunwayEnd.Lights`, `TaxiPath.CentrelineLights`, `traffic.StopBarLit`, `traffic.RunwayUnlit`).

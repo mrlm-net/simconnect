@@ -32,6 +32,7 @@ const (
 	prioTaxi                       // taxi for a departure
 	prioStand                      // pushback, start-up
 	prioDelivery                   // departure clearance
+	prioVehicle                    // a vehicle's request and its answer: after every aircraft's (#1762 f)
 )
 
 // prioCheckInReply: the tower's answer to a check-in ("report ready",

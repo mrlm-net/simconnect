@@ -129,21 +129,26 @@ func (v *vehicleATC) ask(q *vehicleReq) {
 	case traffic.GateTaxiway:
 		station, freq := cc.stationOf(icao, traffic.PosGround)
 		via := strings.Join(r.Taxiways, ", ")
-		cc.radio.Transmit(icao, traffic.Transmission{Position: traffic.PosGround, Frequency: freq, Pilot: true, Callsign: q.name,
-			Intent: traffic.IntentVehicleRequest, Params: map[string]string{traffic.ParamVia: via},
-			Text: station + ", " + q.name + ", request proceed via " + via})
+		// On the frequency's agenda, after the aircraft's calls: said
+		// outside it, the vehicles' calls held aircraft clearances back for
+		// minutes (#1762 f: KLAX ground).
 		p := cc.pending
-		p.later(cc.radio.ClearAt(icao, freq).Add(atcAnswerDelay+p.jitter(atcAnswerJitter)), func() {
-			cc.radio.Transmit(icao, traffic.Transmission{Position: traffic.PosGround, Frequency: freq, Callsign: q.name,
-				Intent: traffic.IntentVehicleProceed, Params: map[string]string{traffic.ParamVia: via},
-				Text: q.name + ", proceed via " + via})
+		cc.callAt(icao, traffic.PosGround, q.name, prioVehicle, func() {
 			cc.radio.Transmit(icao, traffic.Transmission{Position: traffic.PosGround, Frequency: freq, Pilot: true, Callsign: q.name,
-				Intent: traffic.IntentReadback, Params: map[string]string{traffic.ParamIntent: string(traffic.IntentVehicleProceed)},
-				Text: "Proceed via " + via + ", " + q.name})
-			p.later(cc.radio.ClearAt(icao, freq), func() {
-				v.mu.Lock()
-				q.cleared = true
-				v.mu.Unlock()
+				Intent: traffic.IntentVehicleRequest, Params: map[string]string{traffic.ParamVia: via},
+				Text: station + ", " + q.name + ", request proceed via " + via})
+			cc.callAt(icao, traffic.PosGround, q.name, prioVehicle, func() {
+				cc.radio.Transmit(icao, traffic.Transmission{Position: traffic.PosGround, Frequency: freq, Callsign: q.name,
+					Intent: traffic.IntentVehicleProceed, Params: map[string]string{traffic.ParamVia: via},
+					Text: q.name + ", proceed via " + via})
+				cc.radio.Transmit(icao, traffic.Transmission{Position: traffic.PosGround, Frequency: freq, Pilot: true, Callsign: q.name,
+					Intent: traffic.IntentReadback, Params: map[string]string{traffic.ParamIntent: string(traffic.IntentVehicleProceed)},
+					Text: "Proceed via " + via + ", " + q.name})
+				p.later(cc.radio.ClearAt(icao, freq), func() {
+					v.mu.Lock()
+					q.cleared = true
+					v.mu.Unlock()
+				})
 			})
 		})
 	case traffic.GateRunway:

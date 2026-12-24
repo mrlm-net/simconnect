@@ -276,6 +276,9 @@ type controlled struct {
 	// given the ATIS letter (#418).
 	atc      traffic.Position
 	atisSaid bool
+	// hadApproach: approach has worked it at some time (atc was PosApproach;
+	// the spacing on final it is charged for, game.finalSpacing).
+	hadApproach bool
 	// procSaid is its SID or STAR as said ("BALTU 7D"), climbSaid a
 	// departure's initial climb ("5000 feet"), heightFt its height on the
 	// climb-out, vacateSaid the tower's "when vacated contact ground" (#462).
@@ -641,6 +644,12 @@ type ControlView struct {
 	Route       []airport.LatLon `json:"route"`
 	Nodes       []airport.NodeID `json:"nodes"`
 	Actions     []string         `json:"actions"` // clearances available now
+	// CanHold: an arrival in the air that approach's "hold" can send into a
+	// hold now: a STAR fix far enough out ahead of it, not holding already.
+	// False where there is none, so a client offers no Hold that is refused
+	// (#1762 c: LOWI, no fix 15 NM out on any STAR). "holdat", a hold at a
+	// point picked on the map, is not bound by it.
+	CanHold bool `json:"canHold,omitempty"`
 	// AirRoute is what it still flies in the air: an arrival's STAR and
 	// approach (with any dog-leg), a departure's SID once handed to MSFS AI;
 	// Hold its hold when holding (#391, #392).
@@ -5843,6 +5852,7 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 	it.view.ATC, it.view.Frequency = string(pos), freq
 	if it.atc == "" || it.view.Done {
 		it.atc = pos
+		it.hadApproach = it.hadApproach || pos == traffic.PosApproach
 		return
 	}
 	if pos == it.atc {
@@ -5892,6 +5902,7 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 	it.offerHandoff()
 	from := it.atc
 	it.atc = pos
+	it.hadApproach = it.hadApproach || pos == traffic.PosApproach
 	// Approach clears the arrival for its approach before handing it to
 	// tower on the final.
 	if ev.arr != nil && from == traffic.PosApproach && pos == traffic.PosTower && !it.gates.Load() {
