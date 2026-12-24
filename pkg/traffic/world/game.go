@@ -208,6 +208,7 @@ const (
 	GameEventIncursion  = "incursion"  // two aircraft on one runway
 	GameEventSpacing    = "spacing"    // spacing on final short
 	GameEventNoLanding  = "noLanding"  // a go-around for want of a landing clearance
+	GameEventLighting   = "lighting"   // a go-around for runway lights a player left off (#1765)
 	GameEventStarted    = "started"
 	GameEventOver       = "over"
 	GameEventSpawned    = "spawned"   // a new flight
@@ -225,6 +226,7 @@ var gameTallied = []struct{ kind, label string }{
 	{GameEventIncursion, "Runway incursions"},
 	{GameEventSpacing, "Spacing on final"},
 	{GameEventNoLanding, "Go-arounds for want of a landing clearance"},
+	{GameEventLighting, "Go-arounds for runway lights left off"},
 }
 
 // gameEventsKept: GET /api/game "eventLog" pages through this many of the
@@ -804,6 +806,12 @@ func gameWaitOf(v ControlView, w gameDuty, since, paid time.Time, rules GameRule
 // not work (not under the player's control, ControlView.manual) is the
 // AI's to answer, and costs the player nothing (#107 VECTOR.PRO).
 func playerWait(v ControlView) (gameDuty, bool) {
+	// At a stop bar a player keeps lit (#1765): on the position switching
+	// it, the player's whoever works the aircraft (only a player's switch
+	// keeps a bar lit in front of a crew cleared past it).
+	if v.StopBar != nil {
+		return waitingFor(v)
+	}
 	if !v.Manual {
 		return gameDuty{}, false
 	}
@@ -827,6 +835,13 @@ func waitingFor(v ControlView) (gameDuty, bool) {
 			return gameDuty{pos, "its approach clearance"}, true
 		}
 		return gameDuty{pos, "its IFR clearance"}, true
+	}
+	if b := v.StopBar; b != nil {
+		at := fmt.Sprintf("node %d", b.Node)
+		if b.Runway != "" {
+			at += " (runway " + b.Runway + ")"
+		}
+		return gameDuty{b.Owner, "its stop bar at " + at + " switched off"}, true
 	}
 	asked := func() string { return strings.ReplaceAll(v.Request, "_", "-") }
 	switch v.State {

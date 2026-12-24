@@ -47,6 +47,13 @@ type groundDrive struct {
 	ignoreRunway int
 	taxiLightAt  time.Time // the taxi light comes on then, once
 
+	// stopBar: a lit stop bar its crew stops at though cleared past it
+	// (HoldAtStopBar, #1765), in path distance; not a clearance limit, so
+	// no clearance lifts it, only ClearStopBar.
+	stopBar     float64
+	stopBarNode airport.NodeID
+	hasStopBar  bool
+
 	crossZones      []crossZone
 	nextCross       int  // next crossing zone ahead
 	crossClears     int  // crossing clearances not used yet
@@ -301,6 +308,9 @@ func (d *groundDrive) updateHold() {
 	}
 	if d.hasPad {
 		h = math.Min(h, d.padStop)
+	}
+	if d.hasStopBar {
+		h = math.Min(h, d.stopBar)
 	}
 	if math.IsInf(h, 1) {
 		d.mover.ClearHold()

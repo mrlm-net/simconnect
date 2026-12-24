@@ -65,6 +65,8 @@ type core struct {
 	prio priorities
 	// staff: the stations players work (staffed.go, #1096).
 	staff staffing
+	// lights: the players' lighting switches (lighting.go, #1765).
+	lights lightingStore
 
 	// cityOf: an airport's city, set by the host (SetAirportCity).
 	cityOf atomic.Pointer[func(icao string) string]

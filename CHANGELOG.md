@@ -7,6 +7,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [Unreleased]
+
+## [0.217.0] - 2026-12-24
+
+Asked by VECTOR.PRO (its upstream ask #138, mrlm-net/simconnect#1765: a full lighting panel backed by the engine, the AI working it for every position the player does not hold). Minor: new API (`GET`/`POST /api/lighting`, `LightingView`, `LightingSwitch`, `ControlView.StopBar`, `GameEventLighting`, `TaxiController.HoldAtStopBar`/`ClearStopBar` and the arrival's, `airport.RunwayLights`, `RunwayEnd.Lights`, `TaxiPath.CentrelineLights`, `traffic.StopBarLit`, `traffic.RunwayUnlit`).
+
+### Added
+
+- Traffic: aerodrome lighting as controller state (`GET /api/lighting?icao=`, `LightingView`): per runway end its edge, centre line, touchdown zone, approach lighting and PAPI/VASI, each on/off, with an intensity step only where the airport data gives step counts (`RunwayEnd.Lights`; today's layouts carry no lighting inventory, so every end lists all five, on/off only, `fitted` false); per holding point its stop bar, with the hold in service for the visibility procedure on its entrance (`inService`: under LVP the CAT II/III hold, else the runway-holding position, as the router holds a departure; LKPR AIP AD 2.22.4.5.3.4) and `lit`; per taxi path with centre line lights in the data (`TaxiPath.CentrelineLights`, none today) its lights. Owned as Annex 14, Volume I, 5.3.20 has stop bars switched by ATC: runway lighting and runway stop bars the tower's, taxiway lights and intermediate stop bars ground's; delivery and approach only read. The AI sets the lighting of every position no player works, by rule: runway and taxiway lights on at night (the sun below civil twilight at the field) or in low visibility, stop bars lit where in service and not released by a clearance; a player's switches are forgotten once the position is the AI's again
+- Traffic: `POST /api/lighting?icao=[&as=]` switches one light (`LightingSwitch`: a runway end's system, a stop bar or a taxi path; on or off, a step, or back to the rule) and is refused 403, as a clearance is, for a position the player does not work or works as another player
+- Traffic: crews react to the lighting a player left: an arrival cleared to land goes around at its decision point from a runway whose edge lights are off at night or in low visibility ("going around, runway lights off"); a departure declines a take-off from a runway unlit at night ("unable, runway 24 lights are off", the clearance refused 422); a taxiing aircraft cleared past a stop bar a player keeps lit stops short of it (`TaxiController.HoldAtStopBar`, `ArrivalController.HoldAtStopBar`: not a clearance limit, no taxi clearance lifts it, `ClearStopBar` does), calls the position switching the bar once stopped (`traffic.StopBarLit`) and shows it on `ControlView.stopBar`; a departure cleared onto its runway holds short of its own lit bar (`departHeld` "stop bar")
+- Game: a go-around for runway lights a player left off is charged to the player's tower (`GameEventLighting`, "Go-arounds for runway lights left off", at the go-around's price, the rules' `noLanding`), and the wait at a stop bar a player keeps lit is charged on the position switching it (#107's rule). The AI never leaves a light off that a crew needs, so an AI position never charges the player; with nobody switching anything the traffic and the score are as before
+
 ## [0.216.0] - 2026-12-23
 
 Asked by VECTOR.PRO (its upstream asks #134 and #135 a, mrlm-net/simconnect#1761 and #1762: the rush-hour sweep, the real timetable at density 2.5). Minor: new API (`GroundMover.TimeTo`, `RunwayController.TakeoffArrival` and `LineUpArrival`, `GroundPicture.Behind`, `ServiceError`, `ControlView.DepartHeldUntil`, `traffic.ParkingLegMeters` and the others listed under Added).

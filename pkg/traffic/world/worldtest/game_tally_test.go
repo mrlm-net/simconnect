@@ -102,8 +102,8 @@ func TestGameTallyAndEvents(t *testing.T) {
 			t.Errorf("tally %+v, want %+v (labelled)", k, want)
 		}
 	}
-	if len(g.Tally) != 6 || sum != g.Score || g.Score != 9 {
-		t.Errorf("tally %+v sums to %d, score %d, want 6 kinds summing to the score 9", g.Tally, sum, g.Score)
+	if len(g.Tally) != 7 || sum != g.Score || g.Score != 9 {
+		t.Errorf("tally %+v sums to %d, score %d, want 7 kinds summing to the score 9", g.Tally, sum, g.Score)
 	}
 	// The events as data.
 	var wait, flight world.GameEvent

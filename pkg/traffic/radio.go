@@ -120,6 +120,14 @@ const (
 	IntentPresentHeading Intent = "present_heading"
 )
 
+// The crew's own word on the aerodrome lighting (#1765): stopped at a stop
+// bar left lit though cleared past it; unable to take off from a runway
+// left unlit at night.
+const (
+	IntentPilotStopBar     Intent = "pilot_stop_bar"
+	IntentPilotRunwayUnlit Intent = "pilot_runway_unlit"
+)
+
 // Phraseology is the wording a transmission is said in: ICAO (Doc 4444,
 // "" also means ICAO) or the FAA's (JO 7110.65), by the airport's region
 // (PhraseologyFor). docs/traffic-phraseology.md has both side by side.

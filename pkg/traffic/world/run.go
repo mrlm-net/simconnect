@@ -610,6 +610,7 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 				safe("agenda", func() { cc.agenda.run(now) })    // the controllers' calls, most urgent first
 				safe("runways", func() { cc.checkRunways(now) }) // a new runway in use re-plans the traffic (#456)
 				safe("staffed", func() { cc.checkStaffed(now) }) // the player's aircraft on staffed stations (#1096)
+				safe("stop bars", cc.crewStopBars)               // crews at a lit stop bar (#1765)
 				safe("schedule", func() { sched.tick(now) })
 				safe("sequences", func() { seqs.tick(now) })
 				air := cc.world.Aircraft()
@@ -1400,6 +1401,7 @@ func (w *World) Register(mux *http.ServeMux) {
 	registerSeparation(mux, st)
 	registerRunways(mux, st)
 	registerStaffed(mux, w)
+	registerLighting(mux, st)
 	registerEmergency(mux, st)
 	registerPlaceUser(mux, w)
 	// GET /api/ground-titles: every ground vehicle title the simulator
