@@ -48,6 +48,11 @@ func ArrivalWithGroundPicture(p *GroundPicture) ArrivalOption {
 // the stand heading, so the aircraft stops aligned with the stand.
 const standAxisMeters = 25.0
 
+// ParkingLegMeters: an injected arrival turns onto its stand (ArrivalParking)
+// this far from the end of its route, the last of its way in it drives
+// without giving way to anyone.
+const ParkingLegMeters = standAxisMeters + StandSlowMeters
+
 // standJoin is where an arrival at nose leaves route for the way onto the stand:
 // the last point from from on at least standAxisMeters behind the stop, and the
 // axis to it. A stop further back on the stand (a longer nose offset) can leave
@@ -486,7 +491,7 @@ func (c *ArrivalController) onInjectedFrame() {
 			c.setState(ArrivalHoldingShort, nil)
 			return
 		}
-		if c.last.Remaining <= standAxisMeters+StandSlowMeters {
+		if c.last.Remaining <= ParkingLegMeters {
 			c.setState(ArrivalParking, nil)
 			return
 		}

@@ -213,7 +213,7 @@ func (t *towers) tick(now time.Time) {
 			u.Phase, u.Crossing = traffic.RunwayHoldingShort, true
 			rk = key{it.ICAO, x.Name()}
 		case it.dep != nil && (v.State == "holding short" || behindNext):
-			u.Phase, u.LineUpIn = traffic.RunwayHoldingShort, it.dep.LineUpLeft()
+			u.Phase, u.LineUpIn, u.RollToEnd = traffic.RunwayHoldingShort, it.dep.LineUpLeft(), it.dep.RollToEnd()
 			u.AlongM = alongRunway(l, v.Runway, v.Position) // its way in: an intersection's
 			u.Backtracks = it.dep.Backtracks()
 			// Cleared to line up (behind the one departing or landing too) and
@@ -225,7 +225,7 @@ func (t *towers) tick(now time.Time) {
 			u.LineUpCleared = t.given[v.Tail+" lineup"]
 			t.mu.Unlock()
 		case it.dep != nil && (v.State == "lining up" || v.State == "lined up"):
-			u.Phase, u.LiningUp = traffic.RunwayLinedUp, v.State == "lining up"
+			u.Phase, u.LiningUp, u.RollToEnd = traffic.RunwayLinedUp, v.State == "lining up", it.dep.RollToEnd()
 			if u.LiningUp {
 				u.LineUpIn = it.dep.LineUpLeft()
 			}
@@ -235,7 +235,7 @@ func (t *towers) tick(now time.Time) {
 				u.AlongM = math.Max(0, d*math.Cos((b-end.Heading)*math.Pi/180))
 			}
 		case it.dep != nil && v.State == "departing" && v.OnGround:
-			u.Phase, u.GroundKts = traffic.RunwayRolling, v.GroundSpeed
+			u.Phase, u.GroundKts, u.RollToEnd = traffic.RunwayRolling, v.GroundSpeed, it.dep.RollToEnd()
 			u.AlongM = alongRunway(l, v.Runway, v.Position)
 		case it.dep != nil && v.State == "departing":
 			u.Phase = traffic.RunwayAirborne
@@ -487,6 +487,7 @@ func (t *towers) tick(now time.Time) {
 		t.mu.Unlock()
 	}
 	t.rollThrough(now, items, layout) // the take-off offered rolling through (#1568)
+	t.takeoffArrivals(items, layout)  // nor from the holding point or lining up with an arrival too close (VECTOR.PRO #134 a)
 }
 
 // behind gives departure it a conditional line-up behind arrival (#509):
@@ -516,16 +517,40 @@ func (t *towers) nextArrival(it *controlled) string {
 // behindNext is the user's conditional line-up of departure it behind the
 // next arrival (#509); an error when none is to land.
 func (t *towers) behindNext(it *controlled) error {
-	arr := t.nextArrival(it)
-	if arr == "" {
-		return errors.New("no arrival to line up behind")
-	}
 	it.mu.Lock()
 	rwy := it.view.Runway
 	it.mu.Unlock()
 	r, _ := runwayOf(it.graph.Layout, rwy)
+	// One of ours told to line up behind already on that runway: not a
+	// second, held (the AI's tower gives one, Decide; VECTOR.PRO #134,
+	// TNCM: JBU436 and WIA558 told 0.4 s apart behind the landing 747, both
+	// lined up as it passed, -100).
+	if other := t.behindOther(it.Tail, it.ICAO, r.Name()); other != "" {
+		it.mu.Lock()
+		it.departHeld, it.view.DepartHeld = other, other
+		it.mu.Unlock()
+		it.cc.log.printf("%-6s lineupbehind: %s told to line up behind already, hold position", it.Tail, other)
+		return nil
+	}
+	arr := t.nextArrival(it)
+	if arr == "" {
+		return errors.New("no arrival to line up behind")
+	}
 	t.clearBehind(it, arr, it.ICAO, r.Name())
 	return nil
+}
+
+// behindOther is a departure other than tail told to line up behind an
+// arrival on icao's runway rwy (by name), "" none.
+func (t *towers) behindOther(tail, icao, rwy string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for dep, b := range t.behind {
+		if dep != tail && !b.cross && !b.departing && b.icao == icao && b.rwy == rwy {
+			return dep
+		}
+	}
+	return ""
 }
 
 // arrivalSaid is an arrival as a tower names it in a condition: its type
@@ -547,6 +572,7 @@ func (t *towers) lineUpBehind(rc *traffic.RunwayController, icao, rwy string, li
 	t.mu.Lock()
 	var due, noRoom []string
 	crossing := map[string]bool{}
+	noRoomFor := map[string]string{} // the arrival there was no time before
 	for dep, b := range t.behind {
 		if b.icao != icao || b.rwy != rwy {
 			continue
@@ -607,13 +633,13 @@ func (t *towers) lineUpBehind(rc *traffic.RunwayController, icao, rwy string, li
 			// and goes behind the next one (live, TVS1124 lined up and LOT775
 			// went around).
 			var first traffic.RunwayUser
-			then := math.Inf(1)
+			then, thenTail := math.Inf(1), ""
 			for _, u := range list {
 				switch {
 				case u.Callsign == b.arrival:
 					first = u
-				case u.Phase == traffic.RunwayFinal:
-					then = math.Min(then, u.LandsIn().Seconds())
+				case u.Phase == traffic.RunwayFinal && u.LandsIn().Seconds() < then:
+					then, thenTail = u.LandsIn().Seconds(), u.Callsign
 				}
 			}
 			if first.Callsign == "" {
@@ -631,6 +657,7 @@ func (t *towers) lineUpBehind(rc *traffic.RunwayController, icao, rwy string, li
 				delete(t.behind, dep)
 				delete(t.given, dep+" lineup")
 				noRoom = append(noRoom, dep)
+				noRoomFor[dep] = thenTail
 				if t.heldFor == nil {
 					t.heldFor = map[string]string{}
 				}
@@ -652,7 +679,17 @@ func (t *towers) lineUpBehind(rc *traffic.RunwayController, icao, rwy string, li
 	}
 	t.mu.Unlock()
 	for _, dep := range noRoom {
-		ours[dep].say(traffic.HoldPosition(dep))
+		// Its line-up behind taken back by the tower, for the arrival after
+		// (#107): it waits on that one, not on the player, as a clearance
+		// held (game.go). Before, nothing named it, and the player was
+		// charged a wait every 30 s for the line-up the tower had taken
+		// back (VECTOR.PRO #134, TNCM: WIA957 told "hold position" for
+		// JBU1371, -1 every 30 s till given it again).
+		it := ours[dep]
+		it.mu.Lock()
+		it.departHeld, it.view.DepartHeld = noRoomFor[dep], noRoomFor[dep]
+		it.mu.Unlock()
+		it.say(traffic.HoldPosition(dep))
 		t.cc.log.printf("%-6s holds: no time to line up and go before the next arrival", dep)
 	}
 	for _, dep := range due {
@@ -1351,6 +1388,12 @@ func (it *controlled) departureHeld(action string) bool {
 	rolling := state == traffic.TaxiDeparting.String() || state == traffic.TaxiComplete.String()
 	if it.cc.arrivalLanding != nil && !rolling {
 		busy = it.cc.arrivalLanding(it.ICAO, rwy, it.Tail, action == "takeoff")
+	}
+	// A take-off that could not be airborne ahead of the next arrival, or a
+	// line-up that would leave it in that arrival's way, at its line-up
+	// time now: not given, as not offered (VECTOR.PRO #134 a).
+	if busy == "" && it.cc.departureArrival != nil && !rolling {
+		busy = it.cc.departureArrival(it, action)
 	}
 	it.mu.Lock()
 	it.departHeld, it.view.DepartHeld = busy, busy

@@ -193,6 +193,18 @@ func (r *remoteDep) LineUpLeft() time.Duration {
 	return o0
 }
 
+func (r *remoteDep) LineUpAtHold() time.Duration {
+	var o0 time.Duration
+	r.c.dropped(r.c.call(r.t, "LineUpAtHold", []any{}, &o0))
+	return o0
+}
+
+func (r *remoteDep) RollToEnd() time.Duration {
+	var o0 time.Duration
+	r.c.dropped(r.c.call(r.t, "RollToEnd", []any{}, &o0))
+	return o0
+}
+
 func (r *remoteDep) Backtracks() bool {
 	var o0 bool
 	r.c.dropped(r.c.call(r.t, "Backtracks", []any{}, &o0))
@@ -295,6 +307,12 @@ func (r *remoteArr) AbsorbWithin(delay time.Duration, withinNM float64) (traffic
 	var o0 traffic.Absorption
 	err := r.c.call(r.t, "AbsorbWithin", []any{delay, withinNM}, &o0)
 	return o0, err
+}
+
+func (r *remoteArr) CanLoseTime() bool {
+	var o0 bool
+	r.c.dropped(r.c.call(r.t, "CanLoseTime", []any{}, &o0))
+	return o0
 }
 
 func (r *remoteArr) AnotherCircuit() (time.Duration, error) {

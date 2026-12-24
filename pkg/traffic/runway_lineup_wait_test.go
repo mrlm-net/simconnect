@@ -59,9 +59,12 @@ func TestNoLineUpWaitShortOfBacktrack(t *testing.T) {
 			continue
 		}
 		given++
-		need := back.LineUpIn + RunwayOccupancyIn(back.Wake, false, r.opts.Surface) + takeoffSaidIn + r.landMargin(&arr)
+		// Past the runway end before the arrival's threshold (ICAO runway
+		// separation, the user's decision 2026-12-22; before, a landing
+		// margin besides).
+		need := back.LineUpIn + r.rollToEnd(back) + takeoffSaidIn
 		if arr.LandsIn() < need {
-			t.Errorf("EZY1972 on a %.2f NM final, landing in %s: SWR794 told to line up and wait, its backtrack, roll and margin %s", nm, arr.LandsIn().Round(time.Second), need.Round(time.Second))
+			t.Errorf("EZY1972 on a %.2f NM final, landing in %s: SWR794 told to line up and wait, its backtrack and roll to the end %s", nm, arr.LandsIn().Round(time.Second), need.Round(time.Second))
 		}
 	}
 	if given == 0 {

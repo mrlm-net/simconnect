@@ -515,6 +515,7 @@ func (cc *controlCenter) gameTick(now time.Time) {
 	for i, it := range items {
 		it.mu.Lock()
 		views[i] = it.view
+		views[i].startedOnStand = it.dep != nil && it.view.State == traffic.TaxiAwaitingTaxi.String() && it.onStand() != ""
 		it.mu.Unlock()
 	}
 	// On the runway or landing on it: a line-up or take-off the player gave
@@ -530,7 +531,11 @@ func (cc *controlCenter) gameTick(now time.Time) {
 		// across it (#118 VECTOR.PRO: TFFJ WIA452 lined up, its take-off
 		// held for WIA717 taxiing in over 10/28, charged a wait every 30 s).
 		across := v.OnGround && graph.RunwayAt(v.Position, 15) >= 0 // as the towers see one on it (onRunway)
-		if on || landing || across {
+		// Or taxiing in to its stand: a departure the engine keeps on its
+		// stand for its way in (holdForWayIn, departHeld) waits on it, not
+		// on the player (VECTOR.PRO #134).
+		taxiingIn := v.Kind == "arrival" && v.OnGround && v.State != traffic.ArrivalParked.String() && !v.Done
+		if on || landing || across || taxiingIn {
 			inWay[v.Tail] = true
 		}
 	}
@@ -708,7 +713,11 @@ func standingOnStand(t Traffic, views map[string]ControlView) bool {
 	case traffic.TaxiAwaitingPushback.String(), traffic.ArrivalParked.String(), "spawning":
 		return true
 	}
-	return false
+	// Started up and still on its stand (one it taxis out of, not moved
+	// off it), as the ground picture has it parked: one parking next door
+	// beside it is not the player's to pay for (VECTOR.PRO #134, TNCM: WIA212
+	// onto H2 beside WIA682 started on H1, kept there for it).
+	return v.startedOnStand
 }
 
 // scoreNoLandingClearance costs a go-around for a landing clearance not

@@ -21,6 +21,11 @@ func TestGroundSepCharged(t *testing.T) {
 		"DAL2":    {Tail: "DAL2", State: traffic.TaxiHoldingShort.String()},
 		"TVS1247": {Tail: "TVS1247", State: traffic.ArrivalParking.String(), Manual: true},
 		"TVS698":  {Tail: "TVS698", State: traffic.ArrivalParked.String()},
+		// TNCM (VECTOR.PRO #134): WIA682 started up on H1, kept there for
+		// WIA212's way in; WIA212 parking on H2 beside it.
+		"WIA682": {Tail: "WIA682", State: traffic.TaxiAwaitingTaxi.String(), startedOnStand: true},
+		"WIA212": {Tail: "WIA212", State: traffic.ArrivalParking.String(), Manual: true},
+		"WIA683": {Tail: "WIA683", State: traffic.TaxiAwaitingTaxi.String()}, // pushed off its stand
 	}
 	moving := func(cs string) Traffic { return Traffic{Tail: cs, GroundKts: 12} }
 	still := func(cs string) Traffic { return Traffic{Tail: cs} }
@@ -39,6 +44,8 @@ func TestGroundSepCharged(t *testing.T) {
 		{"the player's taxiing past a parked one not ours", moving("DAL1"), still("OKABC"), false},
 		{"the player's taxiing into one not ours moving", moving("DAL1"), moving("OKABC"), true},
 		{"the player's standing, the AI's moving", still("DAL1"), moving("WIA799"), false},
+		{"the player's parking beside one started on its stand", moving("WIA212"), still("WIA682"), false},
+		{"the player's parking by one pushed off its stand", moving("WIA212"), still("WIA683"), true},
 	} {
 		if got := groundSepCharged(c.a, c.b, views); got != c.want {
 			t.Errorf("%s: charged %v, want %v", c.name, got, c.want)

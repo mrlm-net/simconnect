@@ -519,6 +519,33 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 	cc.landCleared = tw.landCleared
 	cc.runwayBusy = tw.runwayBusy
 	cc.arrivalLanding = tw.arrivalLanding
+	cc.takeoffNeed = func(icao, rwy string, u traffic.RunwayUser) time.Duration {
+		rc := traffic.NewRunwayController(traffic.RunwayControllerOptions{})
+		if g, err := cc.graph(icao); err == nil {
+			if r, ok := runwayOf(g.Layout, rwy); ok {
+				tw.mu.Lock()
+				if c := tw.ctl[icao+" "+r.Name()]; c != nil {
+					rc = c
+				}
+				tw.mu.Unlock()
+			}
+		}
+		return rc.TakeoffNeed(u)
+	}
+	cc.takeoffBlocker = func(it *controlled, lineUpIn time.Duration) string {
+		g, err := cc.graph(it.ICAO)
+		if err != nil {
+			return ""
+		}
+		return tw.takeoffBlocker(it, g.Layout, lineUpIn)
+	}
+	cc.departureArrival = func(it *controlled, action string) string {
+		g, err := cc.graph(it.ICAO)
+		if err != nil {
+			return ""
+		}
+		return tw.departureArrival(it, g.Layout, action)
+	}
 	cc.departureCleared, cc.departuresAhead = tw.departureCleared, tw.departuresAhead
 	// A go-around is sequenced again (#394), and cleared to land again on
 	// its next approach (#486).

@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
 )
@@ -406,6 +407,31 @@ func (m *GroundMover) stop() float64 {
 		return math.Max(m.s, m.trafficAt)
 	}
 	return m.hold
+}
+
+// TimeTo is how long the aircraft takes, as it moves now, to bring its nose
+// gear to distance d along its path: stepped on a copy of the mover (its
+// speed, the path's speed limits and turns, its hold), traffic stops left
+// out; 0 there already, limit when it would not get there within limit.
+func (m *GroundMover) TimeTo(d float64, limit time.Duration) time.Duration {
+	if m.s >= d {
+		return 0
+	}
+	c := *m
+	c.hasTraffic, c.runOnTo = false, 0
+	const dt = 0.1
+	var t time.Duration
+	for c.s < d && t < limit {
+		c.Step(dt)
+		t += time.Duration(dt * float64(time.Second))
+		if c.v == 0 && c.s >= c.stop()-0.05 {
+			break // stopped at its hold short of d: no further by itself
+		}
+	}
+	if c.s < d {
+		return limit
+	}
+	return t
 }
 
 // ClearHold lets the aircraft continue to the end of the path.

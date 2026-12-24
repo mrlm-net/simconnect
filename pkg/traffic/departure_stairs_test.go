@@ -1,6 +1,10 @@
 package traffic
 
 import (
+	"errors"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -126,5 +130,109 @@ func TestTaxiControllerGPUUntilAPU(t *testing.T) {
 	}
 	if !gpuLeft.After(stairsLeft) {
 		t.Errorf("GPU left %v before the stairs", stairsLeft.Sub(gpuLeft))
+	}
+}
+
+// TestStandServiceErrorItsOwn (VECTOR.PRO #134 d): stairs still at the
+// door StandServiceClearTimeout after the push was cleared are removed,
+// and the error says so of the stairs, as a ServiceError (nothing for the
+// controller to act on), not of the fuel truck ("traffic: fuel truck: the
+// stairs did not leave: removed" before).
+func TestStandServiceErrorItsOwn(t *testing.T) {
+	stairs := &fakeFuel{arriveAfter: 60, leaveAfter: 60 * 60 * 10}
+	ctl, _, run, _ := injectedDeparture(t, TaxiRequest{Stairs: stairs, PushbackAt: time.Now().Add(20 * time.Minute), HoldForClearances: true})
+	errs := make(chan error, 64)
+	go func() {
+		for e := range ctl.Events() {
+			if e.Err != nil {
+				errs <- e.Err
+			}
+		}
+		close(errs)
+	}()
+	run(TaxiPushback, 60*40)
+	if stairs.attached != 1 || !stairs.Fuelling() {
+		t.Fatalf("stairs not at the door: attached %d", stairs.attached)
+	}
+	ctl.ClearPushback()
+	if !run(TaxiPushback, 60*60*5) {
+		t.Fatalf("no push with the stairs removed: %v", ctl.State())
+	}
+	if stairs.removed == 0 {
+		t.Fatal("stairs not removed")
+	}
+	ctl.Cancel()
+	var got []string
+	timeout := time.After(2 * time.Second)
+collect:
+	for {
+		select {
+		case err, ok := <-errs:
+			if !ok {
+				break collect
+			}
+			var se *ServiceError
+			if !errors.As(err, &se) || se.What != "stairs" {
+				t.Errorf("error %q: not the stairs' own (%T)", err, err)
+			}
+			got = append(got, err.Error())
+		case <-timeout:
+			break collect
+		}
+	}
+	if !slices.Contains(got, "traffic: stairs: did not leave: removed") {
+		t.Errorf("errors %q, want the stairs' own", got)
+	}
+}
+
+// farStairs are stairs whose drive in takes in (ArriveIn).
+type farStairs struct {
+	fakeFuel
+	in time.Duration
+}
+
+func (f *farStairs) ArriveIn(limit time.Duration) time.Duration { return min(f.in, limit) }
+
+// TestStandServiceNotSentTooFar (VECTOR.PRO #134 d): stairs whose drive in
+// from their depot would end no sooner than they must leave are not sent:
+// removed at once, back to the fleet, said as the stairs' own error, and
+// the push never waits for them. Before, at LFPG H9 EZY1053's stairs and
+// bus drove 5.4 km from their depot, were still on their way at the push
+// and were removed 2 minutes later. Stairs that make it in time are sent.
+func TestStandServiceNotSentTooFar(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   time.Duration
+		sent bool
+	}{{"too far", time.Hour, false}, {"in time", time.Minute, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			stairs := &farStairs{fakeFuel: fakeFuel{arriveAfter: 60, leaveAfter: 60 * 20}, in: tc.in}
+			ctl, _, run, _ := injectedDeparture(t, TaxiRequest{Stairs: stairs, PushbackAt: time.Now().Add(20 * time.Minute), HoldForClearances: true})
+			var mu sync.Mutex
+			var got []string
+			go func() {
+				for e := range ctl.Events() {
+					var se *ServiceError
+					if errors.As(e.Err, &se) && se.What == "stairs" {
+						mu.Lock()
+						got = append(got, e.Err.Error())
+						mu.Unlock()
+					}
+				}
+			}()
+			run(TaxiPushback, 60*40)
+			if stairs.attached != 1 {
+				t.Fatalf("stairs attached %d times", stairs.attached)
+			}
+			if removed := stairs.removed > 0; removed == tc.sent {
+				t.Errorf("drive in %v: removed %v, want sent %v", tc.in, removed, tc.sent)
+			}
+			mu.Lock()
+			said := slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "traffic: stairs: not sent:") })
+			mu.Unlock()
+			if said == tc.sent {
+				t.Errorf("drive in %v: said %q", tc.in, got)
+			}
+		})
 	}
 }

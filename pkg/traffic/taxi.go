@@ -297,6 +297,13 @@ func TaxiWithIDs(defBase, reqBase uint32) TaxiOption {
 //	    }
 //	}
 type TaxiController struct {
+	// fcKey and fcAtHold, fcRoll: LineUpAtHold and RollToEnd before the
+	// roll, kept for the plan they were forecast on (its route, runway end
+	// and line-up), not stepped again every tick for every departure (the
+	// towers ask each tick; worldtest TestNightStops 40 s to 388 s).
+	fcKey            forecastKey
+	fcAtHold, fcRoll time.Duration
+	fcHas            uint8 // fcHasAtHold, fcHasRoll
 	// Level of detail (#370): how often the injected aircraft is driven.
 	detail  *Detail
 	detailS detailState
@@ -374,6 +381,7 @@ type TaxiController struct {
 	takeoffHeld     bool // AbortTakeoff before the roll: wait for ClearForTakeoff, gates or not
 	holdingCrossing bool
 	alignDist       float64
+	entryBy         uint32 // holding short, the one in its way on (entryTraffic)
 	takeoff         *TakeoffMover
 	// toConfig is the take-off configuration chosen for the runway
 	// (chooseTakeoff, #1566), toProfile the take-off flown in it; nil, zero

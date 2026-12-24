@@ -45,6 +45,8 @@ type departureCtl interface {
 	ClimbRoute(pos airport.LatLon) []airport.LatLon
 	DepartureRoute() []airport.NavPoint
 	LineUpLeft() time.Duration
+	LineUpAtHold() time.Duration
+	RollToEnd() time.Duration
 	Backtracks() bool
 	LimitClimb(ft float64) bool
 	TurnAfterDeparture(t traffic.DepartureTurn) bool
@@ -69,6 +71,7 @@ type arrivalCtl interface {
 	AvoidOccupied(occ []airport.Occupied) bool
 	AbsorbDelay(delay time.Duration) (traffic.Absorption, error)
 	AbsorbWithin(delay time.Duration, withinNM float64) (traffic.Absorption, error)
+	CanLoseTime() bool
 	AnotherCircuit() (time.Duration, error)
 	Cancel() error
 	ChangeRunway(runway string, procedure, missed []airport.NavPoint) error

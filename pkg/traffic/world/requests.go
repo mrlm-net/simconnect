@@ -227,6 +227,17 @@ func (it *controlled) answer(req string) {
 	if (req == "pushback" || req == "taxi") && it.holdForBacktrack(req) {
 		return
 	}
+	// Its holding point on an arrival's way in (VECTOR.PRO #134, TNCM H):
+	// kept off it till that one is by (pushpass.go).
+	// A start-up on a stand it taxis out of too: started, it stands there
+	// as traffic, no longer parked, in the way in it waits for (TNCM: H1
+	// beside WIA212's way in to H2).
+	it.mu.Lock()
+	onStand := it.view.State == traffic.TaxiAwaitingPushback.String()
+	it.mu.Unlock()
+	if (req == "pushback" || req == "taxi" || req == "start_up" && onStand) && it.holdForWayIn(req) {
+		return
+	}
 	it.mu.Lock()
 	if it.request != req {
 		it.mu.Unlock()

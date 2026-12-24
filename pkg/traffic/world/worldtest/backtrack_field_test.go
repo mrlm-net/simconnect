@@ -16,12 +16,29 @@ type meetField struct {
 	icao, runway, title string
 	built               bool
 	stands              map[string]int // by kind
+	arrivalNm           float64        // SpawnRequest.SpawnNm of the arrival; 0 the default
 }
 
 var meetTFFJ = meetField{icao: "TFFJ", runway: "10", title: "FSLTL_DHC6_WIA-Winair"}
 
+// meetXBAKArrivalNm: at XBAK the arrival appears this far out on final,
+// close enough that the departure holding short must wait for it. Under
+// the ICAO runway rule (one runway separation for a departure ahead of an
+// arrival: past the runway end before the arrival crosses the threshold,
+// RunwayController.TakeoffArrival) a departure goes first whenever its
+// line-up and roll take it past the far end before the arrival lands. At
+// the default 5 NM (traffic.DefaultSpawnNm) the DHC-6 lands about 200 s
+// after it appears; the departure, ready as it appeared, lined up 50 s
+// later, rolled at 81 s and was gone before it, and the two never met
+// (CI run 51433207305: "nothing checked"). At 2.5 NM it lands about 85 s
+// after it appears, before the departure could line up and be past the
+// end: the departure holds short as the arrival backtracks to it, the
+// meeting these cases are for. Offline, 3 NM still held it in both cases
+// and 3.5 NM in one of two.
+const meetXBAKArrivalNm = 2.5
+
 var meetXBAK = meetField{icao: "XBAK", runway: "09", title: "FSLTL_DHC6_WIA-Winair", built: true,
-	stands: map[string]int{"departure": 1, "arrival": 2}}
+	stands: map[string]int{"departure": 1, "arrival": 2}, arrivalNm: meetXBAKArrivalNm}
 
 // standFor is where kind is spawned; -1: assigned.
 func (f meetField) standFor(kind string) int {

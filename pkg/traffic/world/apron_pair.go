@@ -246,6 +246,9 @@ func (it *controlled) pairedArrival() (*controlled, bool) {
 			continue
 		}
 		approaching := o.arr.State() == traffic.ArrivalApproaching
+		if !approaching && it.stoppedBehindMe(o) {
+			continue // it waits for this one: this one goes first
+		}
 		if approaching {
 			_, before, ok := o.inboundWay()
 			if !ok || before >= pairLeadS+r.Length/(traffic.TaxiSpeedKts*1852/3600) {
@@ -331,6 +334,38 @@ func (it *controlled) departureFirst(arr *controlled) bool {
 	}
 	it.pairFirst[arr] = true
 	it.mu.Unlock()
+	return true
+}
+
+// stoppedBehindMe is whether arrival arr, landed, stands stopped behind
+// departure it on the ground (GroundPicture.Behind): its way in runs
+// through where it stands, it waits for it to move, and holding it for
+// arr would leave both standing for good (VECTOR.PRO #134 b: LOWI,
+// BAW406 pushed onto A as AFR1802 landed, its taxi held for AFR1802,
+// AFR1802 stopped behind it, until both were cancelled). It goes first,
+// as departureFirst decides it once and for all.
+func (it *controlled) stoppedBehindMe(arr *controlled) bool {
+	it.mu.Lock()
+	first := it.pairFirst[arr]
+	it.mu.Unlock()
+	if first {
+		return true
+	}
+	me, other := it.object(), arr.object()
+	if me == 0 || other == 0 || it.cc.world == nil {
+		return false
+	}
+	gp := it.cc.world.Ground(it.ICAO)
+	if gp == nil || gp.Behind(other) != me {
+		return false
+	}
+	it.mu.Lock()
+	if it.pairFirst == nil {
+		it.pairFirst = map[*controlled]bool{}
+	}
+	it.pairFirst[arr] = true
+	it.mu.Unlock()
+	it.cc.log.printf("%-6s ground: %s stopped behind it, it goes first", it.Tail, arr.Tail)
 	return true
 }
 

@@ -435,6 +435,10 @@ type ArrivalController struct {
 	// attitude: as read last nearing the hand-over (arrival_attitude.go).
 	attitude    arrivalAttitude
 	hasAttitude bool
+	// hadRoom: seen on its procedure with STAR to lose time on, before the
+	// final part; roomless: it came onto it with none (CanLoseTime). Both
+	// afresh with each new procedure.
+	hadRoom, roomless bool
 }
 
 const (

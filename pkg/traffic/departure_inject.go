@@ -346,7 +346,12 @@ func (c *TaxiController) onDepartureFrame(m taxiMonitor) {
 		}
 		c.reportGround(c.objectID, pos, hdg, now)
 		if c.objectID != 0 {
-			c.picture.ReportParked(c.objectID, c.state == TaxiSpawning || c.state == TaxiAwaitingPushback)
+			// Started up on a stand it taxis out of, not moved off it yet: as
+			// parked, taxiing traffic passing behind it as the stand is laid
+			// out (VECTOR.PRO #134, TNCM: WIA682 started on H1, kept there
+			// for WIA212's way in to H2, which then stood behind it).
+			onStand := c.state == TaxiAwaitingTaxi && c.facesOut() && (c.mover == nil || c.mover.Pose().Distance < 1)
+			c.picture.ReportParked(c.objectID, c.state == TaxiSpawning || c.state == TaxiAwaitingPushback || onStand)
 		}
 		if c.last.Position == (airport.LatLon{}) {
 			c.last.Position, c.last.Heading = pos, hdg // known from the first frame, before it moves
@@ -552,7 +557,13 @@ func (c *TaxiController) onDepartureFrame(m taxiMonitor) {
 		c.last.GivingWayTo, c.last.GiveWayHoldShort = c.givingWay, hs
 		c.emit(nil, true)
 	}
-	if by := map[bool]string{true: c.stoppedBy(pose)}[c.state == TaxiTaxiing]; by != c.last.StoppedBy {
+	by := map[bool]string{true: c.stoppedBy(pose)}[c.state == TaxiTaxiing]
+	if c.state != TaxiHoldingShort {
+		c.entryBy = 0
+	} else if c.entryBy != 0 {
+		by = fmt.Sprintf("traffic ahead #%d", c.entryBy) // its way onto the runway
+	}
+	if by != c.last.StoppedBy {
 		c.last.StoppedBy = by
 		c.emit(nil, true)
 	}
@@ -628,7 +639,7 @@ func (c *TaxiController) onDepartureFrame(m taxiMonitor) {
 		// Cleared for take-off on the way: no stop at the holding point, on
 		// into the line-up at its speed (traffic ahead still stops it: the
 		// mover keeps its gap).
-		if c.takeoffCleared && c.lineUpHeld == "" && !c.hasPad && c.runwayGate(true) && c.mover.Path().Length()-pose.Distance <= rollOnMeters {
+		if c.takeoffCleared && c.lineUpHeld == "" && !c.hasPad && c.runwayGate(true) && c.mover.Path().Length()-pose.Distance <= rollOnMeters && c.entryTraffic(now) == 0 {
 			c.holdingCrossing = false
 			c.startLineUp()
 			return
@@ -650,6 +661,12 @@ func (c *TaxiController) onDepartureFrame(m taxiMonitor) {
 		}
 	case TaxiHoldingShort:
 		if !c.holdingCrossing && c.lineUpHeld == "" && c.runwayGate(c.lineUpCleared || c.takeoffCleared) {
+			// Not into one taxiing across its way on (VECTOR.PRO #134, TNCM:
+			// WIA682 lined up into WIA212 taxiing past its holding point on
+			// H, 1-3 m apart): it waits for that one to be by.
+			if c.entryBy = c.entryTraffic(now); c.entryBy != 0 {
+				break
+			}
 			c.startLineUp()
 			return
 		}
@@ -2322,18 +2339,28 @@ func (c *TaxiController) ClearToTaxi() {
 
 // LineUpLeft is how long an injected departure still takes to line up: at
 // the holding point of its departure runway its whole way on (the entry
-// and the alignment; backtracking, the backtrack too, backtrackLeft), lining up what is left of it, at LineUpSpeedKts and
-// lineUpStartIn to move off; 0 when neither or not known (the tower then
-// takes RunwayControllerOptions.LineUpTime). The entries differ a lot
-// (offline LKPR: 66–83 s from the clearance to the roll at the
-// threshold, the tower counting 30 s).
+// and the alignment; backtracking, the backtrack too, backtrackLeft), at
+// LineUpSpeedKts and lineUpStartIn to move off; lining up, what is left of
+// its line-up path as its mover flies it (GroundMover.TimeTo: its speed
+// now, the path's speeds and turns); 0 when neither or not known (the
+// tower then takes RunwayControllerOptions.LineUpTime). The entries
+// differ a lot (offline LKPR: 66–83 s from the clearance to the roll at
+// the threshold, the tower counting 30 s). Lining up, what was left at
+// LineUpSpeedKts came short by a third in the turn at the end of a
+// backtrack (LOWI 26: 38 s told, 45 s flown) and the tower cleared a
+// take-off it could not roll before the arrival (VECTOR.PRO #134 a).
 func (c *TaxiController) LineUpLeft() time.Duration {
 	c.mu.Lock()
+	if c.state == TaxiLiningUp && c.mover != nil && c.alignDist > 0 {
+		// Lined up where the state machine says so (TaxiLiningUp); flown
+		// on a copy, outside the lock (a few ms).
+		mv, at := *c.mover, c.alignDist-0.5
+		c.mu.Unlock()
+		return mv.TimeTo(at, lineUpForecastMax)
+	}
 	defer c.mu.Unlock()
 	var m float64
 	switch {
-	case c.state == TaxiLiningUp && c.mover != nil && c.alignDist > 0:
-		m = math.Max(0, c.alignDist-c.mover.Pose().Distance)
 	case c.state == TaxiHoldingShort && c.last.HoldingShortOf == c.runway.Name() && c.mover != nil && c.route != nil && len(c.route.Nodes) > 0 && !c.Backtracks():
 		pose := c.mover.Pose()
 		pts := append([]airport.LatLon{NoseGear(pose.Position, pose.Heading, c.profile())}, c.entryPath()...)
@@ -2350,8 +2377,176 @@ func (c *TaxiController) LineUpLeft() time.Duration {
 	return time.Duration(m / (LineUpSpeedKts * knot) * float64(time.Second))
 }
 
+// entryTraffic is the aircraft standing or taxiing in the departure's way
+// from its holding point onto the runway and aligned (entryPath), as the
+// ground picture has it, 0 none: it does not start its line-up into it.
+// Not one stopped behind it (that one waits for it to go). c.mu held.
+func (c *TaxiController) entryTraffic(now time.Time) uint32 {
+	if c.picture == nil || c.mover == nil || c.route == nil || len(c.route.Nodes) == 0 {
+		return 0
+	}
+	pose, prof := c.mover.Pose(), c.profile()
+	pts := append([]airport.LatLon{NoseGear(pose.Position, pose.Heading, prof)}, c.entryPath()...)
+	along := math.Max(0, alongHeading(c.end.Threshold, c.end.Heading, pts[len(pts)-1]))
+	along = math.Max(along, c.end.TakeoffStartM)
+	pts = append(pts, offsetHeading(c.end.Threshold, c.end.Heading, along+LineUpAlignMeters))
+	path, err := NewGroundPath(pts, prof)
+	if err != nil {
+		return 0
+	}
+	body, who := c.picture.blocking(c.objectID, path, 0, path.Length(), c.halfSpan(), now)
+	if math.IsInf(body, 1) || c.picture.Behind(who.id) == c.objectID {
+		return 0
+	}
+	return who.id
+}
+
+// LineUpAtHold is how long the departure's line-up takes from the holding
+// point its route ends at (the entry and the alignment; backtracking, the
+// backtrack too), as LineUpLeft counts it there; 0 no route yet.
+func (c *TaxiController) LineUpAtHold() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.route == nil || len(c.route.Points) == 0 || len(c.route.Nodes) == 0 {
+		return 0
+	}
+	if c.forecastKept(fcHasAtHold) {
+		return c.fcAtHold
+	}
+	at := c.route.Points[len(c.route.Points)-1]
+	var d time.Duration
+	if c.Backtracks() {
+		d = c.backtrackLeft(at)
+	} else {
+		pts := append([]airport.LatLon{at}, c.entryPath()...)
+		along := math.Max(0, alongHeading(c.end.Threshold, c.end.Heading, pts[len(pts)-1]))
+		along = math.Max(along, c.end.TakeoffStartM)
+		pts = append(pts, offsetHeading(c.end.Threshold, c.end.Heading, along+LineUpAlignMeters))
+		m := pathLen(pts) + lineUpStartIn.Seconds()*LineUpSpeedKts*knot
+		d = time.Duration(m / (LineUpSpeedKts * knot) * float64(time.Second))
+	}
+	c.fcAtHold, c.fcHas = d, c.fcHas|fcHasAtHold
+	return d
+}
+
+// forecastKey is what LineUpAtHold and RollToEnd before the roll are
+// forecast from: the route, the runway end and entry, and the line-up
+// once laid out (lining up or lined up, from its alignment), and the
+// take-off configuration chosen for the runway.
+type forecastKey struct {
+	route      *airport.Route
+	config     *TakeoffConfig
+	end, entry string
+	align      float64
+	lining     bool
+}
+
+const (
+	fcHasAtHold uint8 = 1 << iota
+	fcHasRoll
+)
+
+// forecastKept reports whether the forecast what (fcHasAtHold,
+// fcHasRoll) is kept for the plan as it is now; a new plan drops both.
+// c.mu held.
+func (c *TaxiController) forecastKept(what uint8) bool {
+	k := forecastKey{route: c.route, config: c.toConfig, end: c.end.Name, entry: c.req.Entry,
+		lining: (c.state == TaxiLiningUp || c.state == TaxiLinedUp) && c.mover != nil && c.alignDist > 0}
+	if k.lining {
+		k.align = c.alignDist
+	}
+	if k != c.fcKey {
+		c.fcKey, c.fcHas = k, 0
+	}
+	return c.fcHas&what != 0
+}
+
 // lineUpStartIn: a departure told to line up moves off this long after.
 const lineUpStartIn = 8 * time.Second
+
+// RollToEnd is how long the departure's take-off roll and climb-out take
+// until it is past the end of the runway in use (ICAO runway separation,
+// RunwayController.TakeoffArrival), as its take-off mover flies them:
+// rolling, from where it is (a copy of its mover); before that (on its
+// stand, taxiing, holding short, lining up, lined up), from its line-up
+// point from a standstill; 0 not known or past it.
+func (c *TaxiController) RollToEnd() time.Duration {
+	c.mu.Lock()
+	if c.runwayLength <= 0 {
+		c.mu.Unlock()
+		return 0
+	}
+	thr, hdg, length := c.end.Threshold, c.end.Heading, c.runwayLength
+	var m TakeoffMover
+	switch {
+	case c.state == TaxiDeparting && c.takeoff != nil:
+		m = *c.takeoff
+	case c.state == TaxiAwaitingPushback || c.state == TaxiAwaitingTaxi || c.state == TaxiTaxiing || c.state == TaxiHoldingShort || c.state == TaxiLiningUp || c.state == TaxiLinedUp:
+		if c.forecastKept(fcHasRoll) {
+			d := c.fcRoll
+			c.mu.Unlock()
+			return d
+		}
+		at, ok := c.lineUpPoint()
+		if !ok {
+			c.mu.Unlock()
+			return 0
+		}
+		m = *NewTakeoffMover(at, hdg, 0, c.takeoffProfile())
+	default:
+		c.mu.Unlock()
+		return 0
+	}
+	rolling := c.state == TaxiDeparting
+	key := c.fcKey
+	c.mu.Unlock()
+	left := length - math.Max(0, alongHeading(thr, hdg, m.start))
+	const dt = 0.1
+	var t time.Duration
+	for m.x < left && t < rollToEndMax {
+		m.Step(dt)
+		t += time.Duration(dt * float64(time.Second))
+	}
+	if m.x < left {
+		t = rollToEndMax
+	}
+	if !rolling {
+		c.mu.Lock()
+		if c.fcKey == key { // the plan it was forecast on still
+			c.fcRoll, c.fcHas = t, c.fcHas|fcHasRoll
+		}
+		c.mu.Unlock()
+	}
+	return t
+}
+
+// rollToEndMax: RollToEnd forecasts no further ahead.
+const rollToEndMax = 5 * time.Minute
+
+// lineUpPoint is where the departure's take-off roll will start: lining up
+// or lined up, the end of its alignment; before, abeam its way on (its
+// entry) aligned, as startLineUp lays it out, or for one that backtracks
+// at its threshold's take-off start aligned. c.mu held.
+func (c *TaxiController) lineUpPoint() (airport.LatLon, bool) {
+	thr, hdg := c.end.Threshold, c.end.Heading
+	if (c.state == TaxiLiningUp || c.state == TaxiLinedUp) && c.mover != nil && c.alignDist > 0 {
+		return c.mover.Path().PointAt(c.alignDist), true
+	}
+	if c.route == nil || len(c.route.Nodes) == 0 {
+		return airport.LatLon{}, false
+	}
+	along := math.Max(0, c.end.TakeoffStartM)
+	if !c.Backtracks() {
+		if entry := c.entryPath(); len(entry) > 0 {
+			along = math.Max(along, alongHeading(thr, hdg, entry[len(entry)-1]))
+		}
+	}
+	return offsetHeading(thr, hdg, along+LineUpAlignMeters), true
+}
+
+// lineUpForecastMax: LineUpLeft forecasts a line-up no further ahead (a
+// mover stopped short of its line-up point by itself never gets there).
+const lineUpForecastMax = 10 * time.Minute
 
 // ClearToLineUp clears an injected departure holding short of the
 // departure runway to line up and wait.

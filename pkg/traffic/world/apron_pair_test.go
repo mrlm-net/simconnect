@@ -3,6 +3,7 @@ package world
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,13 +14,22 @@ import (
 
 const pairModel = "FSLTL_A320_LYX"
 
-// pairDep is a departure waiting with its way out.
+// pairDep is a departure waiting with its way out (pushed: awaiting taxi).
 type pairDep struct {
 	passDep
-	route *airport.Route
+	route  *airport.Route
+	pushed bool
 }
 
 func (d *pairDep) Route() *airport.Route { return d.route }
+func (d *pairDep) FacesOut() bool        { return false }
+
+func (d *pairDep) State() traffic.TaxiState {
+	if d.pushed {
+		return traffic.TaxiAwaitingTaxi
+	}
+	return d.passDep.State()
+}
 
 func offBy(p airport.LatLon, hdg, m float64) airport.LatLon {
 	lat, lon := calc.DisplaceByHeading(p.Lat, p.Lon, hdg, m)
@@ -292,5 +302,279 @@ func TestWayInClearOfApron(t *testing.T) {
 				t.Errorf("waits for the runway %v, want %v", got, tc.round)
 			}
 		})
+	}
+}
+
+// TestPairedArrivalStoppedBehind (VECTOR.PRO #134 b): a departure standing
+// in a landed backtracking arrival's way in is held for it, until that
+// arrival stands stopped behind it on the ground: then it goes first, and
+// stays first. Before, at LOWI BAW406 was held "landing traffic to pass:
+// AFR1802" with AFR1802 stopped behind it, both until cancelled.
+func TestPairedArrivalStoppedBehind(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	arr, dep := pairOf(cc, g, traffic.ArrivalTaxiing, inAlong(t, g, stand, true), 0, stand, lane)
+	arr.objectID, dep.objectID = 11, 12
+	arr.view.Position = offBy(stand, 90, 300)
+	if o, _ := dep.pairedArrival(); o != arr {
+		t.Fatalf("in its way, the arrival taxiing in: not held for it")
+	}
+	cc.world = traffic.NewTrafficPicture(traffic.PictureOptions{})
+	gp := cc.world.Ground("LKPR")
+	now := time.Now()
+	gp.Report(11, arr.view.Position, 270, traffic.MotionProfileFor(pairModel), now)
+	gp.Report(12, stand, 0, traffic.MotionProfileFor(pairModel), now)
+	gp.ReportBehind(11, 12)
+	if o, _ := dep.pairedArrival(); o != nil {
+		t.Errorf("the arrival stopped behind it: held for %s", o.Tail)
+	}
+	gp.ReportBehind(11, 0)
+	if o, _ := dep.pairedArrival(); o != nil {
+		t.Errorf("first once: held for %s again", o.Tail)
+	}
+}
+
+// TestHoldPointOnWayIn (VECTOR.PRO #134, TNCM H): a departure whose
+// holding point lies on an arrival's way in is held on its stand (or
+// where pushed) while that arrival comes or is landed, named in
+// departHeld; not for one whose way in runs elsewhere, nor one still far
+// out on its approach. Before, WIA682 was sent to H's holding point with
+// WIA212's only way in to H2 passing it.
+func TestHoldPointOnWayIn(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	hold := offBy(lane, 90, 300) // the end of the departure's route (pairOf)
+	// Its way in through the holding point from the far side, clear of the
+	// stand (inAlong: 400 m east to 300 m west of mid, westwards).
+	for _, tc := range []struct {
+		name  string
+		state traffic.ArrivalState
+		out   float64
+		mid   airport.LatLon
+		held  bool
+	}{
+		{"taxiing in through its holding point", traffic.ArrivalTaxiing, 0, hold, true},
+		{"rolling out, its way in through it", traffic.ArrivalRollout, 0, hold, true},
+		{"on a short final, its way in through it", traffic.ArrivalApproaching, 3000, hold, true},
+		{"far out on its approach", traffic.ArrivalApproaching, 200000, hold, false},
+		{"its way in elsewhere", traffic.ArrivalTaxiing, 0, offBy(hold, 0, 1500), false},
+		{"parked", traffic.ArrivalParked, 0, hold, false},
+		{"its way in past where it stands too", traffic.ArrivalTaxiing, 0, hold, false},
+		{"its way in past where it is parked", traffic.ArrivalTaxiing, 0, hold, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := inAlong(t, g, tc.mid, true)
+			plan.Backtrack = false
+			arr, dep := pairOf(cc, g, tc.state, plan, tc.out, stand, lane)
+			if tc.state == traffic.ArrivalTaxiing {
+				arr.view.Position = plan.Route.Points[0]
+			}
+			if strings.HasPrefix(tc.name, "its way in past where it") {
+				dep.view.Position = plan.Route.Points[1]
+				// Pushed onto that way already: it goes first; still parked
+				// there (TNCM H1, its start-up held): passed as parked, it stays.
+				dep.dep.(*pairDep).pushed = strings.HasSuffix(tc.name, "stands too")
+			}
+			dep.request = "taxi"
+			if got := dep.holdForWayIn("taxi"); got != tc.held {
+				t.Errorf("held %v, want %v", got, tc.held)
+			}
+			if tc.held && dep.view.DepartHeld != arr.Tail {
+				t.Errorf("departHeld %q, want %s", dep.view.DepartHeld, arr.Tail)
+			}
+			// When the arrival will be by, from the same forecasts: in the
+			// future.
+			if u := dep.view.DepartHeldUntil; tc.held && (u == nil || u.Before(cc.clock.Now())) {
+				t.Errorf("held: departHeldUntil %v", u)
+			} else if !tc.held && u != nil {
+				t.Errorf("not held: departHeldUntil %v", u)
+			}
+		})
+	}
+}
+
+// TestHoldPointOnlyWayIn (VECTOR.PRO #134): a departure is kept off its
+// holding point only for an arrival with no way in round it; one whose
+// exit leads to its stand another way too is planned round, and the
+// departure goes (TFFJ: departures kept on their stands 10 minutes and
+// more for arrivals that had another way in).
+func TestHoldPointOnlyWayIn(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	hold := offBy(lane, 90, 300)
+	plan := inAlong(t, g, hold, false) // the same way as its way out: not met head-on, through its holding point
+	plan.Backtrack = false
+	exits, err := g.RunwayExits("24")
+	if err != nil || len(exits) == 0 {
+		t.Fatal("no exit off 24")
+	}
+	plan.Exit = exits[0]
+	arr, dep := pairOf(cc, g, traffic.ArrivalTaxiing, plan, 0, stand, lane)
+	arr.view.Position = plan.Route.Points[0]
+	c22, _ := g.Layout.ParkingIndex("C22")
+	arr.stand = c22 // its exit has a way there clear of the point
+	dep.request = "taxi"
+	if dep.holdForWayIn("taxi") {
+		t.Errorf("a way in round its holding point: held for %s", dep.view.DepartHeld)
+	}
+}
+
+// faceOutDep is a departure started up on a stand it taxis out of.
+type faceOutDep struct{ pairDep }
+
+func (d *faceOutDep) State() traffic.TaxiState { return traffic.TaxiAwaitingTaxi }
+func (d *faceOutDep) FacesOut() bool           { return true }
+
+// TestHoldForArrivalOnItsWayOut (VECTOR.PRO #134, TNCM H): a departure
+// whose way out to its holding point runs along an arrival's way in the
+// other way is not released while the arrival would come along it within
+// the departure's own taxi there (a mover's drive of its route): held on
+// its stand, one started up on a stand it taxis out of too (passed as
+// parked). Before, at TNCM WIA682 taxied out along H as WIA212 came in by
+// it and lined up 1-14 m from it. One far out still goes.
+func TestHoldForArrivalOnItsWayOut(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	for _, tc := range []struct {
+		name    string
+		state   traffic.ArrivalState
+		out     float64
+		started bool
+		held    bool
+	}{
+		{"taxiing in along its way out", traffic.ArrivalTaxiing, 0, false, true},
+		{"taxiing in, it started up on its stand", traffic.ArrivalTaxiing, 0, true, true},
+		{"far out on its approach", traffic.ArrivalApproaching, 200000, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Its way in westwards along the lane, short of the departure's
+			// holding point (300 m east): met on the way only.
+			p := &traffic.ArrivalPlan{VacateIndex: 1, Route: &airport.Route{Points: []airport.LatLon{
+				offBy(lane, 90, 250), offBy(lane, 90, 150), lane, offBy(lane, 270, 300)}}}
+			_, end, _ := g.Layout.RunwayEnd("24")
+			p.End = end
+			arr, dep := pairOf(cc, g, tc.state, p, tc.out, stand, lane)
+			if tc.state == traffic.ArrivalTaxiing {
+				arr.view.Position = p.Route.Points[0]
+			}
+			if tc.started {
+				dep.dep = &faceOutDep{*dep.dep.(*pairDep)}
+			}
+			dep.request = "taxi"
+			if got := dep.holdForWayIn("taxi"); got != tc.held {
+				t.Errorf("held %v, want %v (departHeld %q)", got, tc.held, dep.view.DepartHeld)
+			}
+		})
+	}
+}
+
+// TestHoldForArrivalOnItsWayOutOnlyWayIn (VECTOR.PRO #134): the meeting
+// on the way out holds the departure only for an arrival with no way in
+// clear of that stretch; one whose exit leads to its stand round it is
+// kept apart as the two taxi (LKPR: KLM406 kept on its stand 10 minutes
+// for CSA1416, which had other ways in).
+func TestHoldForArrivalOnItsWayOutOnlyWayIn(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	p := &traffic.ArrivalPlan{VacateIndex: 1, Route: &airport.Route{Points: []airport.LatLon{
+		offBy(lane, 90, 250), offBy(lane, 90, 150), lane, offBy(lane, 270, 300)}}}
+	_, end, _ := g.Layout.RunwayEnd("24")
+	p.End = end
+	exits, err := g.RunwayExits("24")
+	if err != nil || len(exits) == 0 {
+		t.Fatal("no exit off 24")
+	}
+	p.Exit = exits[0]
+	arr, dep := pairOf(cc, g, traffic.ArrivalTaxiing, p, 0, stand, lane)
+	arr.view.Position = p.Route.Points[0]
+	c22, _ := g.Layout.ParkingIndex("C22")
+	arr.stand = c22 // its exit has a way there clear of the stretch
+	dep.request = "taxi"
+	if dep.holdForWayIn("taxi") {
+		t.Errorf("a way in round the stretch: held for %s", dep.view.DepartHeld)
+	}
+}
+
+// TestHoldForArrivalParkingAcross (VECTOR.PRO #134, TNCM H): a departure
+// is kept while a landed arrival swings onto its stand across the
+// departure's way out; not once it is parked. Before, at TNCM WIA682 was
+// let go as WIA212 swung onto H2 across its way out of H1, 8 m apart.
+func TestHoldForArrivalParkingAcross(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	across := offBy(lane, 90, 100)
+	for _, tc := range []struct {
+		state traffic.ArrivalState
+		held  bool
+	}{{traffic.ArrivalParking, true}, {traffic.ArrivalParked, false}} {
+		// Across its way out, northwards, clear of its holding point.
+		p := &traffic.ArrivalPlan{VacateIndex: 0, Route: &airport.Route{Points: []airport.LatLon{
+			offBy(across, 180, 100), across, offBy(across, 0, 100)}}}
+		_, end, _ := g.Layout.RunwayEnd("24")
+		p.End = end
+		arr, dep := pairOf(cc, g, tc.state, p, 0, stand, lane)
+		arr.view.Position = p.Route.Points[0]
+		dep.request = "taxi"
+		if got := dep.holdForWayIn("taxi"); got != tc.held {
+			t.Errorf("%v across its way out: held %v, want %v", tc.state, got, tc.held)
+		}
+	}
+}
+
+// TestHoldForArrivalTaxiingToCrossToItsStand (VECTOR.PRO #134, TNCM:
+// WIA682 let go as WIA212 taxied the last metres to H2, then swung across
+// its way out, 9 m apart): a departure waits for an arrival taxiing in
+// whose stand leg crosses its way out when, as their movers drive, the
+// arrival is due there before the departure is past; not for one so far
+// off the departure is past first.
+func TestHoldForArrivalTaxiingToCrossToItsStand(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	across := offBy(lane, 90, 100)
+	for _, tc := range []struct {
+		name string
+		from float64 // metres south of its way out
+		held bool
+	}{{"the last metres to its stand", 60, true}, {"far off", 3000, false}} {
+		p := &traffic.ArrivalPlan{VacateIndex: 0, Route: &airport.Route{Points: []airport.LatLon{
+			offBy(across, 180, tc.from), across, offBy(across, 0, 20)}}}
+		_, end, _ := g.Layout.RunwayEnd("24")
+		p.End = end
+		arr, dep := pairOf(cc, g, traffic.ArrivalTaxiing, p, 0, stand, lane)
+		dep.dep.(*pairDep).pushed = true
+		arr.view.Position = p.Route.Points[0]
+		dep.request = "taxi"
+		if got := dep.holdForWayIn("taxi"); got != tc.held {
+			t.Errorf("%s: held %v, want %v", tc.name, got, tc.held)
+		}
+	}
+}
+
+// TestHoldForArrivalParkingTillItStands (VECTOR.PRO #134, TNCM: WIA682
+// let go 0.6 s before WIA212 stood on H2, taxiing out of H1 9 m from it):
+// an arrival turning onto its stand across the departure's way out holds
+// it till it stands, though what is left of its swing no longer meets it.
+func TestHoldForArrivalParkingTillItStands(t *testing.T) {
+	cc, g := pairBed(t)
+	stand := g.Layout.Parking[0].Position
+	lane := offBy(stand, 0, 120)
+	across := offBy(lane, 90, 100)
+	p := &traffic.ArrivalPlan{VacateIndex: 0, Route: &airport.Route{Points: []airport.LatLon{
+		offBy(across, 180, 100), across, offBy(across, 0, 60), offBy(across, 0, 70)}}}
+	_, end, _ := g.Layout.RunwayEnd("24")
+	p.End = end
+	arr, dep := pairOf(cc, g, traffic.ArrivalParking, p, 0, stand, lane)
+	dep.dep.(*pairDep).pushed = true
+	arr.view.Position = p.Route.Points[3] // the last metres of its swing
+	dep.request = "taxi"
+	if !dep.holdForWayIn("taxi") {
+		t.Error("let go while it still turned onto its stand across its way out")
 	}
 }

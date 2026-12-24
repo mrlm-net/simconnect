@@ -145,6 +145,38 @@ type controlled struct {
 	// holding-point checks pass for a take-off clearance rolling through,
 	// or for a line-up behind the next arrival (rollThrough, #1568).
 	rollTakeoff, rollBehind atomic.Bool
+	// takeoffArr: holding short of its runway or lining up, the arrival a
+	// take-off given now would not be airborne ahead of, "" none (towers'
+	// takeoffArrivals, VECTOR.PRO #134 a).
+	takeoffArr atomic.Pointer[string]
+	// lineUpArr: holding short of its runway or taxiing up to it, the
+	// arrival a line-up given now would leave it lined up in the way of,
+	// "" none (VECTOR.PRO #134 a).
+	lineUpArr atomic.Pointer[string]
+	// arrHeldShown: the arrival showArrivalHeld put in view.DepartHeld,
+	// "" none (it.mu).
+	arrHeldShown string
+	// behindGiven: told to line up behind an arrival (towers' behind),
+	// as at the towers' last look.
+	behindGiven atomic.Bool
+	// behindTaken: another of ours is told to line up behind on its
+	// runway (towers' behind), as at the towers' last look.
+	behindTaken atomic.Bool
+	// wayInHeld: the arrival ground holds its push or taxi for, its way in
+	// passing its holding point (holdForWayIn), "" none (it.mu).
+	wayInHeld string
+	// wayInArr: the player's on its stand, the arrival whose way in passes
+	// its holding point while it would wait there, "" none (towers).
+	wayInArr atomic.Pointer[string]
+	// onlyWayIn: an arrival's onlyWayInPast searches, by exit and place
+	// (it.mu).
+	onlyWayIn map[string]wayInLook
+	// taxiFc: its route's taxi forecast (taxiForecast), seconds (it.mu).
+	taxiFc map[*airport.Route]float64
+	// driveFc: driveTime and passTime forecasts of holdPointArrival, by
+	// what, whose way and from where along it: a mover's drive stepped
+	// once, not every tick (worldtest TestNightStops 40 s to 388 s). it.mu.
+	driveFc map[driveKey]float64
 	// finished: its controller is done (view.Done), read without it.mu;
 	// doneAt when.
 	finished atomic.Bool
@@ -470,6 +502,10 @@ func vehicleView(kind string, id uint32, title string, state traffic.VehicleStat
 }
 
 type ControlView struct {
+	// startedOnStand: a departure started up and still on its stand
+	// (game.go standingOnStand); not served.
+	startedOnStand bool
+
 	ID int `json:"id"`
 	// ObjectID is its simulator object, the ID /api/traffic and the
 	// actuator's poses key it by; 0 (omitted) until the object exists.
@@ -534,6 +570,11 @@ type ControlView struct {
 	// #132 c).
 	LandHeld   string `json:"landHeld,omitempty"`
 	DepartHeld string `json:"departHeld,omitempty"`
+	// DepartHeldUntil: kept on its stand for an arriving aircraft
+	// (DepartHeld), when that one is expected by: at its exit, then its
+	// drive along its way in past where they meet, as the engine forecasts
+	// it; nil none.
+	DepartHeldUntil *time.Time `json:"departHeldUntil,omitempty"`
 	// Turnaround: a departure on its stand, where it is in the end of its
 	// turnaround: "boarding", "closing" (doors, bridge or stairs, ground
 	// equipment away), "ready" (the crew calls for its push); "" once the
@@ -717,6 +758,18 @@ type controlCenter struct {
 	// end rwy within lineUpArrivalNM, or (takeoff) anyone else on it (the
 	// tower), "" none; nil none.
 	arrivalLanding func(icao, rwy, cs string, takeoff bool) string
+	// departureArrival reports the arrival a take-off or line-up (action)
+	// given now to a departure could not go ahead of (the tower), "" none;
+	// nil none.
+	departureArrival func(it *controlled, action string) string
+	// takeoffNeed is how long before an arrival lands the tower must clear
+	// u's take-off from its holding point on icao's runway end rwy
+	// (RunwayController.TakeoffNeed); nil none.
+	takeoffNeed func(icao, rwy string, u traffic.RunwayUser) time.Duration
+	// takeoffBlocker is the arrival the tower would not let departure it
+	// go ahead of from its holding point, its line-up lineUpIn from now
+	// (RunwayController.TakeoffArrival), "" none; nil none.
+	takeoffBlocker func(it *controlled, lineUpIn time.Duration) string
 	// departureCleared reports a departure cleared to line up or take off,
 	// departuresAhead the departures to go before one (the tower); nil none.
 	departureCleared func(cs string) bool
@@ -2048,7 +2101,12 @@ func (it *controlled) update(ev TaxiOrArrival) {
 			it.heldShortAt = traffic.Now()
 		}
 		v.Position, v.Heading, v.GroundSpeed, v.Lights, v.OnGround = e.Position, e.Heading, e.GroundSpeed, e.Lights.String(), e.OnGround
-		if e.Err != nil {
+		// A stand service's own error (a bus that did not leave): logged,
+		// not the controller's to act on (VECTOR.PRO #134 d).
+		var service *traffic.ServiceError
+		if errors.As(e.Err, &service) {
+			it.cc.log.printf("%-6s %s: %v", v.Tail, v.Kind, e.Err)
+		} else if e.Err != nil {
 			v.Error = e.Err.Error()
 		}
 		v.Request = it.called
@@ -2071,6 +2129,14 @@ func (it *controlled) update(ev TaxiOrArrival) {
 		v.Actions = askedFor(departureActions(e.State, e.HoldingShortOf, it.dep), v.State, it.delivered, it.called)
 		if e.State == traffic.TaxiTaxiing {
 			v.Actions = it.rollThroughOffer(v.Actions)
+		}
+		switch e.State {
+		case traffic.TaxiHoldingShort, traffic.TaxiLiningUp, traffic.TaxiTaxiing:
+			v.Actions = it.takeoffOffer(v.Actions)
+		case traffic.TaxiAwaitingPushback, traffic.TaxiAwaitingTaxi:
+			if it.gates.Load() {
+				v.Actions = it.takeoffOffer(v.Actions)
+			}
 		}
 		if it.clearanceDue != nil {
 			v.Actions = append([]string{"clearance"}, v.Actions...)
@@ -3536,7 +3602,7 @@ func registerControl(mux *http.ServeMux, st *state) {
 			it.spoken[k] = true
 		}
 		// Any other clearance than the one held: that hold is over.
-		if action != "lineup" && action != "takeoff" {
+		if action != "lineup" && action != "takeoff" && action != "lineupbehind" {
 			it.departHeld, it.view.DepartHeld = "", ""
 		}
 		var m *traffic.TrafficManager
@@ -3586,7 +3652,7 @@ func registerControl(mux *http.ServeMux, st *state) {
 		switch action {
 		case "land":
 			heldBy = it.landHeld
-		case "lineup", "takeoff":
+		case "lineup", "takeoff", "lineupbehind":
 			heldBy = it.departHeld
 		}
 		if heldBy != "" {
@@ -3619,7 +3685,7 @@ func registerControl(mux *http.ServeMux, st *state) {
 		case "clearance", "handoff":
 			// Said by the exchange they start (live in the test: "Airfrans
 			// 1288, clearance" before the clearance itself).
-		case "lineup", "takeoff":
+		case "lineup", "takeoff", "lineupbehind":
 			// Not given, an arrival landing: "hold position" (#1688).
 			if heldBy != "" {
 				said := traffic.HoldPosition(it.Tail)

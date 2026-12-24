@@ -2,6 +2,7 @@ package traffic
 
 import (
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -165,8 +166,22 @@ func (c *TaxiController) updateStandService(v FuelService, st *standService, dt 
 		c.giveTraffic(v)
 		c.note(st.what, nil)
 		if err := v.Attach(pose); err != nil {
-			c.fuelErr(err)
-			c.fuelErr(v.Remove())
+			c.serviceErr(st.what, err)
+			c.serviceErr(st.what, v.Remove())
+			return
+		}
+		// Not sent when its drive in from the depot ends no sooner than it
+		// must leave: it would come for nothing, still driving in at the
+		// push, and be removed then (VECTOR.PRO #134 d: LFPG H9, EZY1053's
+		// stairs and bus 5.4 km from their depot, at the door after the
+		// push was due). Back to the fleet (Done).
+		if a, ok := v.(interface {
+			ArriveIn(time.Duration) time.Duration
+		}); ok && now.Before(leaveBy) {
+			if in := a.ArriveIn(leaveBy.Sub(now)); !now.Add(in).Before(leaveBy) {
+				c.serviceErr(st.what, fmt.Errorf("not sent: its drive in from the depot takes %s or more, due away in %s", in.Round(time.Second), leaveBy.Sub(now).Round(time.Second)))
+				c.serviceErr(st.what, v.Remove())
+			}
 		}
 		return
 	}
@@ -175,7 +190,7 @@ func (c *TaxiController) updateStandService(v FuelService, st *standService, dt 
 	}
 	leave := c.state != TaxiAwaitingPushback || c.pushCleared || !c.pushAt.IsZero() || !now.Before(leaveBy) ||
 		st.stay > 0 && !st.arrivedAt.IsZero() && !now.Before(st.arrivedAt.Add(st.stay))
-	c.fuelErr(v.Update(pose, leave, dt))
+	c.serviceErr(st.what, v.Update(pose, leave, dt))
 }
 
 // takeService reserves the service's vehicle from the fleet.
@@ -223,8 +238,8 @@ func (c *TaxiController) stairsClear() bool {
 			clear = false
 			continue
 		}
-		c.fuelErr(errors.New("the " + st.what + " did not leave: removed"))
-		c.fuelErr(v.Remove())
+		c.serviceErr(st.what, errors.New("did not leave: removed"))
+		c.serviceErr(st.what, v.Remove())
 	}
 	return clear
 }

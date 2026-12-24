@@ -389,3 +389,55 @@ func TestReachFirstOnlyForItsPoint(t *testing.T) {
 		t.Error("a dog-leg's apex first: still held to reach it")
 	}
 }
+
+// TestChangeEntryRefusedWithNoWayFromHere (VECTOR.PRO #134): pushed back
+// and waiting for its taxi where no taxiway leads from (TNCM: WIA1675,
+// pushed onto the apron), an intersection the crew asks for is refused and
+// the plan it had kept. Before, the change was taken ("crew: intersection
+// B given") and the departure failed as it started to taxi: "no route:
+// not on a taxiway to re-plan from".
+func TestChangeEntryRefusedWithNoWayFromHere(t *testing.T) {
+	g := lkprGraph(t)
+	entries, err := g.RunwayEntries("24")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var named string
+	for _, e := range entries[1:] {
+		if e.Taxiway != "" {
+			named = e.Taxiway
+			break
+		}
+	}
+	ctl, _, run, _ := injectedDeparture(t, TaxiRequest{HoldForClearances: true, RollingTakeoffChance: -1})
+	go func() {
+		for range ctl.Events() {
+		}
+	}()
+	if !run(TaxiAwaitingPushback, 60*300) {
+		t.Fatalf("state %v", ctl.State())
+	}
+	ctl.ClearPushback()
+	if !run(TaxiAwaitingTaxi, 60*900) {
+		t.Fatalf("never waited for the taxi: %v", ctl.State())
+	}
+	// Where it stands, no taxiway within reach.
+	ctl.mu.Lock()
+	off := offsetHeading(ctl.mover.Pose().Position, 0, 3000)
+	path, err := NewGroundPath([]airport.LatLon{off, offsetHeading(off, 0, 20)}, ctl.profile())
+	if err != nil {
+		ctl.mu.Unlock()
+		t.Fatal(err)
+	}
+	ctl.mover = NewGroundMoverFrom(path, ctl.profile(), 0, 0)
+	before, entry := ctl.route, ctl.req.Entry
+	ctl.mu.Unlock()
+	if err := ctl.ChangeEntry(named); err == nil {
+		t.Fatalf("intersection %s taken with no way there from where it stands", named)
+	}
+	ctl.mu.Lock()
+	defer ctl.mu.Unlock()
+	if ctl.route != before || ctl.req.Entry != entry || ctl.state != TaxiAwaitingTaxi {
+		t.Errorf("refused, yet changed: entry %q (was %q), state %v", ctl.req.Entry, entry, ctl.state)
+	}
+}

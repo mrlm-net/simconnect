@@ -89,6 +89,11 @@ type RunwayUser struct {
 	// takes to line up (TaxiController.LineUpLeft); 0 not known: LineUpTime
 	// from the holding point, half of it lining up.
 	LineUpIn time.Duration
+	// RollToEnd: a departure, how long its take-off roll and climb-out take
+	// from its line-up point (rolling: from where it is) until it is past
+	// the end of the runway in use, as its own take-off mover flies it
+	// (TaxiController.RollToEnd); 0 not known (RunwayOccupancyIn then).
+	RollToEnd time.Duration
 }
 
 // DefaultClearToLandNM is RunwayControllerOptions.ClearToLandNM unset.
@@ -288,6 +293,142 @@ func (r *RunwayController) lineUpFrom(u RunwayUser) time.Duration {
 	return max(u.LineUpIn, r.opts.LineUpTime)
 }
 
+// arrivalBefore is the arrival of users on a final inside minNM, else the
+// next to land (RunwayUser.LandsIn) if it lands before occ from now and
+// the landing margin have run: its call sign and why; "" none.
+func (r *RunwayController) arrivalBefore(users []RunwayUser, occ time.Duration, minNM float64) (string, string) {
+	for _, u := range users {
+		if u.Phase == RunwayFinal && u.DistanceNM < minNM {
+			return u.Callsign, fmt.Sprintf("%s on a %.1f NM final", u.Callsign, u.DistanceNM)
+		}
+	}
+	next, at := -1, math.Inf(1)
+	for i, u := range users {
+		if u.Phase != RunwayFinal {
+			continue
+		}
+		if t := u.LandsIn().Seconds(); t < at {
+			next, at = i, t
+		}
+	}
+	if next < 0 {
+		return "", ""
+	}
+	a := users[next]
+	if at*float64(time.Second) < float64(occ+r.landMargin(&a)) {
+		return a.Callsign, fmt.Sprintf("%s lands in %s", a.Callsign, time.Duration(at*float64(time.Second)).Round(time.Second))
+	}
+	return "", ""
+}
+
+// The one rule for a departure ahead of an arrival on the same runway,
+// for the tower's own clearances and the player's: ICAO runway separation,
+// Doc 4444 (PANS-ATM): a landing aircraft does not cross the runway
+// threshold until the preceding departing aircraft has crossed the end of
+// the runway in use or started a turn (paragraph in chapter 7, control of
+// arriving aircraft; its number was not confirmed against the primary
+// text). The departure is forecast past the runway end from its own
+// movers (RunwayUser.LineUpIn, RollToEnd: its line-up, then its take-off
+// roll and climb-out as its take-off mover flies them), the arrival at the
+// threshold as the tower times it (RunwayUser.LandsIn). Before, the tower
+// asked for the departure airborne (RunwayOccupancyIn) and a landing margin
+// after it (Margin, at least LandingClearanceNM flown) besides, and kept
+// arrivals outside entry distances (MinArrivalNM, ClearToLandNM backtracking,
+// MinArrivalLinedUpNM lined up): the user's decision (2026-12-22) is ICAO's
+// rule alone, for both.
+
+// rollToEnd is how long u's roll and climb-out take until it is past the
+// runway end: its own forecast, else its time on the runway.
+func (r *RunwayController) rollToEnd(u RunwayUser) time.Duration {
+	if u.RollToEnd > 0 {
+		return u.RollToEnd
+	}
+	return RunwayOccupancyIn(u.Wake, false, r.opts.Surface)
+}
+
+// pastEndBefore is the arrival of users (u left out) that would cross the
+// threshold before u, its roll starting start from now, is past the end of
+// the runway in use (the ICAO rule above): its call sign and why; "" none.
+func (r *RunwayController) pastEndBefore(users []RunwayUser, u RunwayUser, start time.Duration) (string, string) {
+	end := start + r.rollToEnd(u)
+	best, at := "", time.Duration(math.MaxInt64)
+	for _, a := range users {
+		if a.Phase != RunwayFinal || a.Callsign == u.Callsign {
+			continue
+		}
+		if t := a.LandsIn(); t < end && t < at {
+			best, at = a.Callsign, t
+		}
+	}
+	if best == "" {
+		return "", ""
+	}
+	return best, fmt.Sprintf("%s lands in %s", best, at.Round(time.Second))
+}
+
+// TakeoffArrival is the arrival a take-off given now to u, holding short
+// of its runway or lining up (LiningUp) and ours, would not be airborne
+// ahead of by the rule the tower clears its own take-offs with (Decide):
+// the call, the line-up still to come (LineUpIn; the tower's LineUpTime
+// from the holding point when longer), the roll and the landing margin;
+// or one already inside the distance it may enter the runway with. Its
+// call sign and why; "" none, and none for u lined up (in a landing's way
+// already: the take-off only clears it). A take-off the tower would not
+// give is not the player's either (VECTOR.PRO #134 a: LKPR TVS1292 cleared
+// for take-off as it began to line up, its roll 56 s later, with CSA1416,
+// cleared to land, about 57 s out; CSA1416 went around).
+func (r *RunwayController) TakeoffArrival(users []RunwayUser, u RunwayUser) (string, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var lineUp time.Duration
+	switch {
+	case u.Phase == RunwayHoldingShort && !u.Crossing:
+		lineUp = r.lineUpFrom(u)
+	case u.Phase == RunwayLinedUp && u.LiningUp:
+		lineUp = r.liningUpLeft(u)
+	default:
+		return "", ""
+	}
+	start := takeoffSaidIn + lineUp
+	if u.LineUpIn == 0 {
+		start += lineUpGoSlack
+	}
+	return r.pastEndBefore(users, u, start)
+}
+
+// TakeoffNeed is how long before an arrival lands a take-off of u from
+// its holding point must be given, by the rule the tower clears its own
+// with (Decide, TakeoffArrival): the call, its line-up (LineUpIn, at least
+// LineUpTime), the roll and the landing margin.
+func (r *RunwayController) TakeoffNeed(u RunwayUser) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	need := takeoffSaidIn + r.lineUpFrom(u) + r.rollToEnd(u)
+	if u.LineUpIn == 0 {
+		need += lineUpGoSlack
+	}
+	return need
+}
+
+// LineUpArrival is the arrival a line-up given now to u, ours holding
+// short of its runway (or taxiing up to it, its taxi in LineUpIn), would
+// leave it lined up in the way of, by the rule the tower lines up its own
+// with (Decide, "line up and wait"): lined up after its line-up (LineUpIn,
+// at least LineUpWaitTime), it still rolls, is airborne and clear by the
+// margins before the arrival lands; or one already inside the distance it
+// may enter the runway with. Its call sign and why; "" none. A line-up the
+// tower would not give is not the player's either (VECTOR.PRO #134 a:
+// LKPR TVS1292 told to line up with CSA1416, cleared to land, about 115 s
+// out; still lining up at CSA1416's decision point, which went around).
+func (r *RunwayController) LineUpArrival(users []RunwayUser, u RunwayUser) (string, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if u.Phase != RunwayHoldingShort || u.Crossing {
+		return "", ""
+	}
+	return r.pastEndBefore(users, u, takeoffSaidIn+max(r.opts.LineUpWaitTime, u.LineUpIn))
+}
+
 // RunwayController clears the users of one runway.
 type RunwayController struct {
 	opts RunwayControllerOptions
@@ -297,7 +438,7 @@ type RunwayController struct {
 	lastAt  time.Time
 	queue   map[string]time.Time // when each departure started waiting
 	// granted: departures lined up and cleared for take-off at the last
-	// decision; kept down to grantedArrivalNM.
+	// decision.
 	granted map[string]bool
 	// wayIn: each departure's way in, how far down the runway (m), from its
 	// holding point; kept through its roll (LineUpAhead).
@@ -323,13 +464,6 @@ const RollAccelMS2 = 2.0
 // different ones (an intersection ahead of the threshold).
 const wayInApartM = 150.0
 
-// grantedArrivalNM: a take-off already granted to one lined up stands with
-// the next arrival this close, the time rule (its roll and the margin)
-// kept. Withdrawn at MinArrivalLinedUpNM while the frequency was busy, it
-// left the departure on the runway (live, LKPR: AUA511 granted, the call
-// not yet said, KLM1683 came inside 3 NM and went around).
-const grantedArrivalNM = 2.0
-
 // grantedSlack: a take-off granted already keeps its time rule this much
 // short, so a decision a second later does not withdraw it.
 const grantedSlack = 15 * time.Second
@@ -342,8 +476,8 @@ func (r *RunwayController) behindRoom(next float64, first RunwayUser, then float
 	// Lined up once the first is off the runway and its own line-up is done
 	// (live, TVS158 took 84 s and QTR1788 behind had to go around).
 	free := max(RunwayOccupancyIn(first.Wake, true, r.opts.Surface), r.opts.LineUpWaitTime)
-	need := next + (free + takeoffSaidIn + RunwayOccupancyIn(u.Wake, false, r.opts.Surface) + r.landMargin(nil)).Seconds()
-	return then >= need
+	need := next + (free + takeoffSaidIn + r.rollToEnd(u)).Seconds()
+	return then >= need // past the runway end before the second's threshold (the ICAO rule)
 }
 
 // BehindRoom is behindRoom for the map: whether departure u, lined up
@@ -360,7 +494,7 @@ func (r *RunwayController) BehindRoom(first RunwayUser, then time.Duration, u Ru
 // is not landing, so no landing roll of it to wait out (live, KLM1616
 // cleared behind the departing 737, then told to hold position).
 func (r *RunwayController) LineUpRoom(then time.Duration, u RunwayUser) bool {
-	return then >= takeoffSaidIn+r.opts.LineUpTime+RunwayOccupancyIn(u.Wake, false, r.opts.Surface)+r.landMargin(nil)
+	return then >= takeoffSaidIn+r.opts.LineUpTime+r.rollToEnd(u) // the ICAO rule
 }
 
 // NewRunwayController creates the controller of one runway.
@@ -422,6 +556,7 @@ func (r *RunwayController) Decide(now time.Time, users []RunwayUser) RunwayClear
 	along := map[string]float64{}
 	rollingDep := "" // ours on its take-off roll
 	rollingKts := 0.0
+	var rollingUser RunwayUser
 	var onRunway []string
 	nextArr, nextArrName := math.Inf(1), ""
 	var nextArrUser RunwayUser
@@ -437,7 +572,7 @@ func (r *RunwayController) Decide(now time.Time, users []RunwayUser) RunwayClear
 			occupied = u.Callsign
 			onRunway = append(onRunway, u.Callsign)
 			if !u.Arrival && !u.Crossing && !u.Other && !u.Host {
-				rollingDep, rollingKts = u.Callsign, u.GroundKts
+				rollingDep, rollingKts, rollingUser = u.Callsign, u.GroundKts, u
 				along[u.Callsign] = u.AlongM // how far down the runway it rolls now
 			}
 			if !u.Arrival && !u.Crossing && (r.lastDep == nil || r.lastDep.Callsign != u.Callsign) {
@@ -489,28 +624,18 @@ func (r *RunwayController) Decide(now time.Time, users []RunwayUser) RunwayClear
 			delete(r.wayIn, cs)
 		}
 	}
-	// entryNM: how close an arrival may be for u to enter the runway from
-	// its holding point. One that backtracks to its threshold is on the
-	// landing path all the way: not with an arrival inside the landing
-	// clearance's window (ClearToLandNM, #1680).
-	entryNM := func(u RunwayUser) float64 {
-		if u.Backtracks && !u.Arrival {
-			return max(r.opts.MinArrivalNM, r.opts.ClearToLandNM)
-		}
-		return r.opts.MinArrivalNM
-	}
 	// The next arrival lands after occ and the margin, and is not inside
-	// MinArrivalNM.
+	// minNM (a crossing).
 	arrivalClear := func(occ time.Duration, minNM float64) string {
-		for _, u := range users {
-			if u.Phase == RunwayFinal && u.DistanceNM < minNM {
-				return fmt.Sprintf("%s on a %.1f NM final", u.Callsign, u.DistanceNM)
-			}
-		}
-		if nextArr*float64(time.Second) < float64(occ+r.landMargin(&nextArrUser)) {
-			return fmt.Sprintf("%s lands in %s", nextArrName, time.Duration(nextArr*float64(time.Second)).Round(time.Second))
-		}
-		return ""
+		_, why := r.arrivalBefore(users, occ, minNM)
+		return why
+	}
+	// endClear: departure u, its roll starting start from now, is past the
+	// runway end before the next arrival crosses the threshold (the ICAO
+	// rule, pastEndBefore).
+	endClear := func(u RunwayUser, start time.Duration) bool {
+		who, _ := r.pastEndBefore(users, u, start)
+		return who == ""
 	}
 	// intervalAfter is how long u waits behind ahead, a departure on the
 	// runway: what is left of it once ahead rolls, all of it before (live,
@@ -633,25 +758,19 @@ func (r *RunwayController) Decide(now time.Time, users []RunwayUser) RunwayClear
 		if why := interval(u); why != "" {
 			return why
 		}
-		minNM := entryNM(u)
-		need := takeoffSaidIn + lineUp + RunwayOccupancyIn(u.Wake, false, r.opts.Surface)
+		start := takeoffSaidIn + lineUp
 		if lineUp > 0 && u.LineUpIn == 0 {
-			need += lineUpGoSlack
-		}
-		if lineUp == 0 {
-			minNM = r.opts.MinArrivalLinedUpNM // lined up: the time rule does the rest
-			if prevGranted[u.Callsign] {
-				minNM = min(minNM, grantedArrivalNM)
-			}
+			start += lineUpGoSlack
 		}
 		// Granted already: it stands a second later, not withdrawn as the
 		// arrival's time crosses the limit while the call waits for the
 		// frequency (live, LKPR: TVS850 "line up and take off" withdrawn
 		// with the arrival 2m14s out, a second inside its need).
 		if prevGranted[u.Callsign] {
-			need -= grantedSlack
+			start -= grantedSlack
 		}
-		return arrivalClear(need, minNM)
+		_, why := r.pastEndBefore(users, u, start) // the ICAO rule
+		return why
 	}
 
 	out.NextArrival = nextArrName
@@ -678,7 +797,12 @@ func (r *RunwayController) Decide(now time.Time, users []RunwayUser) RunwayClear
 	// The next arrival, near enough, with the runway free: cleared to land.
 	// Free means nobody on it, a departure on its roll included (no
 	// reduced runway separation): it is cleared once that one is airborne.
-	if nextArrName != "" && !nextArrUser.Other && nextArrUser.Established && occupied == "" && nextArrUser.DistanceNM <= r.opts.ClearToLandNM && !landingBlocked(nextArrUser) {
+	// Or with ours alone on it, on its take-off roll and past the runway
+	// end before the arrival crosses the threshold, as its own take-off
+	// mover forecasts it (the ICAO rule above): it will be clear. Waiting
+	// for it airborne, the arrival came to its decision point uncleared.
+	free := occupied == "" || len(onRunway) == 1 && onRunway[0] == rollingDep && rollingUser.RollToEnd > 0 && rollingUser.RollToEnd < nextArrUser.LandsIn()
+	if nextArrName != "" && !nextArrUser.Other && nextArrUser.Established && free && nextArrUser.DistanceNM <= r.opts.ClearToLandNM && !landingBlocked(nextArrUser) {
 		out.Land = append(out.Land, nextArrName)
 	}
 
@@ -783,7 +907,7 @@ func (r *RunwayController) Decide(now time.Time, users []RunwayUser) RunwayClear
 				len(ourLinedUp) == 1 && ourLinedUp[0].Callsign == occupied && !ourLinedUp[0].LiningUp &&
 				occ > u.AlongM+IntersectionPassed(u.Callsign) &&
 				departureBlocked(u, intervalAfter(occupied, u)+r.opts.LineUpTime+RunwayOccupancyIn(u.Wake, false, r.opts.Surface)+takeoffSaidIn) == "" &&
-				arrivalClear(intervalAfter(occupied, u)+r.opts.LineUpTime+RunwayOccupancyIn(u.Wake, false, r.opts.Surface)+takeoffSaidIn+r.opts.Margin, entryNM(u)) == "" {
+				endClear(u, intervalAfter(occupied, u)+r.opts.LineUpTime+takeoffSaidIn) {
 				out.LineUpBehindDeparting[u.Callsign] = occupied
 				out.LineUpAhead[u.Callsign] = true // down the runway past its way in
 				out.Waiting[u.Callsign] = occupied + " departing ahead"
@@ -801,7 +925,7 @@ func (r *RunwayController) Decide(now time.Time, users []RunwayUser) RunwayClear
 				// Its line-up starts once the one rolling has passed its way in
 				// (live, OKSZG at B waited 31 s for CSA813, lined up 75 s, and
 				// CSA236 was sent around).
-				arrivalClear(max(intervalAfter(rollingDep, u), RollPastIn(u.AlongM+IntersectionPassed(u.Callsign)-along[rollingDep], rollingKts)+r.opts.LineUpTime)+RunwayOccupancyIn(u.Wake, false, r.opts.Surface)+takeoffSaidIn+r.opts.Margin, entryNM(u)) == "" {
+				endClear(u, max(intervalAfter(rollingDep, u), RollPastIn(u.AlongM+IntersectionPassed(u.Callsign)-along[rollingDep], rollingKts)+r.opts.LineUpTime)+takeoffSaidIn) {
 				out.LineUpBehindDeparting[u.Callsign] = rollingDep
 				// In down the runway from an intersection ahead of this one's
 				// way in, or past it already (at the threshold too): it never
@@ -840,7 +964,7 @@ func (r *RunwayController) Decide(now time.Time, users []RunwayUser) RunwayClear
 		// threshold, VECTOR.PRO #132 a, c: lined up short of it, it could not
 		// go before the arrival and the arrival could not be cleared).
 		case departureBlocked(u, max(r.intervalLeft(now, u), r.opts.LineUpWaitTime, u.LineUpIn)+RunwayOccupancyIn(u.Wake, false, r.opts.Surface)+takeoffSaidIn) == "" && r.intervalLeft(now, u) <= r.opts.LineUpTime+LineUpWaitMax &&
-			arrivalClear(max(r.intervalLeft(now, u), r.opts.LineUpWaitTime, u.LineUpIn)+RunwayOccupancyIn(u.Wake, false, r.opts.Surface)+takeoffSaidIn+r.opts.Margin, entryNM(u)) == "":
+			endClear(u, max(r.intervalLeft(now, u), r.opts.LineUpWaitTime, u.LineUpIn)+takeoffSaidIn):
 			// Only the interval runs: line up and wait.
 			out.LineUp = append(out.LineUp, u.Callsign)
 			out.Waiting[u.Callsign] = why

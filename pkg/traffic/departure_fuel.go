@@ -2,7 +2,6 @@ package traffic
 
 import (
 	"errors"
-	"fmt"
 	"time"
 )
 
@@ -147,7 +146,27 @@ func (c *TaxiController) removeFuel() {
 // fuelErr reports a fuel vehicle error as an event; the departure goes on
 // without it.
 func (c *TaxiController) fuelErr(err error) {
+	c.serviceErr("fuel truck", err)
+}
+
+// serviceErr reports an error of a departure's stand service what (the
+// fuel truck, its stairs, GPU or a bus) as an event, as a ServiceError;
+// the departure goes on without it. Before, every one read "fuel truck"
+// (VECTOR.PRO #134 d: "traffic: fuel truck: the bus did not leave").
+func (c *TaxiController) serviceErr(what string, err error) {
 	if err != nil {
-		c.emit(fmt.Errorf("traffic: fuel truck: %w", err), true)
+		c.emit(&ServiceError{What: what, Err: err}, true)
 	}
 }
+
+// ServiceError is an error of a stand service (What: "fuel truck",
+// "stairs", "GPU", "bus") the aircraft goes on without: nothing for its
+// controller to act on.
+type ServiceError struct {
+	What string
+	Err  error
+}
+
+func (e *ServiceError) Error() string { return "traffic: " + e.What + ": " + e.Err.Error() }
+
+func (e *ServiceError) Unwrap() error { return e.Err }

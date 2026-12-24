@@ -157,3 +157,60 @@ func TestBacktrackLineUpLeft(t *testing.T) {
 		})
 	}
 }
+
+// TestLineUpLeftLiningUpAsFlown (VECTOR.PRO #134 a): lining up, a
+// departure tells the tower the time its line-up still takes as its mover
+// flies it, the backtrack, the turn round and the alignment, to within a
+// few seconds all the way. Before, what was left was counted at
+// LineUpSpeedKts and came short by a third in the turn at the end of the
+// backtrack (LOWI 26: 24 s told, 35 s flown), and the tower cleared a
+// take-off it could not roll before the arrival.
+func TestLineUpLeftLiningUpAsFlown(t *testing.T) {
+	for _, endName := range []string{"08", "26"} {
+		t.Run(endName, func(t *testing.T) {
+			g := lowiGraph(t)
+			ec := &eventClient{}
+			inj := NewInjector(ec)
+			ctl := NewTaxiController(NewFleet(ec), TaxiWithInjector(inj))
+			stand, err := g.Layout.ParkingIndex("14")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := ctl.Start(TaxiRequest{Graph: g, Parking: stand, Runway: endName, Model: "FSLTL A320 Air France SL", Tail: "TVS1", HoldForRunway: true}); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			ctl.now = func() time.Time { return now }
+			ctl.Handle(assignedMsg(DefaultTaxiRequestBase+reqOffSpawn, 77))
+			inj.Handle(groundMsg(DefaultInjectRequestBase+1, 77, 1900, 12))
+			mon := DefaultTaxiRequestBase + reqOffMonitor
+			pos := g.Layout.Parking[stand].Position
+			frame := func() { now = now.Add(time.Second / 60); ctl.Handle(positionMsg(mon, 77, pos, 0, 0, true)) }
+			for i := 0; i < 60*60*30 && ctl.State() != TaxiHoldingShort; i++ {
+				frame()
+			}
+			if ctl.State() != TaxiHoldingShort {
+				t.Fatalf("state %v, not at the holding point", ctl.State())
+			}
+			start := now
+			ctl.ClearToLineUp()
+			type sample struct{ at, told time.Duration }
+			var told []sample
+			for i := 0; i < 60*600 && ctl.State() != TaxiLinedUp; i++ {
+				frame()
+				if i%(60*10) == 0 && ctl.State() == TaxiLiningUp {
+					told = append(told, sample{now.Sub(start), ctl.LineUpLeft()})
+				}
+			}
+			if ctl.State() != TaxiLinedUp || len(told) < 5 {
+				t.Fatalf("state %v, %d samples lining up", ctl.State(), len(told))
+			}
+			end := now.Sub(start)
+			for _, s := range told {
+				if flown := end - s.at; (s.told - flown).Abs() > 3*time.Second {
+					t.Errorf("%v into its line-up: told %v, flown %v", s.at.Round(time.Second), s.told.Round(time.Second), flown.Round(time.Second))
+				}
+			}
+		})
+	}
+}

@@ -139,10 +139,20 @@ func (c *TaxiController) changeRoute(runway, entry string, departure []airport.N
 		// standing already (waiting for the taxi), planned now as well, so
 		// the taxi clearance names the new route (a crew's intersection
 		// request, #621).
+		prevReq, prevRwy, prevEnd, prevLen, prevReroute := c.req, c.runway, c.end, c.runwayLength, c.reroute
 		c.req, c.runway, c.end, c.runwayLength = req, rwy, end, rwy.Length
 		c.reroute = true
 		if c.state == TaxiAwaitingTaxi && c.mover != nil {
-			c.routeFromHere() // else planned when it starts, as before
+			// No way there from where it stands: refused, the plan it had
+			// kept. Before, the error was dropped, the change taken ("crew:
+			// intersection B given") and the departure failed as it started
+			// to taxi (VECTOR.PRO #134, TNCM: WIA1292 "no route: runway 10 at
+			// B", WIA1675 "not on a taxiway to re-plan from", pushed off
+			// their stands).
+			if err := c.routeFromHere(); err != nil {
+				c.req, c.runway, c.end, c.runwayLength, c.reroute = prevReq, prevRwy, prevEnd, prevLen, prevReroute
+				return err
+			}
 		}
 	case TaxiTaxiing, TaxiHoldingShort:
 		c.req, c.runway, c.end, c.runwayLength = req, rwy, end, rwy.Length
