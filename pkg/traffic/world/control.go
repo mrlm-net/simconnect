@@ -261,6 +261,12 @@ type controlled struct {
 	// lineUpHeld: cleared onto the runway, its crew held short for this
 	// one on or entering it (guardLineUps, VECTOR.PRO #118). it.mu.
 	lineUpHeld string
+	// stopBarOn: its crew holds at the lit stop bar at stopBarNode
+	// (crewStopBars, #1765); stopBarSaid: stopped there, it has called.
+	// it.mu.
+	stopBarOn   bool
+	stopBarNode airport.NodeID
+	stopBarSaid bool
 	// towerHeld: lined up on the AI's tower and not cleared for take-off,
 	// what the tower holds it for (showTowerHeld, VECTOR.PRO #132 c). it.mu.
 	towerHeld string
@@ -570,6 +576,11 @@ type ControlView struct {
 	// #132 c).
 	LandHeld   string `json:"landHeld,omitempty"`
 	DepartHeld string `json:"departHeld,omitempty"`
+	// StopBar: the lit stop bar its crew stands at though cleared past it,
+	// and the position that switches it (#1765): it goes on once that
+	// position switches the bar off. A departure held so short of its own
+	// runway also says "stop bar" in departHeld.
+	StopBar *StopBarHeld `json:"stopBar,omitempty"`
 	// DepartHeldUntil: kept on its stand for an arriving aircraft
 	// (DepartHeld), when that one is expected by: at its exit, then its
 	// drive along its way in past where they meet, as the engine forecasts
@@ -739,6 +750,12 @@ type controlCenter struct {
 	// clock is traffic time: the simulation rate, stopped while paused
 	// (#413). Traffic runs on it; logs and data freshness on the wall clock.
 	clock *traffic.SimClock
+	// stopBarsHeld counts our aircraft held at a lit stop bar now
+	// (crewStopBars, #1765).
+	stopBarsHeld atomic.Int64
+	// lightTime: the time the lighting's night is judged at (#1765); nil
+	// the traffic clock.
+	lightTime func() time.Time
 	// own are aircraft of ours not driven by a controller: enroute and
 	// overflying MSFS AI of the scheduled traffic (#369). extra handles
 	// the scheduler's messages.
@@ -2640,6 +2657,10 @@ func (it *controlled) act(action string, node airport.NodeID) error {
 		}
 		return it.cc.lineUpBehind(it)
 	case d != nil && action == "takeoff":
+		// Not from a runway left unlit at night (#1765): its crew declines.
+		if err := it.crewTakeoffUnlit(); err != nil {
+			return err
+		}
 		if it.departureHeld(action) {
 			return nil
 		}

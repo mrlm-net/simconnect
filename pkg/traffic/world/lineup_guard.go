@@ -98,6 +98,12 @@ func (t *towers) guardLineUps(icao string, l *airport.Layout, list func(rwy stri
 		if c.at.IsZero() {
 			continue
 		}
+		// Its own runway holding point's stop bar kept lit by a player
+		// (#1765): the crew holds short of it whatever the clearance.
+		if t.cc.lineUpBarLit(c.it) {
+			why[i] = stopBarHeld
+			continue
+		}
 		why[i] = t.runwayInWay(t.passedBy(c, list(c.rwy), l), c.it.Tail, false, c.back, true)
 		if why[i] == "" {
 			// Every one of ours lining up or lined up there, as it is now:
@@ -205,7 +211,9 @@ func (t *towers) holdLineUp(it *controlled, who string) {
 		return
 	}
 	it.dep.HoldLineUp(who)
-	if who != "" {
+	if who == stopBarHeld {
+		t.cc.log.printf("%-6s crew: holding short, cleared onto the runway, its stop bar lit", it.Tail)
+	} else if who != "" {
 		t.cc.log.printf("%-6s crew: holding short, cleared onto the runway, %s on it or entering", it.Tail, who)
 	} else {
 		t.cc.log.printf("%-6s crew: the runway clear, lining up", it.Tail)

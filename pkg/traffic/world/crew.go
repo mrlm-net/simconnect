@@ -131,6 +131,9 @@ func (t *towers) crewDecides(icao string, list []traffic.RunwayUser, ours map[st
 		if blocker == "" && !cleared {
 			blocker = stillOnRunway(list, landHeld)
 		}
+		// Cleared, but the runway's edge lights off at night or in low
+		// visibility, as a player left them (#1765): the crew does not land.
+		unlit := blocker == "" && cleared && t.cc.runwayUnlit(icao, u.End, false)
 		why := ""
 		switch {
 		case blocker != "":
@@ -139,6 +142,8 @@ func (t *towers) crewDecides(icao string, list []traffic.RunwayUser, ours map[st
 			why = "runway not clear"
 		case !cleared:
 			why = "no landing clearance"
+		case unlit:
+			why = runwayLightsOffWhy
 		case !checked && traffic.RandomFloat64() < crewUnstableShare:
 			why = "approach not stable"
 		}
@@ -148,7 +153,9 @@ func (t *towers) crewDecides(icao string, list []traffic.RunwayUser, ours map[st
 		t.mu.Lock()
 		t.given[cs+" goaround"] = true
 		diverts := false
-		if !cleared && blocker == "" {
+		// The same go-around again changes nothing: for want of the
+		// clearance, or of the lights.
+		if !cleared && blocker == "" || unlit {
 			if t.noClearance == nil {
 				t.noClearance = map[string]int{}
 			}
@@ -172,6 +179,11 @@ func (t *towers) crewDecides(icao string, list []traffic.RunwayUser, ours map[st
 		// only with approach staffed.
 		if !cleared && !nobody && blocker == "" && it.staffedNow(traffic.PosTower) {
 			t.cc.scoreNoLandingClearance(icao, cs)
+		}
+		// The lights are the tower's: charged only as the player's switch
+		// (runwayUnlit is only ever true for one; #107's rule).
+		if unlit {
+			t.cc.scoreLightsOff(icao, cs, u.End)
 		}
 		go func() {
 			if err := t.cc.do(func() error { return it.act("goaround", 0) }); err != nil {

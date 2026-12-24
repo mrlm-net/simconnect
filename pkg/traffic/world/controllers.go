@@ -40,6 +40,8 @@ type departureCtl interface {
 	ClearToLineUp()
 	LineUpClearedAt() time.Time
 	HoldLineUp(who string)
+	HoldAtStopBar(node airport.NodeID) error
+	ClearStopBar()
 	HoldBoarding(on bool)
 	ClimbPlan(pos airport.LatLon) []traffic.RoutePoint
 	ClimbRoute(pos airport.LatLon) []airport.LatLon
@@ -80,6 +82,8 @@ type arrivalCtl interface {
 	ClearToCross()
 	ClearToTaxi()
 	SetHoldForClearance(hold bool)
+	HoldAtStopBar(node airport.NodeID) error
+	ClearStopBar()
 	ClearUpTo(node airport.NodeID) error
 	VacateAt(x airport.RunwayExit) error
 	ExitsAhead() []airport.RunwayExit

@@ -165,6 +165,15 @@ func (r *remoteDep) HoldLineUp(who string) {
 	r.c.dropped(r.c.call(r.t, "HoldLineUp", []any{who}))
 }
 
+func (r *remoteDep) HoldAtStopBar(node airport.NodeID) error {
+	err := r.c.call(r.t, "HoldAtStopBar", []any{node})
+	return err
+}
+
+func (r *remoteDep) ClearStopBar() {
+	r.c.dropped(r.c.call(r.t, "ClearStopBar", []any{}))
+}
+
 func (r *remoteDep) HoldBoarding(on bool) {
 	r.c.dropped(r.c.call(r.t, "HoldBoarding", []any{on}))
 }
@@ -352,6 +361,15 @@ func (r *remoteArr) ClearToTaxi() {
 
 func (r *remoteArr) SetHoldForClearance(hold bool) {
 	r.c.dropped(r.c.call(r.t, "SetHoldForClearance", []any{hold}))
+}
+
+func (r *remoteArr) HoldAtStopBar(node airport.NodeID) error {
+	err := r.c.call(r.t, "HoldAtStopBar", []any{node})
+	return err
+}
+
+func (r *remoteArr) ClearStopBar() {
+	r.c.dropped(r.c.call(r.t, "ClearStopBar", []any{}))
 }
 
 func (r *remoteArr) ClearUpTo(node airport.NodeID) error {
