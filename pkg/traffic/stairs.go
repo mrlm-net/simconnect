@@ -182,6 +182,20 @@ func (s *SimObjectStairs) Update(pose GroundPose, leave bool, dt float64) error 
 		return err
 	}
 	switch {
+	case s.arrive != nil && leave:
+		// Told to leave before it got to the door: it turns round and goes
+		// home, as a fuel truck does, not on to an aircraft about to push
+		// (#1761: LFPG, stairs driving 5.4 km in, removed at the push).
+		shown := lane(s.pose, s.arrive)
+		path, err := NewArcPath(turnBackWay(s.Layout, shown, stairsProfile().WheelbaseMeters, pose.Position, s.depot, s.hasDepot), stairsProfile(), 6)
+		s.arrive = nil
+		if err != nil {
+			return s.finish()
+		}
+		s.away = NewGroundMoverFrom(path, stairsProfile(), shown.Heading, s.pose.GroundSpeedKts)
+		s.check(s.away)
+		s.pose = s.away.Step(0)
+		return s.place()
 	case s.arrive != nil:
 		s.check(s.arrive)
 		// Squared to the door on the way in: the short wheelbase leaves it a

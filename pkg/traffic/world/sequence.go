@@ -967,6 +967,11 @@ func (q *sequences) tick(now time.Time) {
 		v, route, id, fixes := it.view, it.approach, it.objectID, it.fixes
 		it.mu.Unlock()
 		if v.OnGround || v.Done || (v.State != "approaching" && v.State != "landing" && v.State != "spawning") {
+			if v.CanHold {
+				it.mu.Lock()
+				it.view.CanHold = false
+				it.mu.Unlock()
+			}
 			continue
 		}
 		p, kts := v.Position, v.GroundSpeed
@@ -979,6 +984,11 @@ func (q *sequences) tick(now time.Time) {
 		if p == (airport.LatLon{}) {
 			continue
 		}
+		_, _, holding := it.arr.Holding()
+		_, fix := it.arr.HoldFix(holdFixNM)
+		it.mu.Lock()
+		it.view.CanHold = fix && !holding
+		it.mu.Unlock()
 		if pl := it.arr.Plan(); pl != nil && pl.Backtrack {
 			occOf[v.Tail] = traffic.RunwayOccupancyIn(traffic.WakeFor(v.Model), true, traffic.RunwayDry) + traffic.BacktrackOccupancy(pl.BacktrackMeters())
 		}

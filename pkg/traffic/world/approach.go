@@ -263,6 +263,12 @@ func (q *sequences) approachDo(icao, callsign, action string, at *airport.LatLon
 		if a == (traffic.Absorption{}) {
 			return errNothingToSlow // as slow and as long as it goes already
 		}
+		// The player's Slow that changes neither its speed nor its track: only
+		// time left for a hold, nothing flown (#1762 b: SWR892 took ten, its
+		// delay 3m50s throughout).
+		if sp.delay == 0 && sp.withinNM == 0 && a.SpeedKts == 0 && a.ExtraNM == 0 {
+			return errNothingToSlow
+		}
 		// The number once, as the sequence says it (live, AFR850 heard
 		// "number 4" from a conflict that only stretched its route).
 		if say, n := q.sequenceCall(q.cc.clock.Now(), callsign, e.Number, a.SpeedKts); say && (n > 0 || a.SpeedKts > 0) {

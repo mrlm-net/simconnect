@@ -1245,7 +1245,19 @@ func (t *towers) arrivalLanding(icao, rwy, tail string, takeoff bool) string {
 // the runway it entered (VECTOR.PRO #132 d: LKPR 24, BAW503 lining up,
 // WZZ703 cleared 2 s later and lined up beside it; -100 for the
 // incursion 19 times).
+// Or one cleared onto it still taxiing there or at its holding point: the
+// runway is its from the clearance on (#1762 e: TFFJ, a second departure
+// lined up while the first, cleared to line up and take off, was still
+// taxiing onto it; -100 for the incursion). Two cleared so: the one at
+// its holding point first, then the one cleared first (clearedFirst),
+// never each held for the other (VECTOR.PRO #118).
 func enteringNow(items []*controlled, l *airport.Layout, rwy, tail string) string {
+	var me *controlled
+	for _, it := range items {
+		if it.Tail == tail {
+			me = it
+		}
+	}
 	for _, it := range items {
 		if it.dep == nil || it.Tail == tail {
 			continue
@@ -1253,7 +1265,14 @@ func enteringNow(items []*controlled, l *airport.Layout, rwy, tail string) strin
 		it.mu.Lock()
 		v := it.view
 		it.mu.Unlock()
-		if v.Done || v.State != traffic.TaxiLiningUp.String() && v.State != traffic.TaxiLinedUp.String() {
+		on := v.State == traffic.TaxiLiningUp.String() || v.State == traffic.TaxiLinedUp.String()
+		// Coming onto it: cleared at its holding point, or taxiing there on
+		// a take-off clearance (a rolling take-off). One taxiing on a line-up
+		// stops at its holding point: one ahead of it there goes first
+		// (VECTOR.PRO #118, TestLineUpPairOneAtATime).
+		coming := v.State == traffic.TaxiHoldingShort.String() && clearedOnto(it) ||
+			v.State == traffic.TaxiTaxiing.String() && it.dep.Cleared("takeoff")
+		if v.Done || !on && !(coming && !clearedFirst(me, it)) {
 			continue
 		}
 		if own, ok := runwayOf(l, v.Runway); ok && own.Name() == rwy {
@@ -1261,6 +1280,38 @@ func enteringNow(items []*controlled, l *airport.Layout, rwy, tail string) strin
 		}
 	}
 	return ""
+}
+
+// clearedOnto: departure it is cleared to line up or take off.
+func clearedOnto(it *controlled) bool {
+	return it.dep != nil && (it.dep.Cleared("takeoff") || it.dep.Cleared("lineup"))
+}
+
+// clearedFirst: me, cleared too, goes before o, both cleared onto the
+// runway and not on it yet: me at its holding point and o still taxiing,
+// or both at the same stage and me cleared first (no time known: first).
+func clearedFirst(me, o *controlled) bool {
+	if me == nil || !clearedOnto(me) {
+		return false
+	}
+	me.mu.Lock()
+	ms := me.view.State
+	me.mu.Unlock()
+	o.mu.Lock()
+	os := o.view.State
+	o.mu.Unlock()
+	hs := traffic.TaxiHoldingShort.String()
+	if (ms == hs) != (os == hs) {
+		return ms == hs
+	}
+	mt, ot := me.dep.LineUpClearedAt(), o.dep.LineUpClearedAt()
+	switch {
+	case mt.Equal(ot):
+		return me.Tail < o.Tail
+	case mt.IsZero() || ot.IsZero():
+		return mt.IsZero()
+	}
+	return mt.Before(ot)
 }
 
 // runwayInWay is who in list (a runway's users) is in the way of tail's

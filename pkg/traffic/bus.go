@@ -304,6 +304,21 @@ func (b *SimObjectBus) Update(pose GroundPose, leave bool, dt float64) error {
 		b.err = nil
 		return err
 	}
+	if b.arrive != nil && leave {
+		// Told to leave before it got to its spot: it turns round and goes
+		// home, as a fuel truck does (#1761: LFPG, a bus driving 5.4 km in,
+		// removed at the push).
+		shown := lane(b.pose, b.arrive)
+		path, err := NewArcPath(turnBackWay(b.Layout, shown, busProfile().WheelbaseMeters, pose.Position, b.depot, b.hasDepot), busProfile(), 8)
+		b.arrive = nil
+		if err != nil {
+			return b.finish()
+		}
+		b.away = NewGroundMoverFrom(path, busProfile(), shown.Heading, b.pose.GroundSpeedKts)
+		b.check(b.away)
+		b.pose = b.away.Step(0)
+		return b.place()
+	}
 	if b.arrive != nil {
 		b.check(b.arrive)
 		// Squared to the fuselage on the way in: the last turn leaves it a
