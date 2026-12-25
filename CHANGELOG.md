@@ -9,6 +9,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.219.1] - 2026-12-25
+
+The last parts of mrlm-net/simconnect#1761 (c) and #1762 (d). Patch: no new API.
+
+### Fixed
+
+- Traffic: a taxiing aircraft no longer stops for one stopped behind it that waits for it (#1761 c). The blocker it brakes for is passed over when that one lies behind its reference point and reports it is stopped behind it (`GroundPicture.Behind`); an aircraft rolling out reports who it waits behind too. Before, a leader and its follower on an exit could each wait for the other for good
+- Traffic: a player's landing clearance held for traffic on the runway is given once the runway is free (#1762 d): "cleared to land" said then, with no go-around and no `noLanding` charge. Before, the crew held it until the player gave it again, and went around uncleared with the charge if not. Test bed: `TestCrewNoClearanceHeldForTraffic` case "held for one gone since" now expects the clearance given and nothing charged
+
 ## [0.219.0] - 2026-12-25
 
 Asked by VECTOR.PRO (its upstream asks #148, mrlm-net/simconnect#1776, and #149, mrlm-net/simconnect#1778; #148: v0.216.0's stand holds for an arrival's way in cut departures airborne at LROP from 85 / 83 to 72 / 73 in the playthrough bot's full suite, the call-to-taxi p90 from 6.7 / 7.1 to 18.0 / 16.9 minutes, and at TFFJ from 9.2 / 9.3 to 15.4 / 15.2). Patch: no new API.

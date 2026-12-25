@@ -87,11 +87,19 @@ func (t *towers) crewDecides(icao string, list []traffic.RunwayUser, ours map[st
 	for _, u := range list {
 		// Other too: it marks ours on gates, a staffed station's among them
 		// (the simulator's are not in ours).
-		if !u.Arrival || u.Phase != traffic.RunwayFinal || !u.Established || u.DistanceNM > crewDecisionNM {
+		if !u.Arrival || u.Phase != traffic.RunwayFinal || !u.Established {
 			continue
 		}
 		it := ours[u.Callsign]
 		if it == nil || it.arr == nil {
+			continue
+		}
+		// The player's "cleared to land" held for one on the runway (#1680)
+		// is given once nobody is in its way any longer (#1762 d: LOWI,
+		// held for a departure, charged -50 "no landing clearance" at the
+		// decision point once that departure had left).
+		it.releaseLandHeld(list)
+		if u.DistanceNM > crewDecisionNM {
 			continue
 		}
 		// The user's own (held gates on the map): the user is the tower.
@@ -500,4 +508,26 @@ func (it *controlled) grantEntry() {
 	it.mu.Unlock()
 	it.cc.changed("control")
 	it.cc.log.printf("%-6s crew: intersection %s given", it.Tail, e)
+}
+
+// releaseLandHeld gives it the player's "cleared to land" it held (landHeld,
+// #1680) once nobody in list is in the way of its landing and the one it
+// was held for is off the runway: the player cleared it, only the runway
+// was not free (#1762 d). The AI still never clears for the player (#1096):
+// nothing held, nothing given.
+func (it *controlled) releaseLandHeld(list []traffic.RunwayUser) {
+	it.mu.Lock()
+	held := !it.landCleared && it.landHeld != "" && landingBlocker(list, it.Tail) == "" && stillOnRunway(list, it.landHeld) == ""
+	if held {
+		it.landCleared, it.landHeld, it.landHeldSaid, it.view.LandHeld = true, "", "", ""
+		if it.spoken != nil {
+			it.spoken["land"] = true
+		}
+	}
+	it.mu.Unlock()
+	if !held {
+		return
+	}
+	it.cc.log.printf("%-6s land: runway free, cleared to land", it.Tail)
+	it.say(it.phrase("land", 0))
 }

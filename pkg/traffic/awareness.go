@@ -707,10 +707,29 @@ func (p *GroundPicture) blocking(id uint32, path *GroundPath, from, look, half f
 
 // blockingOf is blocking, of what stands (ReportStanding) only if standing.
 func (p *GroundPicture) blockingOf(id uint32, path *GroundPath, from, look, half float64, standing bool, now time.Time) (float64, groundEntry) {
+	return p.blockingExcept(id, 0, path, from, look, half, standing, now)
+}
+
+// blockingAhead is blocking for id at pos facing hdg, but one stopped
+// behind id (ReportBehind) whose reference point lies behind pos is passed
+// over: it waits for id, so id waiting for it holds both for good (#1761 c:
+// KJFK, DAL214 turned off 22R onto H stopped for DAL714 rolling out behind
+// it, a wing reaching into the turn, and DAL714 stopped behind DAL214 on
+// its way off: 22R closed for 20 minutes).
+func (p *GroundPicture) blockingAhead(id uint32, pos airport.LatLon, hdg float64, path *GroundPath, from, look, half float64, now time.Time) (float64, groundEntry) {
+	body, who := p.blocking(id, path, from, look, half, now)
+	if math.IsInf(body, 1) || who.behind != id || alongHeading(pos, hdg, who.pos) >= 0 {
+		return body, who
+	}
+	return p.blockingExcept(id, who.id, path, from, look, half, false, now)
+}
+
+// blockingExcept is blockingOf, skip (0 none) left out.
+func (p *GroundPicture) blockingExcept(id, skip uint32, path *GroundPath, from, look, half float64, standing bool, now time.Time) (float64, groundEntry) {
 	p.mu.Lock()
 	others := make([]groundEntry, 0, len(p.aircraft))
 	for oid, e := range p.aircraft {
-		if oid != id && now.Sub(e.at) <= TrafficStaleAfter && !e.parked && (e.standing || !standing) {
+		if oid != id && oid != skip && now.Sub(e.at) <= TrafficStaleAfter && !e.parked && (e.standing || !standing) {
 			e.id = oid
 			others = append(others, e)
 		}

@@ -519,7 +519,8 @@ func (d *groundDrive) brakeForRunwayAhead(now time.Time) {
 	vc := runwayClosingKts * ktsToMS
 	decel := math.Max(m.p.Decel, 0.1)
 	look := math.Max(TrafficLookMeters, m.v*m.v/(2*decel)+vc*m.v/decel+(m.v+vc)*SpeedResponseSeconds+noseTip+TrafficGapMeters)
-	body, who := d.picture.blocking(d.object, path, s0, look, half, now)
+	pose := m.Pose()
+	body, who := d.picture.blockingAhead(d.object, pose.Position, pose.Heading, path, s0, look, half, now)
 	d.facing, d.headOn = false, false
 	stop := math.Inf(1)
 	clearTo := runOnLimit(noseTip, body, math.Inf(1), 0, false)
@@ -555,6 +556,13 @@ func (d *groundDrive) brakeForRunwayAhead(now time.Time) {
 	if held {
 		d.picture.ReportHeldFor(d.object, d.onOther)
 	}
+	// Stopped behind one in its way (not one held for): told to the one
+	// ahead, which goes on for it (blockingAhead, #1761 c).
+	behind := uint32(0)
+	if !held && !d.facing && !math.IsInf(body, 1) {
+		behind = who.id
+	}
+	d.picture.ReportBehind(d.object, behind)
 	if math.IsInf(stop, 1) {
 		m.ClearTrafficStop()
 		return
@@ -583,7 +591,9 @@ func (d *groundDrive) followAhead(now time.Time) {
 		}
 		if d.picture != nil && d.object != 0 {
 			d.picture.ReportIntent(d.object, nil) // not taxiing: no intent (#775)
-			d.picture.ReportBehind(d.object, 0)
+			if !d.runwayAhead {
+				d.picture.ReportBehind(d.object, 0) // on the runway: brakeForRunwayAhead's
+			}
 			d.picture.ReportHeldFor(d.object, 0)
 			d.picture.ReportInbound(d.object, d.inbound)
 			if len(d.planned) > 0 {
@@ -607,7 +617,8 @@ func (d *groundDrive) followAhead(now time.Time) {
 	}
 	s0 := d.mover.Pose().Distance
 	path := d.mover.Path()
-	body, who := d.picture.blocking(d.object, path, s0, TrafficLookMeters, half, now)
+	pose := d.mover.Pose()
+	body, who := d.picture.blockingAhead(d.object, pose.Position, pose.Heading, path, s0, TrafficLookMeters, half, now)
 	d.blockedBy, d.facing, d.bodyFacing, d.bodyAt = 0, false, false, body
 	if !math.IsInf(body, 1) {
 		d.blockedBy = who.id
