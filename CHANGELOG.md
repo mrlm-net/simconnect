@@ -9,7 +9,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-Asked by VECTOR.PRO (its upstream ask #148, mrlm-net/simconnect#1776: v0.216.0's stand holds for an arrival's way in cut departures airborne at LROP from 85 / 83 to 72 / 73 in the playthrough bot's full suite, the call-to-taxi p90 from 6.7 / 7.1 to 18.0 / 16.9 minutes, and at TFFJ from 9.2 / 9.3 to 15.4 / 15.2). Patch: no new API.
+Asked by VECTOR.PRO (its upstream asks #148, mrlm-net/simconnect#1776, and #149, mrlm-net/simconnect#1778; #148: v0.216.0's stand holds for an arrival's way in cut departures airborne at LROP from 85 / 83 to 72 / 73 in the playthrough bot's full suite, the call-to-taxi p90 from 6.7 / 7.1 to 18.0 / 16.9 minutes, and at TFFJ from 9.2 / 9.3 to 15.4 / 15.2). Patch: no new API.
 
 ### Fixed
 
@@ -19,6 +19,7 @@ Asked by VECTOR.PRO (its upstream ask #148, mrlm-net/simconnect#1776: v0.216.0's
 - Traffic: `departHeld`, `departHeldUntil` and the ground hold's "landing traffic to pass" are taken back in one place whenever ground answers or holds a request, and the push hold for traffic passing behind and the hold for a backtracking arrival name the arrival they hold for in `departHeld`, with its forecast (by, or parked for a backtrack). Before, only the way-in hold took them back, and the other two answered first: LROP BAW1291 showed `departHeld` DLH1988 "until about 07:28" to the session's end (DLH1988 parked at 07:42), held for AUA867 passing behind; KLM1683 "until about 07:29" for 25 minutes (VECTOR.PRO #148 c)
 - Traffic: no stand hold for a departure that a landed arrival stands stopped behind (`GroundPicture.Behind`), whatever arrival it would wait for; before, only the arrival it was held for let it go so. LROP BAW619, pushed onto the taxiway, stayed held for LOT659 and KLM572 with TVS497 stopped behind it 14 minutes, then the two stood nose to nose "no way round" to the end (VECTOR.PRO #148 d)
 - Traffic: "lineup" is not offered to a departure the towers keep a "lineupbehind" for. Before, at EDDM AUA1312 was offered it after "lineupbehind" and the clearance was refused "already cleared for that" (VECTOR.PRO #148 e)
+- Traffic: the AI's lighting rule keeps a runway end's PAPI (or VASI) on by day as well as at night for an end landed on (`runwaysInUse`), at its top step where the data gives steps (on/off only otherwise, as all of today's data); edge, centre line, touchdown zone and approach lights stay on at night or in low visibility only, and a player's switch still wins. EASA CS-ADR-DSN Issue 2, CS ADR-DSN.M.645(c)(1): "The system should be suitable for both day and night operations." Before, all five went together, and from the tower the PAPIs were dark in daylight (VECTOR.PRO #149, mrlm-net/simconnect#1778)
 
 ## [0.218.0] - 2026-12-24
 
