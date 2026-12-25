@@ -9,6 +9,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.219.0] - 2026-12-25
+
 Asked by VECTOR.PRO (its upstream asks #148, mrlm-net/simconnect#1776, and #149, mrlm-net/simconnect#1778; #148: v0.216.0's stand holds for an arrival's way in cut departures airborne at LROP from 85 / 83 to 72 / 73 in the playthrough bot's full suite, the call-to-taxi p90 from 6.7 / 7.1 to 18.0 / 16.9 minutes, and at TFFJ from 9.2 / 9.3 to 15.4 / 15.2). Patch: no new API.
 
 ### Fixed
