@@ -82,6 +82,11 @@ func TestLightingRule(t *testing.T) {
 	} {
 		_, cc, g := lightingCenter(t, c.at, c.wx)
 		v := cc.lighting(g)
+		// A PAPI burns by day too on the ends landed on (#1778, CS ADR-DSN.M.645(c)(1)).
+		landing := map[string]bool{}
+		for _, e := range cc.runwaysInUse(g, true) {
+			landing[e.Name] = true
+		}
 		if len(v.Runways) != 2*len(g.Layout.Runways) {
 			t.Fatalf("%s: %d runway ends, want %d", c.name, len(v.Runways), 2*len(g.Layout.Runways))
 		}
@@ -90,8 +95,9 @@ func TestLightingRule(t *testing.T) {
 				t.Errorf("%s: runway %s: %+v", c.name, r.End, r)
 			}
 			for _, s := range r.Systems {
-				if s.On != c.on || s.Steps != 0 || s.Step != 0 || s.Set {
-					t.Errorf("%s: runway %s %s: %+v, want on %v and on/off only", c.name, r.End, s.System, s, c.on)
+				want := c.on || s.System == LightPAPI && landing[r.End]
+				if s.On != want || s.Steps != 0 || s.Step != 0 || s.Set {
+					t.Errorf("%s: runway %s %s: %+v, want on %v and on/off only", c.name, r.End, s.System, s, want)
 				}
 			}
 		}
