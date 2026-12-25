@@ -126,6 +126,14 @@ type ArrivalRequest struct {
 	// (ArrivalWithServices); nil: none. The controller passes it its
 	// messages.
 	FollowMe FollowMeService `json:"-"`
+	// Stairs and Deboard take the passengers off on a remote stand once it
+	// has parked (#1771): the stairs at the door, then the buses
+	// (BusAfterStairs, each next once the one before is at its spot), each
+	// BusDeboardTime at the aircraft; the stairs leave once the buses have.
+	// From the fleet; nil: none (an arrival a turnaround's departure takes
+	// off, or on a gate).
+	Stairs  FuelService   `json:"-"`
+	Deboard []FuelService `json:"-"`
 	// Procedure (with InjectApproach) is the STAR and approach to fly
 	// before the final, e.g. from airport.Procedures.Arrival: the aircraft
 	// appears at its first point, MSFS AI flies it to a join point on the
@@ -260,9 +268,12 @@ type ArrivalController struct {
 	// services hands out the follow-me car (#890); fm is the car while it
 	// is out, fmSent once it was sent for (or given up), fmStopped since
 	// when the aircraft has stood held by it.
-	services  ServiceFleet
-	fm        FollowMeService
-	fmSent    bool
+	services ServiceFleet
+	fm       FollowMeService
+	fmSent   bool
+	// deboard: the stand services taking the passengers off once parked
+	// (#1771, arrival_deboard.go).
+	deboard   arrivalDeboard
 	fmStopped time.Time
 	// Level of detail (#370): how often the injected aircraft is driven.
 	detail  *Detail
@@ -667,8 +678,8 @@ func (c *ArrivalController) Handle(msg engine.Message) bool {
 			return true
 		}
 	}
-	if c.state == ArrivalParked && c.fm != nil {
-		return c.handleParked(msg) // the follow-me car on its way home (#890)
+	if c.state == ArrivalParked && (c.fm != nil || c.deboarding()) {
+		return c.handleParked(msg) // the follow-me car on its way home (#890), the deboarding (#1771)
 	}
 	if c.state == ArrivalIdle || c.state.Terminal() {
 		return false
@@ -946,6 +957,7 @@ func (c *ArrivalController) Cancel() error {
 	}
 	var err error
 	c.dropFollowMe()
+	c.dropDeboard()
 	if c.objectID != 0 {
 		c.stopMonitor()
 		c.detail.forget(c.objectID)
@@ -971,6 +983,7 @@ func (c *ArrivalController) stopMonitor() {
 
 func (c *ArrivalController) fail(err error) {
 	c.dropFollowMe()
+	c.dropDeboard()
 	c.stopMonitor()
 	c.setState(ArrivalFailed, err)
 }

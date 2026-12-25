@@ -201,6 +201,7 @@ func (w *World) Vehicles() map[string][]VehicleView {
 			if it.fuel != nil {
 				vs = append(vs, vehicleView("fuel", it.fuel.ObjectID(), it.fuel.Title(), it.fuel.State(), it.fuel.Track))
 			}
+			vs = append(vs, it.serviceViews()...)
 		}
 		if len(vs) > 0 {
 			out[it.Tail] = append(out[it.Tail], vs...)
@@ -475,6 +476,11 @@ type ScheduleSettings struct {
 	OverflightDematerialiseNM float64 `json:"overflightDematerialiseNM,omitempty"`
 	MaxVirtualOverflights     int     `json:"maxVirtualOverflights,omitempty"`
 	Seed                      uint64  `json:"seed,omitempty"`
+	// SeedByHourOfDay: the same day on any date (#1763): the timetable's
+	// hours seeded by Seed and the local hour of day only, the parked
+	// aircraft by Seed, not the date. nil keeps what is set; false the
+	// default, each date its own day.
+	SeedByHourOfDay *bool `json:"seedByHourOfDay,omitempty"`
 	// Airports are several scheduled airports (ICAO, with ICAO).
 	Airports []string `json:"airports,omitempty"`
 	// IFR, VFR: the airline and the light aircraft flights (nil: as

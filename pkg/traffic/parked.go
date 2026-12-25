@@ -87,6 +87,9 @@ type ParkedOptions struct {
 	// DayStartHour is the local hour an operating day begins at: the
 	// aircraft drawn change from one day to the next there.
 	DayStartHour int `json:"dayStartHour"`
+	// SameDay: the operating day is not the date: the same aircraft on
+	// every date, Seed varying them (#1763).
+	SameDay bool `json:"sameDay,omitempty"`
 }
 
 // DefaultParkedOptions are the shipped values: about half the airliner
@@ -162,6 +165,9 @@ func ParkedAt(g *airport.Graph, cfg ScheduleConfig, o ParkedOptions, bridged []i
 	hour := LocalHour(l.ICAO, ref, at)
 	scale := o.Hours[hour]
 	day := operatingDay(l.ICAO, ref, at, o.DayStartHour)
+	if o.SameDay {
+		day = standStream(l.ICAO, "")
+	}
 
 	// Who flies here, as the schedule weighs it.
 	sch := scheduler{cfg: cfg, airports: map[string]ScheduleAirport{}}

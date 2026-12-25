@@ -145,6 +145,9 @@ type RawParking struct {
 	// RescueVehicles is a vehicle depot's fire and rescue vehicle count,
 	// set by a layout builder; 0 not given. Parking.RescueVehicles (#1587).
 	RescueVehicles int `json:"rescueVehicles,omitempty"`
+	// BusStaging marks a bus staging area, set by a layout builder;
+	// Parking.BusStaging (#1772).
+	BusStaging bool `json:"busStaging,omitempty"`
 }
 
 // rawParkingWire is the TAXI_PARKING record as the sim sends it: all
@@ -236,6 +239,7 @@ func BuildLayout(raw RawAirport) (*Layout, error) {
 			Airlines:       raw.ParkingAirlines[i],
 			LabelText:      strings.TrimSpace(p.Label),
 			RescueVehicles: max(0, p.RescueVehicles),
+			BusStaging:     p.BusStaging,
 		})
 	}
 	for i, t := range raw.TaxiPoints {

@@ -122,13 +122,15 @@ The table above is the game's default rules (`world.DefaultGameRules`). `POST /a
 | `incursion` | 100 | two aircraft on one runway |
 | `spacing` | 25 | spacing on final short |
 | `noLanding` | 50 | a go-around for want of a landing clearance |
+| `gapUnused` | 25 | a gap the player's tower asked approach for and left unused: the arrival behind it landed with its departures still waiting (#1780) |
+| `gapRefused` | 25 | a gap the player's approach refused while an arrival could still lose the time (#1780) |
 | `maxActive` | 8 | no new flight while this many of the game's are active (at least 1) |
 
 Points and penalties are given as positive numbers (a penalty is taken off the score); 0 switches one off. A rule out of range is refused (400), and rules sent to a game already running are refused (409): they are set as it starts.
 
 For a debrief, `GET /api/game` serves the score as data:
 
-- `tally`: one row per scoring kind, always all six in this order, `{"kind", "label", "count", "points"}`: `flight` (Flights handled), `wait`, `separation`, `incursion`, `spacing`, `noLanding`; a kind that did not happen counts 0. The points sum to `score`.
+- `tally`: one row per scoring kind, always every scoring kind in this order, `{"kind", "label", "count", "points"}`: `flight` (Flights handled), `wait`, `separation`, `incursion`, `spacing`, `noLanding`, `lighting`, `gapUnused`, `gapRefused`; a kind that did not happen counts 0. The points sum to `score`.
 - `eventLog`: the game's events as data, `{"seq", "at", "kind", "points", "tails", "text"}`: `at` in traffic time, `kind` a scoring kind or `started`, `over`, `spawned`, `full`, `refused`, `tails` the call signs it is about (two for a conflict, the one behind second on final), `text` the event's line without its points. The last 40 without a query; `GET /api/game?since=<seq>` serves every event after `seq` (the last 1000 are kept, `seq` rises across games), and `lastSeq` is the latest.
 - `endedAt`: when the game was over, in traffic time (`null` while it runs); `durationSec`: from `started` to then, or to now while it runs.
 

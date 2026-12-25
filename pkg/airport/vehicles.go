@@ -596,3 +596,15 @@ func (l *Layout) RunwayAt(p LatLon, margin float64) (Runway, bool) {
 	}
 	return Runway{}, false
 }
+
+// BusStagings are the parkings marked as bus staging areas (BusStaging), by
+// index; none when the layout marks none (#1772).
+func (l *Layout) BusStagings() []int {
+	var out []int
+	for i, p := range l.Parking {
+		if p.BusStaging {
+			out = append(out, i)
+		}
+	}
+	return out
+}

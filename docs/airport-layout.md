@@ -117,6 +117,8 @@ A stand whose real name does not fit those fields ("H17-1", "FDX6", "1B A380", a
 
 A vehicle depot (`TYPE` `VEHICLE`) becomes a fire station with `rescueVehicles`, its number of rescue and firefighting vehicles (`RawParking.RescueVehicles`, `Parking.RescueVehicles`; the sim never sends one, a layout builder sets it, for example from the airport's RFF category). `FireStations()` lists the depots that have one; on other parking types it is ignored. The traffic World's rescue crews use it: for any emergency but a medical every fire station sends all its vehicles (at most 10 a crew), the station nearest the landing threshold first, each vehicle to its own standby point beside the runway; vehicles from one station appear one after another, each once the one before is 30 m on its way. A medical gets an ambulance from the nearest station, or one fire truck there when the simulator has no ambulance. Without `rescueVehicles` on any depot nothing changes: 2 fire trucks (an ambulance for a medical) from the depot nearest their standby points.
 
+Any parking becomes a bus staging area with `"busStaging": true` (`RawParking.BusStaging`, `Parking.BusStaging`; set by a layout builder). `BusStagings()` lists them. An apron bus with no stop of its own waits at the nearest one between its trips, not at its depot (#1772); with none marked, at its depot as before.
+
 ### Stands: size, conflicts, airlines
 
 ```go

@@ -381,6 +381,9 @@ func (cc *controlCenter) lateStandServices(it *controlled) {
 		return
 	}
 	given := a.AddStandServices(stairs, gpu, buses)
+	if given {
+		it.addServices(stairs, gpu, buses, nil)
+	}
 	it.mu.Lock()
 	it.standLate = true
 	it.mu.Unlock()

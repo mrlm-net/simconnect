@@ -506,8 +506,8 @@ func (c *ArrivalController) onInjectedFrame() {
 			// Engines off on the stand: they ran on at idle (live, QTR1709's
 			// B77W at B14), and no jetway comes to a running aircraft.
 			c.note("engines off", c.inj.SetEngines(c.objectID, c.aircraft().EngineCount(), false))
-			if c.fm == nil {
-				c.stopMonitor() // else its frames drive the follow-me car home (#890)
+			if c.fm == nil && !c.deboarding() {
+				c.stopMonitor() // else its frames drive the follow-me car home (#890) and the deboarding (#1771)
 			}
 			c.setState(ArrivalParked, nil)
 			return

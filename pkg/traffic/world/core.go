@@ -76,6 +76,9 @@ type core struct {
 
 	// parked: the parked aircraft's local tuning (parked.go).
 	parked *parkedStore
+	// sameDay: the schedule's seed when it draws the same day on any date
+	// (seedByHourOfDay, #1763): the parked aircraft too; nil by the date.
+	sameDay atomic.Pointer[uint64]
 
 	// runwaysClosed: runways closed by the host (closures.go), made once.
 	runwaysClosed *closures

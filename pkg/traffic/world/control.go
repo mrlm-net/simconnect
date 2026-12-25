@@ -106,6 +106,9 @@ type controlled struct {
 	// standLate: given (or tried) once.
 	standServices func() (stairs, gpu traffic.FuelService, buses []traffic.FuelService)
 	standLate     bool
+	// services: its stand services (stairs, GPU, buses) as made, for
+	// ControlView.Vehicles (#1766). it.mu.
+	services []standService
 	// stairsAsked: stairs asked for late with none to be had, said once.
 	stairsAsked bool
 	// tugAfter: its tug comes once the jetway is home (drawn at the spawn);
@@ -476,7 +479,7 @@ type tugView struct {
 // the fuel truck): what it is, the sim object (a host matches it to the
 // objects it shows), where it is, the way still ahead and its state.
 type VehicleView struct {
-	Kind     string               `json:"kind"` // tug, fuel
+	Kind     string               `json:"kind"` // tug, fuel, stairs, gpu, bus (#1766)
 	ObjectID uint32               `json:"objectId"`
 	Title    string               `json:"title"`
 	State    traffic.VehicleState `json:"state"`
@@ -490,6 +493,21 @@ type VehicleView struct {
 	// clockwise (traffic.SimObjectTug.BarTurnDeg, #102 VECTOR.PRO); nil a
 	// towbarless tug.
 	BarTurnDeg *float64 `json:"barTurnDeg,omitempty"`
+	// N (a bus): which of the flight's buses, 1 the first; Deboard: it
+	// takes an arrival's passengers off (a turnaround's), not boarding
+	// (#1766).
+	N       int  `json:"n,omitempty"`
+	Deboard bool `json:"deboard,omitempty"`
+	// Doors (a bus): closed, opening, open or closing; DoorSide: the side
+	// of the bus they are on, left or right (#1770).
+	Doors    traffic.BusDoors `json:"doors,omitempty"`
+	DoorSide string           `json:"doorSide,omitempty"`
+	// Capacity (a bus): the passengers it carries, 0 not known; Trip: the
+	// flight's load it carries now (1 the first) of Trips, once its host
+	// gave the flight's passengers or its stop (#1767).
+	Capacity int `json:"capacity,omitempty"`
+	Trip     int `json:"trip,omitempty"`
+	Trips    int `json:"trips,omitempty"`
 }
 
 // tugVehicleView is tug's VehicleView.
@@ -607,6 +625,9 @@ type ControlView struct {
 	// what for ("landing traffic to pass: WZZ183"), #113 VECTOR.PRO; ""
 	// none.
 	GroundHeld string `json:"groundHeld,omitempty"`
+	// Gap: the gap approach opened in its runway's arrivals for this
+	// departure (#1780); nil none.
+	Gap *DepartureGapView `json:"gap,omitempty"`
 	// StoppedBy: taxiing and standing still, why: the traffic it stops
 	// for ("traffic ahead UAL1409", "holding for oncoming SWA1253",
 	// "giving way to EZY590"), with a wait cycle it is part of and who goes
@@ -874,8 +895,13 @@ type controlCenter struct {
 	procedures func(icao string) (airport.Procedures, bool)
 	// The ATC game (#272): its state, the taxi graphs, the last traffic
 	// scan and when the game last ran.
-	game  *game
-	graph func(icao string) (*airport.Graph, error)
+	game *game
+	// gaps: tower's requests to approach for gaps, and the gaps opened
+	// for departures (gap_request.go, #1780); canOpenGap: whether an
+	// arrival of icao rwy could still lose one.
+	gaps       gapDesk
+	canOpenGap func(icao, rwy string) bool
+	graph      func(icao string) (*airport.Graph, error)
 	// layout gives a loaded airport's layout (the cache), for where on the
 	// airfield other traffic is (TrafficPicture, #623).
 	layout func(icao string) (*airport.Layout, bool)
@@ -1629,6 +1655,7 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 		if r.adopt != 0 { // a turnaround: the passengers off first
 			deboard = cc.buses(g, reqBase, prof, stairs)
 		}
+		it.addServices(stairs, gpu, buses, deboard)
 		nose, side := cc.standPlace(g, r.Stand, model)
 		startAt := traffic.Now()
 		// Boarding until its IFR clearance is delivered (#117 VECTOR.PRO): a
@@ -1707,12 +1734,14 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 				return nil, err
 			}
 		}
+		arrStairs, arrBuses := cc.deboardServices(r, g, reqBase, prof)
 		nose, side := cc.standPlace(g, r.Stand, model)
 		startAt := traffic.Now()
 		windKts, gustKts := cc.wind()
 		ctl, ach, err := cc.sim.StartArrival(defBase, reqBase, traffic.ArrivalRequest{Graph: g, Runway: r.Runway, Parking: r.Stand, NoseOffset: nose, StandSide: side, Model: model, Livery: livery, Tail: r.Tail, ObjectID: r.adopt, Exit: exit, SpawnNm: r.SpawnNm, Circuit: circuit, TouchAndGos: r.TouchAndGos, StopAndGo: r.StopAndGo, CircuitEntry: entryPoint, CircuitJoin: join,
 			Options:          airport.RouteOptions{Via: r.Via, Taxiways: r.Taxiways},
 			HoldForClearance: r.Gates, HoldAtCrossings: true, InjectApproach: !r.AILanding, Profile: prof, FollowMe: cc.followMe(r, g, reqBase, prof),
+			Stairs: arrStairs, Deboard: arrBuses,
 			Procedure: procRoute, MissedApproach: cc.missedFor(g, r.Runway), Aircraft: &ac, Airport: &lim,
 			CrosswindKts: cc.crosswind(g, r.Runway), WindKts: windKts, GustKts: gustKts})
 		startTook = traffic.Since(startAt)
@@ -1720,6 +1749,7 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 			return nil, err
 		}
 		it.arr = ctl
+		it.addServices(arrStairs, nil, nil, arrBuses)
 		if r.Turnaround {
 			d := r
 			d.Kind, d.Turnaround, d.Entry, d.Exit, d.ProcName, d.Other, d.planned = "departure", false, "", nil, "", "", nil
@@ -2214,7 +2244,11 @@ func (it *controlled) update(ev TaxiOrArrival) {
 		v.State, v.HoldingShortOf, v.AtLimit, v.LimitNode = e.State.String(), e.HoldingShortOf, e.AtLimit, int(e.LimitNode)
 		v.HoldAt, v.ClearedPast = holdPointsView(it.graph, e.HoldAt, e.ClearedPast)
 		v.Position, v.Heading, v.GroundSpeed, v.Lights, v.OnGround = e.Position, e.Heading, e.GroundSpeed, e.Lights.String(), e.OnGround
-		if e.Err != nil {
+		// A deboarding service's own error (#1771): logged, as a departure's.
+		var service *traffic.ServiceError
+		if errors.As(e.Err, &service) {
+			it.cc.log.printf("%-6s %s: %v", v.Tail, v.Kind, e.Err)
+		} else if e.Err != nil {
 			v.Error = e.Err.Error()
 		}
 		v.SayingUntil = it.sayingUntil()
@@ -2787,6 +2821,9 @@ func (cc *controlCenter) views() []ControlView {
 		it.mu.Unlock()
 		v.ObjectID = id
 		v.ActionParams = actionParams(v.Actions)
+		if it.dep != nil {
+			v.Gap = cc.gaps.departure(it.ICAO, v.Tail) // its own lock (#1780)
+		}
 		if cc.tcasView != nil && id != 0 {
 			v.TCAS = cc.tcasView(id)
 		}
@@ -2871,6 +2908,9 @@ func (cc *controlCenter) views() []ControlView {
 		if it.fuel != nil && !remote {
 			v.Vehicles = append(v.Vehicles, vehicleView("fuel", it.fuel.ObjectID(), it.fuel.Title(), it.fuel.State(), it.fuel.Track))
 		}
+		if !remote {
+			v.Vehicles = append(v.Vehicles, it.serviceViews()...)
+		}
 		v.Rescue = cc.rescueTrack(it.Tail)
 		out = append(out, v)
 	}
@@ -2913,6 +2953,8 @@ func registerControl(mux *http.ServeMux, st *state) {
 		}
 		return cc
 	}
+	registerBuses(mux, center) // bus_api.go (#1767–#1769)
+	registerGaps(mux, center)  // gap_request.go (#1780)
 
 	// GET /api/control — controlled aircraft.
 	// GET /api/stands?icao=X — who holds which stand: reservations of the
