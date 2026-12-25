@@ -12,20 +12,25 @@ type heldArr struct{ arrivalCtl }
 
 func (heldArr) State() traffic.ArrivalState { return traffic.ArrivalApproaching }
 
+// Plan: none yet (phrase, a held clearance given).
+func (heldArr) Plan() *traffic.ArrivalPlan { return nil }
+
 // TestCrewNoClearanceHeldForTraffic (VECTOR.PRO #107): KLAX VOI124 on the
 // player's tower, its "cleared to land" pressed 1 s before the decision
 // point and held for AAL1893 on its take-off roll (landHeld): the crew goes
 // around for the runway occupied, not charged -50 "no landing clearance".
-// With the one it was held for gone, the clearance is the player's to give
-// again: not given, it is charged as before.
+// With the one it was held for gone, the held clearance is given (#1762 d:
+// LOWI, charged -50 once the departure it was held for had left): it lands,
+// no go-around and nothing charged.
 func TestCrewNoClearanceHeldForTraffic(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		rolling bool
 		charged bool
+		round   bool
 	}{
-		{"held for one still on its roll", true, false},
-		{"held for one gone since", false, true},
+		{"held for one still on its roll", true, false, true},
+		{"held for one gone since", false, false, false},
 	} {
 		w := New(Options{DataDir: t.TempDir()})
 		cc := newControlCenter(nil, w.st.core)
@@ -40,6 +45,7 @@ func TestCrewNoClearanceHeldForTraffic(t *testing.T) {
 		if c.rolling {
 			list = append(list, traffic.RunwayUser{Callsign: "AAL1893", Phase: traffic.RunwayRolling, GroundKts: 120, End: "24R"})
 		}
+		tw.given["VOI124 crew"] = true // its stability judged already: no draw
 		tw.crewDecides("KLAX", list, map[string]*controlled{"VOI124": it})
 		cc.game.mu.Lock()
 		events := strings.Join(cc.game.Events, "\n")
@@ -51,8 +57,14 @@ func TestCrewNoClearanceHeldForTraffic(t *testing.T) {
 		tw.mu.Lock()
 		round := tw.given["VOI124 goaround"]
 		tw.mu.Unlock()
-		if !round {
-			t.Errorf("%s: no go-around", c.name)
+		if round != c.round {
+			t.Errorf("%s: go-around %v, want %v", c.name, round, c.round)
+		}
+		it.mu.Lock()
+		cleared, held := it.landCleared, it.landHeld
+		it.mu.Unlock()
+		if want := !c.rolling; cleared != want || (held == "") != want {
+			t.Errorf("%s: cleared %v held %q, want cleared %v", c.name, cleared, held, want)
 		}
 	}
 }
