@@ -338,6 +338,11 @@ func (cc *controlCenter) lighting(g *airport.Graph) LightingView {
 		return p == traffic.PosTower && towerOK || p == traffic.PosGround && groundOK
 	}
 	night := cc.lightNight(g)
+	// The ends landed on (PAPI by day too, below).
+	landing := map[string]bool{}
+	for _, e := range cc.runwaysInUse(g, true) {
+		landing[e.Name] = true
+	}
 	out := LightingView{ICAO: icao, Night: night, Runways: []RunwayEndLights{}, StopBars: []StopBarLight{}, Taxiways: []TaxiwayLight{}}
 	for _, r := range g.Layout.Runways {
 		for _, e := range []airport.RunwayEnd{r.Primary, r.Secondary} {
@@ -351,9 +356,17 @@ func (cc *controlCenter) lighting(g *airport.Graph) LightingView {
 				if !ok {
 					continue
 				}
-				ls := LightState{System: s, On: need, Steps: n}
-				if need && n > 0 {
-					ls.Step = n
+				on := need
+				// A PAPI or VASI serves day and night (EASA CS-ADR-DSN Issue 2,
+				// CS ADR-DSN.M.645(c)(1): "The system should be suitable for
+				// both day and night operations"): on for an end landed on by
+				// day too (VECTOR.PRO #149: dark from the tower in daylight).
+				if s == LightPAPI && landing[e.Name] {
+					on = true
+				}
+				ls := LightState{System: s, On: on, Steps: n}
+				if on && n > 0 {
+					ls.Step = n // the top step, by day and by night as before
 				}
 				if v, ok := st.runwaySet(icao, e.Name, s); ok && towerOK {
 					ls.On, ls.Step, ls.Set = v.on, 0, true

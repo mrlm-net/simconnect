@@ -585,9 +585,12 @@ type ControlView struct {
 	// runway also says "stop bar" in departHeld.
 	StopBar *StopBarHeld `json:"stopBar,omitempty"`
 	// DepartHeldUntil: kept on its stand for an arriving aircraft
-	// (DepartHeld), when that one is expected by: at its exit, then its
-	// drive along its way in past where they meet, as the engine forecasts
-	// it; nil none.
+	// (DepartHeld), when it is expected to be let go: after the last
+	// arrival it waits for is by (at its exit, then its drive along its way
+	// in past where they meet, as the engine forecasts it), into the first
+	// gap it fits (VECTOR.PRO #148 b); held by ground for an arrival passing
+	// behind its push or backtracking to its way in, when that one is by
+	// (parked, for the backtrack); nil none, or no forecast.
 	DepartHeldUntil *time.Time `json:"departHeldUntil,omitempty"`
 	// Turnaround: a departure on its stand, where it is in the end of its
 	// turnaround: "boarding", "closing" (doors, bridge or stairs, ground

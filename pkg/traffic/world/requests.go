@@ -217,6 +217,13 @@ func (it *controlled) askGround(req string) {
 // answer is the ground controller's clearance for request req, if the
 // crew still asks for it; the aircraft acts once it has read it back.
 func (it *controlled) answer(req string) {
+	// What a ground hold said of an arrival is taken back first, in one
+	// place: the hold that holds it now says it again (VECTOR.PRO #148 c:
+	// held for one arrival's way in, then for traffic passing behind, it
+	// still named the first, its forecast long past).
+	it.mu.Lock()
+	it.clearArrivalHeld()
+	it.mu.Unlock()
 	// Traffic taxiing through what the push will sweep: held on the stand
 	// till it is by (pushpass.go).
 	if req == "pushback" && it.holdPushForPassing(req) {
