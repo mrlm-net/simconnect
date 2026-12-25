@@ -248,7 +248,8 @@ func (t *towers) departureArrival(it *controlled, l *airport.Layout, action stri
 
 // takeoffOffer drops "takeoff" and "lineup" from a departure's offered
 // actions while that clearance given now would be held for an arrival
-// (takeoffArrivals).
+// (takeoffArrivals), and "lineup" while the towers keep a "lineupbehind"
+// for it.
 func (it *controlled) takeoffOffer(actions []string) []string {
 	held := func(p *string) bool { return p != nil && *p != "" }
 	takeoff, lineUp := held(it.takeoffArr.Load()), held(it.lineUpArr.Load())
@@ -256,13 +257,18 @@ func (it *controlled) takeoffOffer(actions []string) []string {
 	// towers keep that clearance, the departure's controller does not
 	// know it; offered again, it was given every second, TNCM WIA682).
 	behind := it.behindGiven.Load() || it.behindTaken.Load()
+	// Told to line up behind one: its line-up is that clearance, the
+	// towers keep it; "lineup" is not offered beside it (VECTOR.PRO #148 e:
+	// EDDM AUA1312 offered "lineup" after "lineupbehind", refused "already
+	// cleared for that").
+	given := it.behindGiven.Load()
 	wayIn := held(it.wayInArr.Load())
 	return slices.DeleteFunc(actions, func(a string) bool {
 		switch a {
 		case "pushback", "pushstart", "startup", "taxi", "upto":
 			return wayIn
 		}
-		return a == "takeoff" && takeoff || a == "lineup" && lineUp || a == "lineupbehind" && behind
+		return a == "takeoff" && takeoff || a == "lineup" && (lineUp || given) || a == "lineupbehind" && behind
 	})
 }
 

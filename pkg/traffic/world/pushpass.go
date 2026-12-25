@@ -124,8 +124,9 @@ func (it *controlled) passingFor() (*controlled, bool) {
 
 // inboundWay is an arrival's taxi-in route from its exit on, before it
 // taxis (on approach, landing, rolling out or vacating), and the seconds
-// until it is at the exit: to touchdown at ApproachSpeedKts, then the
-// rollout. ok false for any other.
+// until it is at the exit: to touchdown at ApproachSpeedKts (along the way
+// it still flies, toThresholdNM), then the rollout. ok false for any
+// other.
 func (it *controlled) inboundWay() (way []airport.LatLon, before float64, ok bool) {
 	if it.arr == nil {
 		return nil, 0, false
@@ -139,11 +140,15 @@ func (it *controlled) inboundWay() (way []airport.LatLon, before float64, ok boo
 		return nil, 0, false
 	}
 	if st == traffic.ArrivalApproaching || st == traffic.ArrivalLanding {
+		// Along the way it still flies, as the towers count it
+		// (toThresholdNM): in a straight line, one going around and flying
+		// its circuit stayed a minute or two from landing for twenty, and
+		// held a departure on its stand all that time (VECTOR.PRO #148,
+		// TFFJ 28).
 		it.mu.Lock()
-		pos := it.view.Position
+		pos, hdg := it.view.Position, it.view.Heading
 		it.mu.Unlock()
-		th := p.End.LandingThreshold()
-		before = calc.HaversineMeters(pos.Lat, pos.Lon, th.Lat, th.Lon)/(traffic.ApproachSpeedKts*1852/3600) + p.Exit.Along/rolloutMps
+		before = it.toThresholdNM(pos, hdg, p.End, p.Runway.Length)*1852/(traffic.ApproachSpeedKts*1852/3600) + p.Exit.Along/rolloutMps
 	}
 	return p.Route.Points[p.VacateIndex:], before, true
 }
@@ -214,6 +219,19 @@ func (it *controlled) holdPushForPassing(req string) bool {
 		pos = o.view.Position
 		o.mu.Unlock()
 	}
+	// An arrival held for: when it is by what the push sweeps, or along
+	// its leg the leg (passingFor), as its mover drives.
+	var by time.Duration
+	byOK := false
+	if o != nil && o.arr != nil {
+		if area, ok := it.dep.PushArea(); ok {
+			place := area
+			if r := it.dep.Route(); leg && r != nil {
+				place = airport.Occupied{Points: sampledWay(firstMeters(r.Points, pushLegM)), HalfSpan: area.HalfSpan}
+			}
+			by, byOK = arrivalByIn(o, place, false)
+		}
+	}
 	it.mu.Lock()
 	if o == nil || it.request != req {
 		it.mu.Unlock()
@@ -237,6 +255,9 @@ func (it *controlled) holdPushForPassing(req string) bool {
 	first := !it.spoken["standby passing"]
 	it.spoken["standby passing"] = true
 	it.view.GroundHeld = groundHeldPassingWhat + o.Tail // said why (#122 VECTOR.PRO)
+	if o.arr != nil {
+		it.showArrivalHeldBy(o.Tail, by, byOK) // VECTOR.PRO #148 c
+	}
 	it.mu.Unlock()
 	if first {
 		it.cc.log.printf("%-6s ground: pushback held — %s taxiing through the push", it.Tail, o.Tail)
@@ -369,6 +390,7 @@ func opposedStretch(a, b []airport.LatLon, reach float64, first bool) []airport.
 func (it *controlled) holdForBacktrack(req string) bool {
 	o, approaching := it.pairedArrival()
 	now := it.cc.clock.Now()
+	by, byOK := arrivalByIn(o, airport.Occupied{}, true)
 	it.mu.Lock()
 	if o == nil {
 		// Not reset here: between one arrival parked and the next paired
@@ -386,6 +408,7 @@ func (it *controlled) holdForBacktrack(req string) bool {
 		it.pairHeldFrom, it.pairHeldFor = now, req
 	}
 	it.view.GroundHeld = "landing traffic to pass: " + o.Tail
+	it.showArrivalHeldBy(o.Tail, by, byOK) // held till it is parked (VECTOR.PRO #148 c)
 	first := !it.spoken["standby backtrack"]
 	it.spoken["standby backtrack"] = true
 	it.mu.Unlock()
@@ -410,14 +433,37 @@ func (it *controlled) holdForBacktrack(req string) bool {
 // routes: the arrival's planned way in against the holding point at the
 // end of the departure's route; told as "landing traffic to pass" and
 // named in departHeld.
+//
+// Let go into the first gap that fits (VECTOR.PRO #148, the user's
+// decision 2026-12-24: "release into fitting gaps", not a fixed longest
+// wait). Before, it was held for the first arrival it could not go ahead
+// of, and looked at no gap after it: with arrivals closer than its taxi
+// and take-off, a stream held it on its stand for good (TFFJ: WIA363 held
+// 17 minutes for WIA551, WIA1653, WIA1699 and WIA1857 in turn), and the
+// arrivals of another runway were counted as its own (LROP: BAW619 for
+// 26R held 25 minutes for LOT659 and KLM572 landing 26L).
 
-// holdPointArrival is the arrival whose way in passes departure it's
-// holding point (the end of its route) while it would still wait there,
-// nil none. The arrivals in the order they reach their exits: one the
-// departure could not go ahead of (its taxi there, then the tower's own
-// take-off rule, TakeoffNeed) keeps it at the holding point until that
-// one is off the runway; one of those whose way in passes the holding
-// point is waited for on the stand.
+// wayInMarginS: a departure let go ahead of an arrival's way in reaches
+// where the two meet no sooner than this after the arrival is by, as
+// their movers drive (holdPointArrival): pushLegMarginS, what a push keeps
+// the other way round (the arrival at the push's leg no sooner than this
+// after the departure is off it).
+const wayInMarginS = pushLegMarginS
+
+// holdPointArrival is the arrival whose way in keeps departure it on its
+// stand (or where it was pushed to), and when the departure is let go,
+// from now; nil none. The arrivals in the order they reach their exits.
+// Those landing on its own runway are gone ahead of, or waited for, by the
+// tower's own take-off rule (TakeoffNeed, the ICAO runway separation of
+// TakeoffArrival): it goes into the first gap between two of them where,
+// at its holding point after the first is off the runway, it is past the
+// runway end before the next crosses the threshold. Those of another
+// runway only matter while it would stand at its holding point. Of those
+// it would still meet (at its holding point, the arrival's only way in;
+// on its way out, along the same pavement the other way; or across its
+// way out onto its stand), each lets it go so that, as their movers drive,
+// it is there no sooner than wayInMarginS after the arrival is by; the
+// last of them is the one it is held for, and its release the forecast.
 func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
 	if it.dep == nil {
 		return nil, 0
@@ -431,6 +477,13 @@ func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
 	if r == nil || len(r.Points) < 2 {
 		return nil, 0
 	}
+	// A landed arrival stopped behind it, in its way (VECTOR.PRO #148 d):
+	// it goes first, whatever it would wait for. Before, it was let go only
+	// for the arrival it was held for (LROP: BAW619 held for LOT659 and
+	// KLM572 with TVS497 stopped behind it 14 minutes, then a stand-off).
+	if it.landedStoppedBehind() {
+		return nil, 0
+	}
 	it.mu.Lock()
 	half, model, rwy := halfSpanOf(it.view.Model), it.view.Model, it.view.Runway
 	it.mu.Unlock()
@@ -441,27 +494,44 @@ func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
 		// at TNCM's H, not the tower's minute.
 		need = it.cc.takeoffNeed(it.ICAO, rwy, traffic.RunwayUser{Callsign: it.Tail, Wake: traffic.WakeFor(model), Phase: traffic.RunwayHoldingShort, LineUpIn: it.dep.LineUpAtHold(), RollToEnd: it.dep.RollToEnd()}).Seconds()
 	}
-	type coming struct {
-		o      *controlled
-		way    []airport.LatLon
-		before float64
-	}
-	var list []coming
+	own := it.ownRunway()
+	var list []wayInComing
 	for _, o := range it.cc.snapshotItems() {
 		if o == it || o.ICAO != it.ICAO || o.arr == nil {
 			continue
 		}
-		if way, before, ok := o.wayInAhead(); ok {
-			o.mu.Lock()
-			unknown := o.view.Position == (airport.LatLon{})
-			o.mu.Unlock()
-			if unknown {
-				before = 0 // just appeared, where not known yet: as coming now
-			}
-			list = append(list, coming{o, way, before})
+		way, before, ok := o.wayInAhead()
+		if !ok {
+			continue
 		}
+		o.mu.Lock()
+		unknown := o.view.Position == (airport.LatLon{})
+		oh, om := halfSpanOf(o.view.Model), o.view.Model
+		o.mu.Unlock()
+		if unknown {
+			before = 0 // just appeared, where not known yet: as coming now
+		}
+		c := wayInComing{o: o, way: way, before: before, half: oh, model: om, own: true}
+		p := o.arr.Plan()
+		// At the threshold: its rollout to its exit off (inboundWay).
+		if st := o.arr.State(); p != nil && (st == traffic.ArrivalApproaching || st == traffic.ArrivalLanding) {
+			c.lands = math.Max(0, before-p.Exit.Along/rolloutMps)
+		}
+		// Off the runway: its landing roll and, one backtracking, its
+		// backtrack (as the sequence counts it).
+		occ := traffic.RunwayOccupancyIn(traffic.WakeFor(om), true, traffic.RunwayDry)
+		if p != nil && p.Backtrack {
+			occ += traffic.BacktrackOccupancy(p.BacktrackMeters())
+		}
+		c.off = before + occ.Seconds()
+		if own != "" && p != nil {
+			if n := arrivalRunway(o, p); n != "" && n != own {
+				c.own = false
+			}
+		}
+		list = append(list, c)
 	}
-	slices.SortStableFunc(list, func(a, b coming) int { return cmp.Compare(a.before, b.before) })
+	slices.SortStableFunc(list, func(a, b wayInComing) int { return cmp.Compare(a.before, b.before) })
 	it.mu.Lock()
 	taxi, ok := it.taxiFc[r]
 	it.mu.Unlock()
@@ -471,108 +541,221 @@ func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
 		it.taxiFc = map[*airport.Route]float64{r: taxi}
 		it.mu.Unlock()
 	}
-	at := taxi // at its holding point
 	// The tower's own word on the first it could not go ahead of from
-	// there, at the runway's state now (its entry distance and margins too).
+	// there, at the runway's state now (its entry distance and margins too):
+	// no gap before that one.
 	blocker := ""
 	if it.cc.takeoffBlocker != nil {
 		blocker = it.cc.takeoffBlocker(it, time.Duration(taxi*float64(time.Second))+it.dep.LineUpAtHold())
 	}
-	waited := blocker == ""
-	for _, c := range list {
-		if c.before >= at+need && waited {
-			break // gone ahead of it, and of those after
+	var ownList []int // of list, those of its own runway
+	for i, c := range list {
+		if c.own {
+			ownList = append(ownList, i)
 		}
-		waited = waited || c.o.Tail == blocker
-		c.o.mu.Lock()
-		oh, om := halfSpanOf(c.o.view.Model), c.o.view.Model
-		c.o.mu.Unlock()
-		in := apronWay{c.way, oh}
-		// It waits for that one off the runway: its landing roll and, one
-		// backtracking, its backtrack (as the sequence counts it).
-		occ := traffic.RunwayOccupancyIn(traffic.WakeFor(om), true, traffic.RunwayDry)
-		if p := c.o.arr.Plan(); p != nil && p.Backtrack {
-			occ += traffic.BacktrackOccupancy(p.BacktrackMeters())
-		}
-		at = math.Max(at, c.before+occ.Seconds())
-		// Meeting it on its way out, coming the other way along the same
-		// pavement while it still taxis there (its taxi as its mover would
-		// drive it, the arrival at its exit by then), or at the holding
-		// point it would wait at, the arrival's only way in.
-		// Only where the arrival has no way in clear of the departure's way
-		// out (that single taxiway): elsewhere the two are kept apart as
-		// they taxi (oncoming, #775). Before, at LKPR KLM406 was kept on its
-		// stand 10 minutes for CSA1416, which had other ways in.
-		opposed := false
-		var met []airport.LatLon
-		if c.before < taxi {
-			if met = opposedStretch(r.Points, c.way, backtrackOpposedM, false); len(met) > 0 {
-				opposed = c.o.onlyWayInPast(airport.Occupied{Points: met, HalfSpan: half})
-			}
-		}
-		// Landed, swinging onto its stand across the departure's way out:
-		// no way round it now (TNCM: WIA212 onto H2 across WIA682's way out
-		// of H1, 8 m apart, as the hold ended).
-		// Or taxiing in to swing onto it so (VECTOR.PRO #134, TNCM: WIA682
-		// let go as WIA212 taxied the last metres to H2, 9 m apart): its
-		// stand leg across the departure's way out, the arrival due there
-		// before the departure, as their movers drive, is past it (one still
-		// to push back is not: no forecast of its push).
-		crossing := false
-		depWay := airport.Occupied{Points: sampledWay(r.Points), HalfSpan: half}
-		switch c.o.arr.State() {
-		case traffic.ArrivalParking:
-			// Its whole stand leg, not only what is left of it: the last
-			// metres of its swing left nothing that met, and the departure
-			// was let go 0.6 s before it stood (TNCM: WIA682 taxiing out of
-			// H1 9 m from WIA212 still parking on H2).
-			crossing = meetsPlace(in, depWay)
-			if p := c.o.arr.Plan(); !crossing && p != nil && p.Route != nil {
-				if leg, _ := standLeg(p.Route.Points); len(leg) >= 2 {
-					crossing = meetsPlace(apronWay{leg, oh}, depWay)
-				}
-			}
-		case traffic.ArrivalAwaitingTaxi, traffic.ArrivalTaxiing:
-			if leg, to := standLeg(c.way); len(leg) >= 2 && meetsPlace(apronWay{leg, oh}, depWay) {
-				legAt := airport.Occupied{Points: sampledWay(leg), HalfSpan: oh}
-				crossing = it.dep.State() == traffic.TaxiAwaitingPushback ||
-					it.driveOnce(driveKey{"drive", c.o.Tail, r, len(c.way), c.way[0], to}, func() float64 { return driveTime(c.way, to, om) }) <=
-						it.driveOnce(driveKey{"leg", c.o.Tail, r, len(c.way), c.way[0], to}, func() float64 { return passTime(r.Points, half, legAt, model) })
-			}
-		}
-		if !opposed && !crossing && (!meetsPlace(in, hold) || !c.o.onlyWayInPast(hold)) {
-			continue
-		}
-		// Standing in that way in already, or with the arrival stopped
-		// behind it: kept there it would stand in the arrival's way for
-		// good; it goes first. Still on its stand (not pushed; started on
-		// one it taxis out of, reported parked): passed as parked, it stays
-		// (TNCM: WIA682 started on H1, WIA212's way in to H2 past it).
-		st := it.dep.State()
-		parked := st == traffic.TaxiAwaitingPushback || st == traffic.TaxiAwaitingTaxi && it.dep.FacesOut()
-		if place, ok := it.placeNow(); !parked && ok && meetsPlace(in, place) || it.stoppedBehindMe(c.o) {
-			continue
-		}
-		// When it will be by: at its exit (as counted above), then its own
-		// drive along its way in until past where they meet.
-		where := hold
-		switch {
-		case opposed:
-			where = airport.Occupied{Points: met, HalfSpan: half}
-		case crossing:
-			where = depWay
-		}
-		what := "hold"
-		switch {
-		case opposed:
-			what = "opposed"
-		case crossing:
-			what = "crossing"
-		}
-		pass := it.driveOnce(driveKey{what, c.o.Tail, r, len(c.way), c.way[0], 0}, func() float64 { return passTime(c.way, oh, where, om) })
-		return c.o, time.Duration((c.before + pass) * float64(time.Second))
 	}
-	return nil, 0
+	gate := 0 // ownList[:gate] it cannot go ahead of (the tower's blocker)
+	if blocker != "" {
+		gate = len(ownList) // not one of these: none gone ahead of, as before
+		for k, i := range ownList {
+			if list[i].o.Tail == blocker {
+				gate = k + 1
+				break
+			}
+		}
+	}
+	// The slot: after ownList[:after], let go at release (s from now).
+	after, release := gate, 0.0
+	var heldFor *wayInComing
+	for range 2*len(list) + 2 {
+		at := release + taxi // at its holding point
+		for _, i := range ownList[:after] {
+			at = math.Max(at, list[i].off)
+		}
+		// Gone ahead of the next of its own runway: past the runway end
+		// before that one crosses the threshold.
+		if after < len(ownList) && list[ownList[after]].lands < at+need {
+			after++
+			continue
+		}
+		waits := map[int]bool{}
+		for _, i := range ownList[:after] {
+			waits[i] = true
+		}
+		moved := false
+		for i := range list {
+			c := &list[i]
+			// Another runway's: met only while it stands at its holding point
+			// or taxis out (at its exit before it is off that point).
+			if !waits[i] && (c.own || c.before >= at) {
+				continue
+			}
+			let, ok := it.wayInMeets(c, r, hold, half, model, taxi, release)
+			if ok && let > release {
+				release, heldFor, moved = let, c, true
+			}
+		}
+		if !moved {
+			break
+		}
+	}
+	if heldFor == nil || release <= 0 {
+		return nil, 0
+	}
+	return heldFor.o, time.Duration(release * float64(time.Second))
+}
+
+// wayInComing is an arrival holdPointArrival looks at: its way in still to
+// go, in seconds from now when it is at its exit (before), crosses the
+// threshold (lands, 0 landed) and is off the runway (off), whether it
+// lands on the departure's own runway, and its half span and model.
+type wayInComing struct {
+	o                  *controlled
+	way                []airport.LatLon
+	before, lands, off float64
+	own                bool
+	half               float64
+	model              string
+}
+
+// wayInMeets is whether departure it, let go release seconds from now, its
+// taxi to its holding point taxi seconds, would meet arrival c on route r:
+// at its holding point hold, the arrival's only way in; on its way out,
+// coming the other way along the same pavement while it still taxis there
+// (the arrival at its exit by then); or across it as the arrival turns onto
+// its stand; and if so, the soonest it may be let go, seconds from now: so
+// that it is where they meet no sooner than wayInMarginS after the arrival
+// is by, as their movers drive; across its way out, once it is by.
+func (it *controlled) wayInMeets(c *wayInComing, r *airport.Route, hold airport.Occupied, half float64, model string, taxi, release float64) (let float64, ok bool) {
+	in := apronWay{c.way, c.half}
+	// Only where the arrival has no way in clear of the departure's way out
+	// (that single taxiway): elsewhere the two are kept apart as they taxi
+	// (oncoming, #775). Before, at LKPR KLM406 was kept on its stand 10
+	// minutes for CSA1416, which had other ways in.
+	opposed := false
+	var met []airport.LatLon
+	if c.before < release+taxi {
+		if met = opposedStretch(r.Points, c.way, backtrackOpposedM, false); len(met) > 0 {
+			opposed = c.o.onlyWayInPast(airport.Occupied{Points: met, HalfSpan: half})
+		}
+	}
+	// Landed, swinging onto its stand across the departure's way out: no
+	// way round it now (TNCM: WIA212 onto H2 across WIA682's way out of H1,
+	// 8 m apart, as the hold ended).
+	// Or taxiing in to swing onto it so (VECTOR.PRO #134, TNCM: WIA682 let
+	// go as WIA212 taxied the last metres to H2, 9 m apart): its stand leg
+	// across the departure's way out, the arrival due there before the
+	// departure, as their movers drive, is past it (one still to push back
+	// is not: no forecast of its push).
+	crossing := false
+	depWay := airport.Occupied{Points: sampledWay(r.Points), HalfSpan: half}
+	switch c.o.arr.State() {
+	case traffic.ArrivalParking:
+		// Its whole stand leg, not only what is left of it: the last metres
+		// of its swing left nothing that met, and the departure was let go
+		// 0.6 s before it stood (TNCM: WIA682 taxiing out of H1 9 m from
+		// WIA212 still parking on H2).
+		crossing = meetsPlace(in, depWay)
+		if p := c.o.arr.Plan(); !crossing && p != nil && p.Route != nil {
+			if leg, _ := standLeg(p.Route.Points); len(leg) >= 2 {
+				crossing = meetsPlace(apronWay{leg, c.half}, depWay)
+			}
+		}
+	case traffic.ArrivalAwaitingTaxi, traffic.ArrivalTaxiing:
+		if leg, to := standLeg(c.way); len(leg) >= 2 && meetsPlace(apronWay{leg, c.half}, depWay) {
+			legAt := airport.Occupied{Points: sampledWay(leg), HalfSpan: c.half}
+			crossing = it.dep.State() == traffic.TaxiAwaitingPushback ||
+				it.driveOnce(driveKey{"drive", c.o.Tail, r, len(c.way), c.way[0], to}, func() float64 { return driveTime(c.way, to, c.model) }) <=
+					release+it.driveOnce(driveKey{"leg", c.o.Tail, r, len(c.way), c.way[0], to}, func() float64 { return passTime(r.Points, half, legAt, model) })
+		}
+	}
+	if !opposed && !crossing && (!meetsPlace(in, hold) || !c.o.onlyWayInPast(hold)) {
+		return 0, false
+	}
+	// Standing in that way in already, or with the arrival stopped behind
+	// it: kept there it would stand in the arrival's way for good; it goes
+	// first. Still on its stand (not pushed; started on one it taxis out
+	// of, reported parked): passed as parked, it stays (TNCM: WIA682
+	// started on H1, WIA212's way in to H2 past it).
+	st := it.dep.State()
+	parked := st == traffic.TaxiAwaitingPushback || st == traffic.TaxiAwaitingTaxi && it.dep.FacesOut()
+	if place, ok := it.placeNow(); !parked && ok && meetsPlace(in, place) || it.stoppedBehindMe(c.o) {
+		return 0, false
+	}
+	// When it will be by: at its exit, then its own drive along its way in
+	// until past where they meet. Where the departure is then: at its
+	// holding point after its taxi; on its way out, at the first of the
+	// stretch they share, as its mover drives; across it, from the start
+	// (no forecast of the arrival's swing, it waits it out).
+	where, what := hold, "hold"
+	switch {
+	case opposed:
+		where, what = airport.Occupied{Points: met, HalfSpan: half}, "opposed"
+	case crossing:
+		where, what = depWay, "crossing"
+	}
+	by := c.before + it.driveOnce(driveKey{what, c.o.Tail, r, len(c.way), c.way[0], 0}, func() float64 { return passTime(c.way, c.half, where, c.model) })
+	switch what {
+	case "opposed":
+		reach := it.driveOnce(driveKey{"reach", c.o.Tail, r, len(met), met[0], 0}, func() float64 { return reachTime(r.Points, half, where, model) })
+		return by - reach + wayInMarginS, true
+	case "crossing":
+		return math.Max(by, pushPassRetry.Seconds()), true // till it is by: looked at again then
+	}
+	return by - taxi + wayInMarginS, true
+}
+
+// landedStoppedBehind reports whether a landed arrival of ours at its
+// airport stands stopped behind departure it, in its way
+// (GroundPicture.Behind, stoppedBehindMe).
+func (it *controlled) landedStoppedBehind() bool {
+	for _, o := range it.cc.snapshotItems() {
+		if o == it || o.ICAO != it.ICAO || o.arr == nil || !o.onGroundNow() {
+			continue
+		}
+		if it.stoppedBehindMe(o) {
+			return true
+		}
+	}
+	return false
+}
+
+// ownRunway is the name of the runway departure it goes from ("08R/26L"),
+// "" not known.
+func (it *controlled) ownRunway() string {
+	it.mu.Lock()
+	rwy := it.view.Runway
+	it.mu.Unlock()
+	g := it.graph
+	if g == nil && it.cc != nil && it.cc.graph != nil {
+		g, _ = it.cc.graph(it.ICAO)
+	}
+	if g == nil || rwy == "" {
+		return ""
+	}
+	if r, ok := runwayOf(g.Layout, rwy); ok {
+		return r.Name()
+	}
+	return ""
+}
+
+// arrivalRunway is the name of the runway arrival o lands on as planned
+// (p), "" not known.
+func arrivalRunway(o *controlled, p *traffic.ArrivalPlan) string {
+	if p.Runway.Primary.Name != "" {
+		return p.Runway.Name()
+	}
+	g := o.graph
+	if g == nil && o.cc != nil && o.cc.graph != nil {
+		g, _ = o.cc.graph(o.ICAO)
+	}
+	if g == nil || p.End.Name == "" {
+		return ""
+	}
+	if r, ok := runwayOf(g.Layout, p.End.Name); ok {
+		return r.Name()
+	}
+	return ""
 }
 
 // wayInAhead is arrival it's way in still to go, from the runway to its
@@ -617,28 +800,19 @@ func (it *controlled) fromHere(way []airport.LatLon) []airport.LatLon {
 
 // holdForWayIn is whether ground holds departure it's push or taxi (req)
 // for an arrival whose way in passes its holding point (holdPointArrival);
-// it asks again every pushPassRetry.
+// it asks again every pushPassRetry. Named in departHeld, its release
+// forecast in departHeldUntil (VECTOR.PRO #148 b: the release after the
+// last arrival it waits for, not when the first is by).
 func (it *controlled) holdForWayIn(req string) bool {
 	o, in := it.holdPointArrival()
 	it.mu.Lock()
 	if o == nil || it.request != req {
-		if it.wayInHeld != "" {
-			if it.view.DepartHeld == it.wayInHeld {
-				it.view.DepartHeld = ""
-			}
-			if it.view.GroundHeld == "landing traffic to pass: "+it.wayInHeld {
-				it.view.GroundHeld = ""
-			}
-			it.view.DepartHeldUntil = nil
-			it.wayInHeld = ""
-		}
+		it.clearArrivalHeld()
 		it.mu.Unlock()
 		return false
 	}
-	it.wayInHeld = o.Tail
-	it.view.GroundHeld, it.view.DepartHeld = "landing traffic to pass: "+o.Tail, o.Tail
-	until := it.cc.clock.Now().Add(in)
-	it.view.DepartHeldUntil = &until
+	it.view.GroundHeld = "landing traffic to pass: " + o.Tail
+	it.showArrivalHeldBy(o.Tail, in, true)
 	first := !it.spoken["standby wayin "+o.Tail]
 	it.spoken["standby wayin "+o.Tail] = true
 	it.mu.Unlock()
@@ -649,6 +823,62 @@ func (it *controlled) holdForWayIn(req string) bool {
 	}
 	it.cc.pending.later(it.cc.clock.Now().Add(pushPassRetry), func() { it.askGround(req) })
 	return true
+}
+
+// clearArrivalHeld takes back the arrival a ground hold named
+// (wayInHeld) from departHeld, departHeldUntil and groundHeld. it.mu held.
+// Called wherever ground answers or holds a request (answer), so a hold
+// that ended, or another that answered first, leaves nothing behind
+// (VECTOR.PRO #148 c: LROP BAW1291 showed departHeld DLH1988 "until about
+// 07:28" to the session's end, DLH1988 parked at 07:42, while held for
+// AUA867 passing behind).
+func (it *controlled) clearArrivalHeld() {
+	if it.wayInHeld == "" {
+		return
+	}
+	if it.view.DepartHeld == it.wayInHeld {
+		it.view.DepartHeld = ""
+	}
+	if it.view.GroundHeld == "landing traffic to pass: "+it.wayInHeld {
+		it.view.GroundHeld = ""
+	}
+	it.view.DepartHeldUntil = nil
+	it.wayInHeld = ""
+}
+
+// showArrivalHeldBy names arrival tail, which a ground hold keeps it for,
+// in departHeld (wayInHeld, cleared again by clearArrivalHeld), and with
+// known, departHeldUntil in from now. it.mu held.
+func (it *controlled) showArrivalHeldBy(tail string, in time.Duration, known bool) {
+	it.wayInHeld, it.view.DepartHeld = tail, tail
+	it.view.DepartHeldUntil = nil
+	if known {
+		until := it.cc.clock.Now().Add(in)
+		it.view.DepartHeldUntil = &until
+	}
+}
+
+// arrivalByIn is when arrival o, still on its way in (wayInAhead), is past
+// place as its mover drives (at its exit, then along its way in), or with
+// parked, on its stand; false not an arrival on its way in.
+func arrivalByIn(o *controlled, place airport.Occupied, parked bool) (time.Duration, bool) {
+	if o == nil || o.arr == nil {
+		return 0, false
+	}
+	way, before, ok := o.wayInAhead()
+	if !ok {
+		return 0, false
+	}
+	o.mu.Lock()
+	oh, om := halfSpanOf(o.view.Model), o.view.Model
+	o.mu.Unlock()
+	var drive float64
+	if parked {
+		drive = driveTime(way, math.Inf(1), om)
+	} else {
+		drive = passTime(way, oh, place, om)
+	}
+	return time.Duration((before + drive) * float64(time.Second)), true
 }
 
 // onlyWayInPast reports whether arrival it has no way in from its exit to
@@ -767,6 +997,28 @@ func passTime(way []airport.LatLon, half float64, place airport.Occupied, model 
 	}
 	prof := traffic.MotionProfileFor(model)
 	path, err := traffic.NewGroundPath(way[:last+1], prof)
+	if err != nil {
+		return 0
+	}
+	return traffic.NewGroundMover(path, prof).TimeTo(path.Length()-0.5, 30*time.Minute).Seconds()
+}
+
+// reachTime is how long an aircraft of model takes, as a mover drives way
+// from its start, until it comes within reach of place at all
+// (meetsPlace), seconds; 0 at once or none of it does.
+func reachTime(way []airport.LatLon, half float64, place airport.Occupied, model string) float64 {
+	first := -1
+	for i := 0; i+1 < len(way); i++ {
+		if meetsPlace(apronWay{way[i : i+2], half}, place) {
+			first = i
+			break
+		}
+	}
+	if first < 1 {
+		return 0
+	}
+	prof := traffic.MotionProfileFor(model)
+	path, err := traffic.NewGroundPath(way[:first+1], prof)
 	if err != nil {
 		return 0
 	}

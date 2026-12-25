@@ -245,28 +245,7 @@ func (t *towers) tick(now time.Time) {
 			u.Phase, u.GoingAround = traffic.RunwayAirborne, true
 		case it.arr != nil && (v.State == "approaching" || v.State == "landing") && !v.OnGround:
 			rw, end, _ := l.RunwayEnd(v.Runway)
-			// Along the way it still flies, as the sequence counts it: in a
-			// straight line, an arrival passing near the field on its STAR or
-			// downwind "landed in 1m38s" eleven minutes early and held every
-			// departure (live, RYR1485, 2026-10-02).
-			thr := end.LandingThreshold()
-			d := calc.HaversineNM(v.Position.Lat, v.Position.Lon, thr.Lat, thr.Lon)
-			it.mu.Lock()
-			route := it.approach
-			it.mu.Unlock()
-			// Lined up close in, it is on the final whatever its route says:
-			// a route round another circuit passes the runway twice, and
-			// measured along it OKUFC on a 1 NM final "landed" minutes later
-			// (live, OKQOL cleared for take-off in front of it).
-			switch {
-			case overRunway(v.Position, v.Heading, end, rw.Length):
-				// In its flare past the threshold: landing now, not minutes
-				// out along its route (live, TVS837 cleared for take-off 2 s
-				// before OKZLK touched down, then cancelled).
-				d = 0
-			case len(route) > 0 && !onFinalLined(v.Position, v.Heading, d, end):
-				d = math.Max(d, traffic.DistanceToGo(v.Position, route, thr))
-			}
+			d := it.toThresholdNM(v.Position, v.Heading, end, rw.Length)
 			if d > 3 {
 				t.forgetGoAround(v.Tail) // out again: another go-around may follow
 			}
@@ -1650,6 +1629,32 @@ const behindDepartingKts = 40.0
 // goAroundClearNM: an aircraft gone around keeps take-offs from its runway
 // until this far past the threshold, or turned off the runway heading.
 const goAroundClearNM = 6.0
+
+// toThresholdNM is how far arrival it, airborne at pos heading hdg, still
+// flies to end's landing threshold (its runway length m), as the towers
+// count it: along the way it still flies, as the sequence counts it. In a
+// straight line, an arrival passing near the field on its STAR or downwind
+// "landed in 1m38s" eleven minutes early and held every departure (live,
+// RYR1485, 2026-10-02). Lined up close in, it is on the final whatever its
+// route says: a route round another circuit passes the runway twice, and
+// measured along it OKUFC on a 1 NM final "landed" minutes later (live,
+// OKQOL cleared for take-off in front of it). In its flare past the
+// threshold: landing now, not minutes out along its route (live, TVS837
+// cleared for take-off 2 s before OKZLK touched down, then cancelled).
+func (it *controlled) toThresholdNM(pos airport.LatLon, hdg float64, end airport.RunwayEnd, length float64) float64 {
+	thr := end.LandingThreshold()
+	d := calc.HaversineNM(pos.Lat, pos.Lon, thr.Lat, thr.Lon)
+	it.mu.Lock()
+	route := it.approach
+	it.mu.Unlock()
+	switch {
+	case overRunway(pos, hdg, end, length):
+		d = 0
+	case len(route) > 0 && !onFinalLined(pos, hdg, d, end):
+		d = math.Max(d, traffic.DistanceToGo(pos, route, thr))
+	}
+	return d
+}
 
 // climbingOut reports whether an arrival at v is past its runway's
 // threshold, ahead along it within goAroundClearNM and heading along it:
