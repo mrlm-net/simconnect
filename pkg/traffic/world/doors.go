@@ -29,6 +29,9 @@ type doorTable struct {
 	noseByTitle, noseByType map[string]float64
 	// spanByType: the installed models' wingspan by type, meters.
 	spanByType map[string]float64
+	// jetUp: the jetway door above the ground at rest, feet, by lower-case
+	// title (addons.ModelDoor.FirstUpFt, #572).
+	jetUp map[string]float64
 	// datum: the reference datum, feet ahead of the simulator's position,
 	// by lower-case title (addons.ModelDoor.DatumFt; 0 not listed).
 	datum map[string]float64
@@ -161,6 +164,7 @@ func setDoors(byTitle, byType map[string]addons.ModelDoor) {
 	}
 	j := make(map[string]addons.InteractivePoint, len(byTitle))
 	dt := map[string]float64{}
+	up := map[string]float64{}
 	for k, d := range byTitle {
 		if d.DatumFt != 0 {
 			dt[strings.ToLower(k)] = d.DatumFt
@@ -168,11 +172,15 @@ func setDoors(byTitle, byType map[string]addons.ModelDoor) {
 		if d.First.Raw != "" || d.First.Long != 0 {
 			j[strings.ToLower(k)] = d.First
 		}
+		if d.HasFirstUp {
+			up[strings.ToLower(k)] = d.FirstUpFt
+		}
 	}
 	modelDoors.mu.Lock()
 	modelDoors.byTitle, modelDoors.byType, modelDoors.jetway = t, y, j
 	modelDoors.noseByTitle, modelDoors.noseByType = nt, ny
 	modelDoors.spanByType, modelDoors.datum = sp, dt
+	modelDoors.jetUp = up
 	modelDoors.mu.Unlock()
 }
 

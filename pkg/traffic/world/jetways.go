@@ -103,7 +103,7 @@ func (w *World) Jetways() JetwayView {
 // it.
 type jetwayState struct {
 	mu       sync.Mutex
-	svc      *jetway.Helpers
+	svc      jetBackend
 	prepared map[string]bool
 	// crowdSet: airports whose crowded gates the backend has (SetCrowded).
 	crowdSet map[string]bool
@@ -415,7 +415,7 @@ func (cc *controlCenter) helperTypes() []string {
 
 // jetwayBuilt is the connection's helper backend if made, nil else (no
 // model list scan: every message asks).
-func (cc *controlCenter) jetwayBuilt() *jetway.Helpers {
+func (cc *controlCenter) jetwayBuilt() jetBackend {
 	cc.jw.mu.Lock()
 	defer cc.jw.mu.Unlock()
 	return cc.jw.svc
@@ -423,24 +423,31 @@ func (cc *controlCenter) jetwayBuilt() *jetway.Helpers {
 
 // jetwayService is the connection's helper backend, made once the helper
 // models are listed; nil before, or without them.
-func (cc *controlCenter) jetwayService() *jetway.Helpers {
+func (cc *controlCenter) jetwayService() jetBackend {
 	cc.jw.mu.Lock()
 	defer cc.jw.mu.Unlock()
 	if cc.jw.svc != nil {
 		return cc.jw.svc
 	}
+	// Our own bridges, when the host gave them (SetOwnJetways, #572).
+	if own := cc.ownBridges(); own != nil {
+		cc.jw.svc = own
+		cc.jw.prepared, cc.jw.docked = map[string]bool{}, map[string]bool{}
+		return own
+	}
 	types := cc.helperTypes()
 	if len(types) == 0 {
 		return nil
 	}
-	cc.jw.svc = jetway.NewHelpers(cc.client, jetway.HelperOptions{Types: types, RetractPlan: cc.retractPlan,
+	helpers := jetway.NewHelpers(cc.client, jetway.HelperOptions{Types: types, RetractPlan: cc.retractPlan,
 		RequestBase: cc.core.libIDs().puppetReq + 1000, Log: cc.core.log.printf, AircraftAt: cc.aircraftAt, Offset: jetwayDoorOffset,
 		OnPlaceholder: cc.placeholderParked, OnLearn: func(icao string, stand int, helper string, docked bool) {
 			go gateLessons.add(gateLesson{ICAO: icao, Stand: stand, Helper: helper, Docked: docked})
 		}, OnGateResult: func(icao string, stand int, docked bool) {
 			go gateLessons.count(icao, stand, docked)
 		}, OnDock: cc.dockResult})
-	gateLessons.teach(cc.jw.svc)
+	cc.jw.svc = helpers
+	gateLessons.teach(helpers)
 	cc.jw.prepared, cc.jw.docked = map[string]bool{}, map[string]bool{}
 	return cc.jw.svc
 }
@@ -1227,7 +1234,7 @@ const gateFitMarginM = 2.0
 // (jetway.HelperDoorTitle): its jetway meets a smaller aircraft's door,
 // not one higher and further back (live, LKPR B14: a B748 helper's jetway
 // above a B738's door).
-func gateHelper(svc *jetway.Helpers, g *airport.Graph, stand int, model string, has func(string) bool) string {
+func gateHelper(svc jetBackend, g *airport.Graph, stand int, model string, has func(string) bool) string {
 	own := svc.HelperFor(model)
 	if g == nil || stand < 0 || stand >= len(g.Layout.Parking) {
 		return own
@@ -1326,7 +1333,7 @@ func crowdedGates(g *airport.Graph) map[int][]int {
 // them, and a wide helper fits few gates (live, LKPR 2026-11-08: C24's
 // A332 helper for a B738 went to docked widebody gate C22, taking its
 // jetway). Asked again once that gate is no longer docked.
-func wideHelperBlocked(svc *jetway.Helpers, g *airport.Graph, stand int, model, helper string) (int, bool) {
+func wideHelperBlocked(svc jetBackend, g *airport.Graph, stand int, model, helper string) (int, bool) {
 	if svc == nil || g == nil {
 		return -1, false
 	}
