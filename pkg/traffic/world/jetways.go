@@ -1070,6 +1070,25 @@ func registerJetways(mux *http.ServeMux, w *World) {
 		w.SetJetways(req.On)
 		writeJSON(rw, w.Jetways())
 	})
+	// Our own bridges (#572): GET the table, POST one (World.OwnJetwayTable);
+	// {"airports": null}, the helpers again.
+	mux.HandleFunc("GET /api/jetways/own", func(rw http.ResponseWriter, r *http.Request) {
+		writeJSON(rw, w.OwnJetwayTable())
+	})
+	mux.HandleFunc("POST /api/jetways/own", func(rw http.ResponseWriter, r *http.Request) {
+		var t OwnJetwayTable
+		if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
+			http.Error(rw, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.SetOwnJetwayTable(t)
+		n := 0
+		for _, g := range t.Airports {
+			n += len(g)
+		}
+		w.st.core.log.printf("jetways: own bridges, %d at %d airports", n, len(t.Airports))
+		writeJSON(rw, w.OwnJetwayTable())
+	})
 	// The door offsets by type (jetway.DoorOffset): GET all in use, POST
 	// one ({"type": "B738", "aheadM": 1.5, "rightM": 0}), kept locally;
 	// the next helper of that type is put there.

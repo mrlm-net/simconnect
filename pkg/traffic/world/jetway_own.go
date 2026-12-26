@@ -52,20 +52,85 @@ var ownJetways struct {
 	mu    sync.Mutex
 	gates func(icao string) []jetway.OwnGate
 	title string
+	table OwnJetwayTable
 }
 
 // SetOwnJetways has our traffic board through bridges of our own (#572)
 // instead of the simulator's docked by helpers: gates gives each
 // airport's bridges (where their rotundas stand, their rest heading and
-// rig), title the bridge SimObject's container title ("" "MyCrew
-// Jetway"). The scenery's own bridges are the host's to remove (a scenery
-// package excluding them). Jetways are still switched on with SetJetways.
-// nil gates: the helpers again. Set before the connection's first jetway
-// tick; a backend already made stays for that connection.
+// rig; a gate with a Label is put on the stand of that label), title the
+// bridge SimObject's container title ("" "MyCrew Jetway"). The scenery's
+// own bridges are the host's to remove (a scenery package excluding
+// them). Jetways are still switched on with SetJetways. nil gates: the
+// helpers again. Set while connected, the bridges in use (ours or the
+// helpers) are taken away and the new ones made at the next tick.
 func (w *World) SetOwnJetways(gates func(icao string) []jetway.OwnGate, title string) {
 	ownJetways.mu.Lock()
 	ownJetways.gates, ownJetways.title = gates, title
 	ownJetways.mu.Unlock()
+	w.st.mu.Lock()
+	cc := w.st.control
+	w.st.mu.Unlock()
+	if cc == nil {
+		return
+	}
+	cc.releaseJetways()
+	cc.jw.mu.Lock()
+	cc.jw.svc = nil
+	cc.jw.mu.Unlock()
+}
+
+// OwnJetwayTable is a table of our own bridges by airport, as POST
+// /api/jetways/own takes it: each gate's stand by Label.
+type OwnJetwayTable struct {
+	Title    string                      `json:"title,omitempty"`
+	Airports map[string][]jetway.OwnGate `json:"airports"`
+}
+
+// SetOwnJetwayTable is SetOwnJetways from a table; no airports, the
+// helpers again.
+func (w *World) SetOwnJetwayTable(t OwnJetwayTable) {
+	ownJetways.mu.Lock()
+	ownJetways.table = t
+	ownJetways.mu.Unlock()
+	if len(t.Airports) == 0 {
+		w.SetOwnJetways(nil, "")
+		return
+	}
+	w.SetOwnJetways(func(icao string) []jetway.OwnGate { return t.Airports[icao] }, t.Title)
+}
+
+// OwnJetwayTable is the table last set (SetOwnJetwayTable).
+func (w *World) OwnJetwayTable() OwnJetwayTable {
+	ownJetways.mu.Lock()
+	defer ownJetways.mu.Unlock()
+	return ownJetways.table
+}
+
+// ownGatesOn is icao's gates with each Label put on its stand; a label
+// the layout has not, the gate left out.
+func (cc *controlCenter) ownGatesOn(icao string, gates []jetway.OwnGate) []jetway.OwnGate {
+	var l *airport.Layout
+	if cc.layout != nil {
+		l, _ = cc.layout(icao)
+	}
+	out := make([]jetway.OwnGate, 0, len(gates))
+	for _, g := range gates {
+		if g.Label != "" {
+			if l == nil {
+				cc.core.log.printf("jetway %s %s: no layout for the stand label", icao, g.Label)
+				continue
+			}
+			s, err := l.ParkingIndex(g.Label)
+			if err != nil {
+				cc.core.log.printf("jetway %s %s: %v", icao, g.Label, err)
+				continue
+			}
+			g.Stand = s
+		}
+		out = append(out, g)
+	}
+	return out
 }
 
 // ownBridges is our own bridges' backend, when the host gave them.
@@ -76,7 +141,7 @@ func (cc *controlCenter) ownBridges() jetBackend {
 	if gates == nil {
 		return nil
 	}
-	return ownBackend{jetway.NewOwn(cc.client, jetway.OwnOptions{Title: title, Gates: gates, DoorAt: cc.ownDoorAt,
+	return ownBackend{jetway.NewOwn(cc.client, jetway.OwnOptions{Title: title, Gates: func(icao string) []jetway.OwnGate { return cc.ownGatesOn(icao, gates(icao)) }, DoorAt: cc.ownDoorAt,
 		RequestBase: cc.core.libIDs().puppetReq + 1000, DefineID: cc.core.libIDs().puppetReq + 1000, Log: cc.core.log.printf})}
 }
 
