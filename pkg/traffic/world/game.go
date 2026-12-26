@@ -34,6 +34,8 @@ const (
 	gameIncursion       = 100
 	gameSpacing         = 25          // closer than the sequence's spacing on final (#396)
 	gameNoLanding       = 50          // a crew going around for want of a landing clearance
+	gameGapUnused       = 25          // a gap the player asked approach for and left unused (#1780)
+	gameGapRefused      = 25          // a gap the player's approach refused while it could open it (#1780)
 	gameFinalNM         = 10.0        // … within this of the threshold
 	gameConflictRepeat  = time.Minute // the same conflict counts again after this
 	gameSafeMarginM     = 3.0
@@ -67,6 +69,8 @@ type GameRules struct {
 	Incursion    int     `json:"incursion"`  // two aircraft on one runway
 	Spacing      int     `json:"spacing"`    // closer than the sequence's spacing on final
 	NoLanding    int     `json:"noLanding"`  // a go-around for want of a landing clearance
+	GapUnused    int     `json:"gapUnused"`  // a gap asked of approach and not used (#1780)
+	GapRefused   int     `json:"gapRefused"` // a gap refused by the player's approach while it could be opened
 	MaxActive    int     `json:"maxActive"`  // no new flight while this many are active
 }
 
@@ -82,6 +86,8 @@ func DefaultGameRules() GameRules {
 		Incursion:    gameIncursion,
 		Spacing:      gameSpacing,
 		NoLanding:    gameNoLanding,
+		GapUnused:    gameGapUnused,
+		GapRefused:   gameGapRefused,
 		MaxActive:    gameMaxActive,
 	}
 }
@@ -104,6 +110,8 @@ type gameRulesOverride struct {
 	Incursion    *int     `json:"incursion"`
 	Spacing      *int     `json:"spacing"`
 	NoLanding    *int     `json:"noLanding"`
+	GapUnused    *int     `json:"gapUnused"`
+	GapRefused   *int     `json:"gapRefused"`
 	MaxActive    *int     `json:"maxActive"`
 }
 
@@ -126,6 +134,8 @@ func (o *gameRulesOverride) over(base GameRules) (GameRules, error) {
 		{"incursion", &r.Incursion, o.Incursion},
 		{"spacing", &r.Spacing, o.Spacing},
 		{"noLanding", &r.NoLanding, o.NoLanding},
+		{"gapUnused", &r.GapUnused, o.GapUnused},
+		{"gapRefused", &r.GapRefused, o.GapRefused},
 	} {
 		if f.from == nil {
 			continue
@@ -209,6 +219,8 @@ const (
 	GameEventSpacing    = "spacing"    // spacing on final short
 	GameEventNoLanding  = "noLanding"  // a go-around for want of a landing clearance
 	GameEventLighting   = "lighting"   // a go-around for runway lights a player left off (#1765)
+	GameEventGapUnused  = "gapUnused"  // a gap asked of approach and not used (#1780)
+	GameEventGapRefused = "gapRefused" // a gap the player's approach refused while it could open it
 	GameEventStarted    = "started"
 	GameEventOver       = "over"
 	GameEventSpawned    = "spawned"   // a new flight
@@ -227,6 +239,8 @@ var gameTallied = []struct{ kind, label string }{
 	{GameEventSpacing, "Spacing on final"},
 	{GameEventNoLanding, "Go-arounds for want of a landing clearance"},
 	{GameEventLighting, "Go-arounds for runway lights left off"},
+	{GameEventGapUnused, "Gaps asked for and not used"},
+	{GameEventGapRefused, "Gaps refused that approach could open"},
 }
 
 // gameEventsKept: GET /api/game "eventLog" pages through this many of the

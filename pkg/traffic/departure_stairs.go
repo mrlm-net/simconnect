@@ -85,6 +85,9 @@ func (c *TaxiController) standServices() []standVehicle {
 		s := &c.deboardSvc[i]
 		s.kind, s.what, s.owner = VehicleBus, "bus", busOwner(c.req.Tail, i)
 		s.after, s.afterDelay, s.leaveEarly, s.stay = &c.stairsSvc, BusAfterStairs, BusLeaveBeforeStairs, BusDeboardTime
+		if ownStay(b) {
+			s.stay = 0 // it leaves when its loads are off (#1769)
+		}
 		if i > 0 {
 			s.behind = c.req.Deboard[i-1] // drives past its spot: in once it is there
 		}
@@ -97,6 +100,9 @@ func (c *TaxiController) standServices() []standVehicle {
 		s := &c.busSvc[i]
 		s.kind, s.what, s.owner = VehicleBus, "bus", busOwner(c.req.Tail, i)
 		s.window, s.after, s.afterDelay, s.leaveEarly = BusBoardingTime, &c.stairsSvc, BusAfterStairs, BusLeaveBeforeStairs
+		if n := busLoads(b); n > 1 {
+			s.window = time.Duration(n) * BusBoardingTime // each of its loads (#1767)
+		}
 		if i > 0 {
 			s.behind = c.req.Buses[i-1]
 		}
@@ -262,4 +268,20 @@ func (c *TaxiController) removeStairs() {
 		}
 		c.giveService(x.s)
 	}
+}
+
+// ownStay reports that bus v decides itself when it leaves its aircraft
+// (SimObjectBus.ManagesStay, trip mode): only the push's deadline applies.
+func ownStay(v FuelService) bool {
+	m, ok := v.(interface{ ManagesStay() bool })
+	return ok && m.ManagesStay()
+}
+
+// busLoads is how many loads bus v carries (SimObjectBus.Loads), 1 not
+// known.
+func busLoads(v FuelService) int {
+	if l, ok := v.(interface{ Loads() int }); ok {
+		return max(1, l.Loads())
+	}
+	return 1
 }

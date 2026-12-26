@@ -10,7 +10,7 @@ import (
 // (unchanged from the constants), and a rule that is not one is refused.
 func TestGameRulesOverride(t *testing.T) {
 	def := DefaultGameRules()
-	if def != (GameRules{FlightPoints: 10, WaitGraceSec: 60, WaitEverySec: 30, WaitPenalty: 1, Separation: 50, Incursion: 100, Spacing: 25, NoLanding: 50, MaxActive: 8}) {
+	if def != (GameRules{FlightPoints: 10, WaitGraceSec: 60, WaitEverySec: 30, WaitPenalty: 1, Separation: 50, Incursion: 100, Spacing: 25, NoLanding: 50, GapUnused: 25, GapRefused: 25, MaxActive: 8}) {
 		t.Errorf("defaults changed: %+v", def)
 	}
 	var none *gameRulesOverride

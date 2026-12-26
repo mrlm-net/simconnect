@@ -33,6 +33,9 @@ type sequences struct {
 	mu   sync.Mutex
 	seq  map[string]*traffic.ApproachSequencer // by "ICAO runway"
 	cond map[string]traffic.ApproachConditions // the conditions last logged, by sequencer
+	// gapCould: whether an arrival of each sequencer could still lose a
+	// departure gap, at its last pass (#1780).
+	gapCould map[string]bool
 	// absorbed: when each arrival last got a delay to absorb (#391).
 	absorbed map[string]time.Time
 	// refused: when approach could not resolve a conflict for an arrival
@@ -1152,6 +1155,9 @@ func (q *sequences) tick(now time.Time) {
 	// for departures only has no arrivals to open one in.
 	waiting := map[key]int{}
 	backtrack := map[key]time.Duration{} // the longest line-up of those that backtrack
+	// ready: those held on their stands for its arrivals (#1780).
+	ready := map[key][]traffic.DepartureReady{}
+	tails := map[key][]string{} // the departures waiting, in order: at the runway, then held (#1780)
 	// A runway change: departures still going from the other end of a
 	// runway the arrivals now land on finish there (the user: the
 	// departures leave, the arrivals are given the spacing); by the arrival
@@ -1185,9 +1191,14 @@ func (q *sequences) tick(now time.Time) {
 		if atRunway || soon {
 			k := key{it.ICAO, v.Runway}
 			waiting[k]++
+			tails[k] = append(tails[k], it.Tail)
 			if it.dep.Backtracks() {
 				backtrack[k] = max(backtrack[k], it.dep.LineUpLeft())
 			}
+		} else if in, ok := it.departureReady(v); ok {
+			k := key{it.ICAO, v.Runway}
+			ready[k] = append(ready[k], traffic.DepartureReady{Callsign: it.Tail, At: now.Add(in)})
+			tails[k] = append(tails[k], it.Tail)
 		}
 	}
 	for k, list := range feed {
@@ -1195,8 +1206,11 @@ func (q *sequences) tick(now time.Time) {
 			continue
 		}
 		s := q.sequencer(k.icao, k.rwy)
-		s.SetDepartureSlots(q.heldSlots(now, k.icao+" "+k.rwy, waiting[k]))
+		held := q.heldSlots(now, k.icao+" "+k.rwy, waiting[k])
+		// Tower asked for more gaps than wait: those too (#1780).
+		s.SetDepartureSlots(held + q.cc.gaps.requested(k.icao, k.rwy, held+len(ready[k])))
 		s.SetDepartureBacktrack(backtrack[k])
+		s.SetDepartureReady(ready[k])
 		s.SetPriorities(q.cc.core.prio.all()) // emergencies: number one (emergency.go)
 		s.SetNotBefore(maxTime(q.runwayChangeGap(now, k.icao+" "+k.rwy, against[k]), q.oppositeGap(now, k.icao+" "+k.rwy, opposite[k])))
 		if wx != nil {
@@ -1223,7 +1237,9 @@ func (q *sequences) tick(now time.Time) {
 				}
 			}
 		}
-		q.absorb(now, k.icao, s.Update(now, list), items)
+		seq := s.Update(now, list)
+		q.noteGaps(now, k.icao, k.rwy, s, seq, list, tails[k], items)
+		q.absorb(now, k.icao, seq, items)
 	}
 }
 

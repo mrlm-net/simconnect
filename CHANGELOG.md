@@ -9,6 +9,20 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.220.0] - 2026-12-26
+
+mrlm-net/simconnect#1763, #1766–#1772 and #1780. Minor: new API.
+
+### Added
+
+- Traffic: the same traffic on any date (#1763). `POST /api/schedule` `"seedByHourOfDay": true` (`ScheduleSettings.SeedByHourOfDay`) seeds the schedule by the focus airport's local hour, not the date, and parks the same aircraft on the same stands (`traffic.ParkedOptions.SameDay`); `GET /api/schedule` says it. Off by default: as before
+- Traffic: every stand service of a controlled aircraft is listed on `ControlView.vehicles` (#1766): stairs, GPU and buses, with `n`, `deboard`, `doors`, `doorSide`, `capacity`, `trip` and `trips`
+- Traffic: an arrival parked on a remote stand without a turnaround gets stairs and buses (#1771): they deboard it and drive home, the stairs last (`ArrivalRequest.Stairs`, `ArrivalRequest.Deboard`); a vehicle failing is a `ServiceError` event, the arrival goes on
+- Traffic: bus doors (#1770): a bus opens its doors once standing at its spot and closes them before it moves, `traffic.BusDoorSeconds` (3 s; Wabtec Vapor Dual Linear door, bulletin 53-8011: "Fully programmable – 2.0 to 3.0 seconds"), `SimObjectBus.Doors`
+- Traffic: bus trips between the terminal and the aircraft (#1767, #1768, #1769, #1772). `SimObjectBus.SetStop` (`POST /api/control/{id}/busgate`), or the nearest new `Parking.BusStaging` in the layout, is the bus's stop at the terminal; `SetLoads` (`POST /api/control/{id}/passengers` with the bus capacity) the loads it runs; it waits at each end with its doors open for the host's `Signal` (`POST /api/control/{id}/bus/{trip}/{loaded|empty}`), or the stay's time without signals. Capacity is known only for `FSDT_Cobus_3000` (110, COBUS Industries: "up to 110 passengers … (according to IATA AHM 950)"); for the other bus models no source was read, so they run one load as before. `traffic.BusKerbMeters` (2.5 m) is an estimate
+- Traffic: approach opens gaps in the arrival stream for departures held on their stands or taxiing out (#1780 1, 3): `ApproachSequencer.SetDepartureReady`, each departure's gap behind the first arrival landing once it can be at the runway, within what the arrival after it can still lose; the arrival's `spacingWhy` reads "departure gap for <call sign>", and the departure's `ControlView.gap` names the arrival it lines up behind and when
+- Traffic: tower asks approach for a gap (#1780 2, 4, 5): `POST /api/control/gap`, `POST /api/control/gap/answer` and `GET /api/control/gaps` (`GapRequestView`). An AI approach answers with the gap it made or why it cannot; a player's approach answers itself. Game: `gapUnused` (a gap the player asked for and left unused) and `gapRefused` (a gap the player's approach refused while an arrival could still lose the time), 25 points each by default (`GameRules.GapUnused`, `GapRefused`); the AI never charges the player for its own. The coordination's wording is the engine's own
+
 ## [0.219.1] - 2026-12-25
 
 The last parts of mrlm-net/simconnect#1761 (c) and #1762 (d). Patch: no new API.

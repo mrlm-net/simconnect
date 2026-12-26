@@ -82,10 +82,13 @@ func (c *ArrivalController) followMeDriving() bool {
 	return ok && f.Driving()
 }
 
-// handleParked drives the car home on the parked aircraft's frames (#890),
-// then stops the frames.
+// handleParked drives the car home (#890) and the deboarding services
+// (#1771) on the parked aircraft's frames, then stops the frames.
 func (c *ArrivalController) handleParked(msg engine.Message) bool {
-	if c.fm.Handle(msg) {
+	if c.fm != nil && c.fm.Handle(msg) {
+		return true
+	}
+	if c.handleDeboard(msg) {
 		return true
 	}
 	if types.SIMCONNECT_RECV_ID(msg.DwID) != types.SIMCONNECT_RECV_ID_SIMOBJECT_DATA {
@@ -107,10 +110,19 @@ func (c *ArrivalController) handleParked(msg engine.Message) bool {
 	if c.mover != nil {
 		path, s = c.mover.Path(), c.mover.Pose().Distance
 	}
-	c.note("follow-me", c.fm.Update(path, s, dt))
-	if c.fm.Done() {
-		c.giveFollowMe()
-		c.fm, c.lead = nil, nil
+	if c.fm != nil {
+		c.note("follow-me", c.fm.Update(path, s, dt))
+		if c.fm.Done() {
+			c.giveFollowMe()
+			c.fm, c.lead = nil, nil
+		}
+	}
+	if c.mover != nil {
+		c.updateDeboard(c.mover.Pose(), dt)
+	} else {
+		c.dropDeboard()
+	}
+	if c.fm == nil && !c.deboarding() {
 		c.stopMonitor()
 	}
 	return true

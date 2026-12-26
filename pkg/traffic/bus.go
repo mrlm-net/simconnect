@@ -53,6 +53,23 @@ const (
 // each boarding bus comes only once the deboarding bus on its spot is home.
 const BusDeboardTime = 5 * time.Minute
 
+// BusDoorSeconds: a bus's doors take this long to open or to close
+// (#1770): the top of "Door Opening/Closing Times: Fully programmable –
+// 2.0 to 3.0 seconds", Wabtec Vapor Dual Linear door system, double or
+// single panel, bulletin 53-8011 (2021): a North American transit bus
+// door, not the apron bus's own, none of which is published.
+const BusDoorSeconds = 3.0
+
+// BusDoors is where a bus's doors are (#1770).
+type BusDoors string
+
+const (
+	BusDoorsClosed  BusDoors = "closed"
+	BusDoorsOpening BusDoors = "opening"
+	BusDoorsOpen    BusDoors = "open"
+	BusDoorsClosing BusDoors = "closing"
+)
+
 // BusesFor is how many buses an aircraft moving with prof gets.
 func BusesFor(prof MotionProfile) int {
 	if prof.SpanMeters >= BusLargeSpanMeters {
@@ -141,8 +158,25 @@ type SimObjectBus struct {
 	hasDepot bool
 	created  bool // Attach asked the simulator for it
 	early    bool // told to leave before it existed
-	err      error
-	done     bool
+	// doors: where its doors are, doorT how long they have been opening or
+	// closing, seconds (#1770).
+	doors BusDoors
+	doorT float64
+	// Trip mode (bus_trips.go): stop the bus gate's spot (nil none);
+	// loads, buses the flight's loads and buses; signals: it waits for its
+	// host (signalled, by trip); deboarding: it takes passengers off; k its
+	// own trip (0: the first); atBase at its base; toBase the way it drives
+	// leads there; legHeading the heading it squares to; waitT seconds
+	// waited where it stands.
+	stop                *GroundPose
+	loads, buses        int
+	signals, deboarding bool
+	signalled           map[int]string
+	k                   int
+	atBase, toBase      bool
+	legHeading, waitT   float64
+	err                 error
+	done                bool
 }
 
 var _ FuelService = (*SimObjectBus)(nil)
@@ -172,6 +206,9 @@ func (b *SimObjectBus) Attach(pose GroundPose) error {
 	if path, depot, ok := b.inbound(spot); ok {
 		b.arrive, b.depot, b.hasDepot = NewGroundMoverFrom(path, busProfile(), localBearing(path.PointAt(0), path.PointAt(math.Min(5, path.Length()))), 0), depot, true
 		b.pose = b.arrive.Pose()
+	}
+	if b.tripModeLocked() && !b.deboarding {
+		b.startTrips() // to its base for its first load (#1768)
 	}
 	b.created = true
 	return b.client.AICreateSimulatedObject(b.title, types.SIMCONNECT_DATA_INITPOSITION{
@@ -304,6 +341,9 @@ func (b *SimObjectBus) Update(pose GroundPose, leave bool, dt float64) error {
 		b.err = nil
 		return err
 	}
+	if b.tripModeLocked() {
+		return b.updateTrips(pose, leave, dt)
+	}
 	if b.arrive != nil && leave {
 		// Told to leave before it got to its spot: it turns round and goes
 		// home, as a fuel truck does (#1761: LFPG, a bus driving 5.4 km in,
@@ -331,6 +371,11 @@ func (b *SimObjectBus) Update(pose GroundPose, leave bool, dt float64) error {
 	}
 	if b.away == nil {
 		if !leave {
+			b.openDoors(dt)
+			return b.place()
+		}
+		// Its doors closed before it moves (#1770).
+		if !b.closeDoors(dt) {
 			return b.place()
 		}
 		path, err := b.outbound()
@@ -373,7 +418,7 @@ func (b *SimObjectBus) finish() error {
 func (b *SimObjectBus) Fuelling() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.objectID != 0 && !b.done && b.arrive == nil && b.away == nil
+	return b.objectID != 0 && !b.done && b.arrive == nil && b.away == nil && !b.atBase
 }
 
 // ArriveIn is how long the bus still takes to drive in to its spot
@@ -393,7 +438,8 @@ func (b *SimObjectBus) ArriveIn(limit time.Duration) time.Duration {
 func (b *SimObjectBus) Clear() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.done || b.objectID == 0 || b.away != nil && b.away.Pose().Distance > BusTurnMeters
+	return b.done || b.objectID == 0 || b.away != nil && b.away.Pose().Distance > BusTurnMeters ||
+		b.atBase || b.toBase && b.arrive != nil && b.arrive.Pose().Distance > BusTurnMeters
 }
 
 func (b *SimObjectBus) Done() bool {
@@ -487,7 +533,7 @@ func aroundAircraft(pts []airport.LatLon, pose GroundPose, prof MotionProfile) [
 	return out
 }
 
-// pointSegDist is the distance from p to the segment a–b, in meters.
+// pointSegDist is the distance from p to the segment aâb, in meters.
 func pointSegDist(p, a, b airport.LatLon) float64 {
 	ab := localDist(a, b)
 	if ab < 0.01 {
@@ -502,4 +548,51 @@ func pointSegDist(p, a, b airport.LatLon) float64 {
 		return localDist(b, p)
 	}
 	return math.Abs(localDist(a, p) * math.Sin(rel))
+}
+
+// openDoors opens the doors of a bus standing at its spot over
+// BusDoorSeconds (#1770); closing, they open again from where they are.
+func (b *SimObjectBus) openDoors(dt float64) {
+	switch b.doors {
+	case BusDoorsOpen:
+		return
+	case BusDoorsClosing:
+		b.doors, b.doorT = BusDoorsOpening, math.Max(0, BusDoorSeconds-b.doorT)
+	case BusDoorsOpening:
+	default:
+		b.doors, b.doorT = BusDoorsOpening, 0
+	}
+	if b.doorT += dt; b.doorT >= BusDoorSeconds {
+		b.doors, b.doorT = BusDoorsOpen, 0
+	}
+}
+
+// closeDoors closes them over BusDoorSeconds; true once they are closed.
+func (b *SimObjectBus) closeDoors(dt float64) bool {
+	switch b.doors {
+	case BusDoorsClosed, "":
+		b.doors = BusDoorsClosed
+		return true
+	case BusDoorsOpening:
+		b.doors, b.doorT = BusDoorsClosing, math.Max(0, BusDoorSeconds-b.doorT)
+	case BusDoorsOpen:
+		b.doors, b.doorT = BusDoorsClosing, 0
+	}
+	if b.doorT += dt; b.doorT >= BusDoorSeconds {
+		b.doors, b.doorT = BusDoorsClosed, 0
+		return true
+	}
+	return false
+}
+
+// Doors is where the bus's doors are and the side of the bus they are on
+// (#1770): its left, the side facing the aircraft (it stands on the
+// aircraft's left facing the tail).
+func (b *SimObjectBus) Doors() (BusDoors, string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.doors == "" {
+		return BusDoorsClosed, "left"
+	}
+	return b.doors, "left"
 }

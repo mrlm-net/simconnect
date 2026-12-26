@@ -68,6 +68,9 @@ type scheduler struct {
 	nextVirtual uint32
 	over        overflightTraffic // overflight_traffic.go (#1483–#1487)
 	seed        uint64
+	// byHourOfDay: the seed per hour is the seed and the local hour of
+	// day only, the same day on any date (#1763).
+	byHourOfDay bool
 	// noIFR and noVFR switch the airline (and overflying) and the light
 	// aircraft flights off; both run by default.
 	noIFR, noVFR bool
@@ -233,12 +236,12 @@ func (s *scheduler) airports() []string {
 
 func (s *scheduler) source(from, to time.Time, focus []string) []traffic.Flight {
 	s.mu.Lock()
-	density, seed, noIFR, noVFR, noGen, off := s.density, s.seed, s.noIFR, s.noVFR, s.noGen, s.offset
+	density, seed, noIFR, noVFR, noGen, off := s.density, s.seedAt(from, focus), s.noIFR, s.noVFR, s.noGen, s.offset
 	s.mu.Unlock()
 	if noGen {
 		return nil
 	}
-	opts := traffic.ScheduleOptions{Focus: focus, Density: density, Seed: seed ^ uint64(from.Unix()/3600), Ties: s.st.core.airportTies()}
+	opts := traffic.ScheduleOptions{Focus: focus, Density: density, Seed: seed, Ties: s.st.core.airportTies()}
 	for _, icao := range focus {
 		if l, ok := s.st.cache.Layout(icao); ok {
 			if opts.Layouts == nil {
@@ -422,7 +425,7 @@ func (s *scheduler) overflights(from, to time.Time) []traffic.Flight {
 		return nil
 	}
 	s.mu.Lock()
-	density, perHour, seed, focus, noIFR := s.density, s.overPerHour, s.seed, s.focus, s.noIFR || s.noGen
+	density, perHour, seed, focus, noIFR := s.density, s.overPerHour, s.seedAt(from, s.focus), s.focus, s.noIFR || s.noGen
 	s.mu.Unlock()
 	if noIFR {
 		return nil // airliners crossing the area are IFR traffic too
@@ -432,7 +435,7 @@ func (s *scheduler) overflights(from, to time.Time) []traffic.Flight {
 		perHour = defaultOverflightsPerHour
 	}
 	return s.crossingTraffic(traffic.OverflightOptions{Centre: c, RadiusNM: overflightRadiusNM, PerHour: perHour, Density: density,
-		Seed: seed ^ uint64(from.Unix()/3600) ^ 0x0f, Exclude: focus, Flows: flows}, from, to)
+		Seed: seed ^ 0x0f, Exclude: focus, Flows: flows}, from, to)
 }
 
 // Spawn puts a managed flight into the simulator (traffic.Spawner): the
@@ -969,10 +972,13 @@ type scheduleView struct {
 	Generator bool `json:"generator"`
 	// OffsetMin: the airline timetable this many minutes later is flown
 	// now (#738).
-	OffsetMin float64                 `json:"offsetMin,omitempty"`
-	Seed      uint64                  `json:"seed"`
-	Active    int                     `json:"active"`
-	Flights   []traffic.ManagedFlight `json:"flights"`
+	OffsetMin float64 `json:"offsetMin,omitempty"`
+	Seed      uint64  `json:"seed"`
+	// SeedByHourOfDay: the timetable and the parked aircraft the same on
+	// any date (#1763).
+	SeedByHourOfDay bool                    `json:"seedByHourOfDay,omitempty"`
+	Active          int                     `json:"active"`
+	Flights         []traffic.ManagedFlight `json:"flights"`
 	// Now is the traffic time the flights' times are in (#413).
 	Now time.Time `json:"now"`
 	OverflightTraffic
@@ -1008,6 +1014,7 @@ func registerSchedule(mux *http.ServeMux, st *state) {
 		v := scheduleView{Enabled: s.mgr.Enabled(), Airports: s.mgr.Airports(), Density: density, Seed: seed, IFR: ifr, VFR: vfr, Generator: gen, OffsetMin: off,
 			MaxAircraft: o.MaxAircraft, MaxObjects: o.MaxObjects, OverflightsPerHour: perHour, MaxOverflights: o.MaxOverflights, Others: o.Others, Active: s.mgr.Active(), Flights: s.mgr.Flights(), Now: s.cc.clock.Now()}
 		s.mu.Lock()
+		v.SeedByHourOfDay = s.byHourOfDay
 		if t := s.tiers; t.On() {
 			v.MaxOverflights = s.maxOverflightsOr()
 			v.OverflightMaterialiseNM, v.OverflightDematerialiseNM, v.MaxVirtualOverflights = t.MaterialiseNM, t.Dematerialise(), t.Virtual()
@@ -1039,16 +1046,18 @@ func registerSchedule(mux *http.ServeMux, st *state) {
 			MaxOverflights     int     `json:"maxOverflights"`
 			// The overflights' distance tiers (#1482): 0 keeps what is set,
 			// a negative materialise range turns them off.
-			OverflightMaterialiseNM   float64  `json:"overflightMaterialiseNM"`
-			OverflightDematerialiseNM float64  `json:"overflightDematerialiseNM"`
-			MaxVirtualOverflights     int      `json:"maxVirtualOverflights"`
-			Seed                      *uint64  `json:"seed"`
-			Others                    string   `json:"others"`    // respect | ignore
-			IFR                       *bool    `json:"ifr"`       // airline flights and overflights
-			VFR                       *bool    `json:"vfr"`       // light aircraft through the circuit
-			Generator                 *bool    `json:"generator"` // false: only flights added (POST /api/flights, #738)
-			OffsetMin                 *float64 `json:"offsetMin"` // the airline timetable this many minutes later flown now (#738)
-			OverflightTraffic                  // overflights and transits (#1483–#1487)
+			OverflightMaterialiseNM   float64 `json:"overflightMaterialiseNM"`
+			OverflightDematerialiseNM float64 `json:"overflightDematerialiseNM"`
+			MaxVirtualOverflights     int     `json:"maxVirtualOverflights"`
+			Seed                      *uint64 `json:"seed"`
+			// SeedByHourOfDay: the same day on any date (#1763); absent kept.
+			SeedByHourOfDay   *bool    `json:"seedByHourOfDay"`
+			Others            string   `json:"others"`    // respect | ignore
+			IFR               *bool    `json:"ifr"`       // airline flights and overflights
+			VFR               *bool    `json:"vfr"`       // light aircraft through the circuit
+			Generator         *bool    `json:"generator"` // false: only flights added (POST /api/flights, #738)
+			OffsetMin         *float64 `json:"offsetMin"` // the airline timetable this many minutes later flown now (#738)
+			OverflightTraffic          // overflights and transits (#1483–#1487)
 			// StartStands, NightStops per airport for this session (#1677):
 			// absent kept, 0 the default again, negative none.
 			StartStands *int `json:"startStands"`
@@ -1071,6 +1080,15 @@ func registerSchedule(mux *http.ServeMux, st *state) {
 		}
 		if req.Seed != nil {
 			s.seed = *req.Seed
+		}
+		if req.SeedByHourOfDay != nil {
+			s.byHourOfDay = *req.SeedByHourOfDay
+		}
+		if s.byHourOfDay {
+			seed := s.seed
+			s.st.core.sameDay.Store(&seed)
+		} else {
+			s.st.core.sameDay.Store(nil)
 		}
 		if req.IFR != nil {
 			s.noIFR = !*req.IFR
@@ -1408,4 +1426,21 @@ func (st *state) replaySchedule() {
 		}
 	}
 	tlog.printf("schedule: set again after the connection (%d settings)", len(set))
+}
+
+// seedAt is the seed of the hour from: the seed and the hour (from.Unix
+// hours), so each hour draws its own; with byHourOfDay the seed and the
+// local hour of day at the first of focus only, the same day on any date
+// (#1763). s.mu held.
+func (s *scheduler) seedAt(from time.Time, focus []string) uint64 {
+	if !s.byHourOfDay {
+		return s.seed ^ uint64(from.Unix()/3600)
+	}
+	h := from.UTC().Hour()
+	if len(focus) > 0 && s.st != nil && s.st.cache != nil {
+		if l, ok := s.st.cache.Layout(focus[0]); ok {
+			h = traffic.LocalHour(focus[0], airport.LatLon{Lat: l.Latitude, Lon: l.Longitude}, from)
+		}
+	}
+	return s.seed ^ uint64(h)
 }

@@ -190,6 +190,11 @@ func (cc *controlCenter) park(g *airport.Graph, a *traffic.StandAllocator) {
 	if cc.clock != nil {
 		now = cc.clock.Now()
 	}
+	if cc.core != nil {
+		if seed := cc.core.sameDay.Load(); seed != nil {
+			o.SameDay, o.Seed = true, o.Seed^*seed
+		}
+	}
 	list := traffic.ParkedAt(g, traffic.DefaultScheduleConfig(), o, cc.jetwayStands(g.Layout.ICAO), now)
 	placed := a.Park(list)
 	if cc.log == nil {

@@ -189,6 +189,9 @@ type Parking struct {
 	// not given: with no station given, the old default crew is sent
 	// (#1587). FireStations lists the depots that have one.
 	RescueVehicles int `json:"rescueVehicles,omitempty"`
+	// BusStaging makes a parking a bus staging area: apron buses wait there
+	// between trips when they have no stop (#1772). BusStagings lists them.
+	BusStaging bool `json:"busStaging,omitempty"`
 }
 
 // FireStations are the vehicle depots with a RescueVehicles count, by

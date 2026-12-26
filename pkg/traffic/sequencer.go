@@ -3,6 +3,7 @@ package traffic
 import (
 	"maps"
 	"math"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -209,6 +210,10 @@ type ApproachSequencer struct {
 	// (SetDepartureBacktrack).
 	depSlots     int
 	depBacktrack time.Duration
+	// depReady: departures not at the runway yet (held on their stands for
+	// its arrivals), each to get a gap behind the first arrival landing
+	// once it can be there (SetDepartureReady, #1780).
+	depReady []DepartureReady
 	// notBefore: no arrival not yet established lands before it (a runway
 	// change: the old direction's departures go first); zero none.
 	notBefore time.Time
@@ -257,6 +262,26 @@ func (s *ApproachSequencer) SetNotBefore(t time.Time) {
 func (s *ApproachSequencer) SetDepartureSlots(n int) {
 	s.mu.Lock()
 	s.depSlots = max(0, n)
+	s.mu.Unlock()
+}
+
+// DepartureReady is a departure not at the runway yet and the earliest it
+// can be there, lined up behind a landing (#1780).
+type DepartureReady struct {
+	Callsign string
+	At       time.Time
+}
+
+// SetDepartureReady asks for a gap (DepartureGapNM, as SetDepartureSlots)
+// for each of list, a departure held on its stand for these arrivals (or
+// taxiing out): in front of the first arrival not yet established whose
+// leader lands no sooner than it is ready at the runway, within what that
+// arrival can still lose; the gap's SpacingWhy names it ("departure gap
+// for X"). Those at the runway (SetDepartureSlots) go first. nil: none.
+func (s *ApproachSequencer) SetDepartureReady(list []DepartureReady) {
+	s.mu.Lock()
+	s.depReady = slices.Clone(list)
+	slices.SortStableFunc(s.depReady, func(a, b DepartureReady) int { return a.At.Compare(b.At) })
 	s.mu.Unlock()
 }
 
@@ -865,9 +890,10 @@ func (s *ApproachSequencer) Update(now time.Time, arrivals []ApproachAircraft) [
 	planned := fixed // sorted by landing time
 	var lastFree *slot
 	s.mu.Lock()
-	slots, notBefore := s.depSlots, s.notBefore
+	slots, notBefore, ready := s.depSlots, s.notBefore, slices.Clone(s.depReady)
 	s.mu.Unlock()
 	gapped := map[string]float64{} // arrivals behind a departure gap: its NM
+	gapFor := map[string]string{}  // arrivals behind a gap for a departure not at the runway yet: whose (#1780)
 	for k := range free {
 		f := free[k]
 		at := f.eta
@@ -883,7 +909,10 @@ func (s *ApproachSequencer) Update(now time.Time, arrivals []ApproachAircraft) [
 			g, _, _ := s.gap(ahead.a, f.a, c)
 			// A departure gap in front of it, while departures wait (a wide
 			// enough gap already is one).
-			if slots > 0 && ahead.a.Runway == f.a.Runway {
+			// None at the runway: one held on its stand (or taxiing out)
+			// ready by the time the one ahead lands (#1780).
+			forReady := slots <= 0 && len(ready) > 0 && !ahead.at.Before(ready[0].At)
+			if (slots > 0 || forReady) && ahead.a.Runway == f.a.Runway {
 				// A queue at the runway: two departures in one wider gap (a
 				// double gap), less room off the arrivals than two single ones.
 				n := 1
@@ -922,7 +951,12 @@ func (s *ApproachSequencer) Update(now time.Time, arrivals []ApproachAircraft) [
 						g = dg
 						gapped[f.a.Callsign] = nm
 					}
-					slots -= n
+					if forReady {
+						gapFor[f.a.Callsign] = ready[0].Callsign
+						ready = ready[1:]
+					} else {
+						slots -= n
+					}
 				}
 			}
 			if at.Before(ahead.at.Add(g)) {
@@ -1007,6 +1041,9 @@ func (s *ApproachSequencer) Update(now time.Time, arrivals []ApproachAircraft) [
 			}
 			if nm, ok := gapped[p.a.Callsign]; ok && planned[i-1].a.Callsign != "" {
 				e.SpacingNM, e.SpacingWhy = nm, "departure gap"
+				if dep := gapFor[p.a.Callsign]; dep != "" {
+					e.SpacingWhy += " for " + dep
+				}
 			}
 		}
 		out[i] = e
@@ -1275,4 +1312,11 @@ const gapAbsorbNM = 25.0
 // RunwayOccupancyIn on surface, or its own RunwayOccupancy when longer.
 func (a ApproachAircraft) occupancy(surface RunwaySurface) time.Duration {
 	return max(RunwayOccupancyIn(a.Wake, true, surface), a.RunwayOccupancy)
+}
+
+// CanOpenGap reports whether arrival a can still lose a departure gap
+// opened in front of it: not established, and at least gapAbsorbNM to fly
+// before its final (#1780: a gap refused while one could is approach's).
+func (s *ApproachSequencer) CanOpenGap(a ApproachAircraft) bool {
+	return !a.Fixed && a.DistanceToGoNM-s.opts.FinalNM >= gapAbsorbNM
 }

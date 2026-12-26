@@ -565,6 +565,7 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 	cc.lineUpBehind = tw.behindNext
 	cc.behindSaid = func(it *controlled) string { return tw.arrivalSaid(tw.nextArrival(it)) }
 	cc.sequencesAt = seqs.at
+	cc.canOpenGap = seqs.canOpenGap
 	cc.changeDeadline = seqs.changeDeadline
 	cc.plannedTraffic = sched.plannedTraffic
 	cc.toFinal = func(icao, tail string) {
