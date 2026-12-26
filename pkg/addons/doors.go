@@ -47,6 +47,12 @@ type ModelDoor struct {
 	// contact points above are from the datum, so in the simulator each
 	// is DatumFt further ahead (the FSLTL B748's, and its helpers', 83.5).
 	DatumFt float64
+	// FirstUpFt is First, the jetway's door, above the ground at rest,
+	// feet: static_cg_height, the reference datum's height and the door's,
+	// the aircraft pitched static_pitch (as the helpers' doors are moved,
+	// jetway.doorFrom); HasFirstUp when all are given (#572).
+	FirstUpFt  float64
+	HasFirstUp bool
 }
 
 // ParseInteractivePoint reads the values of an interactive_point line
@@ -112,6 +118,19 @@ func readModelDoor(dir, typ string) (ModelDoor, bool) {
 	}
 	if s, err := strconv.ParseFloat(firstField(cfgSection(fm, "AIRPLANE_GEOMETRY")["wing_span"]), 64); err == nil {
 		d.WingSpanFt = s
+	}
+	// The jetway door's height at rest (#572).
+	cp := cfgSection(fm, "CONTACT_POINTS")
+	cg, err1 := strconv.ParseFloat(firstField(cp["static_cg_height"]), 64)
+	pitch, err2 := strconv.ParseFloat(firstField(cp["static_pitch"]), 64)
+	datum := strings.Split(strings.SplitN(cfgSection(fm, "WEIGHT_AND_BALANCE")["reference_datum_position"], ";", 2)[0], ",")
+	if err1 == nil && err2 == nil && len(datum) >= 3 {
+		long, e3 := strconv.ParseFloat(strings.TrimSpace(datum[0]), 64)
+		up, e4 := strconv.ParseFloat(strings.TrimSpace(datum[2]), 64)
+		if e3 == nil && e4 == nil {
+			d.FirstUpFt = cg + up + first.Vert + (long+first.Long)*math.Sin(pitch*math.Pi/180)
+			d.HasFirstUp = true
+		}
 	}
 	// The nose gear: the foremost wheel of [CONTACT_POINTS] (class 1),
 	// feet ahead of the reference datum.

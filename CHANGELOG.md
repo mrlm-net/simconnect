@@ -9,6 +9,16 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.221.0] - 2026-12-26
+
+The first part of mrlm-net/simconnect#572's own jetbridges. Minor: new API.
+
+### Added
+
+- Jetways: our own bridges (`jetway.Own`, a `jetway.Service`): one SimObject per gate, posed by us every frame, so the simulator's reset of AI-docked bridges after a camera move (#1528) no longer applies. `Rig` (sizes and reach, `DefaultRig` from our generated airport objects), `Rig.Solve` (the pose that meets a door; `ErrOutOfReach`), `DockMove` / `HomeMove` (to 3 m straight out from the door at up to 0.8 m/s, the simulator's own bridges' measured drive speed, then the last metre at 0.1 m/s; eased, no jumps), `BridgeVars` (the model's three animated variables, 0 to 100). Turn, lift and creep rates are estimates
+- World: `SetOwnJetways(gates, title)` uses our own bridges instead of the helpers; every bridge docks to the door of the parked aircraft's own model
+- Add-ons: `ModelDoor.FirstUpFt` / `HasFirstUp`, the jetway door's height above the ground at rest (`static_cg_height`, the reference datum's height, the door's, pitched `static_pitch`)
+
 ## [0.220.0] - 2026-12-26
 
 mrlm-net/simconnect#1763, #1766–#1772 and #1780. Minor: new API.
