@@ -9,6 +9,18 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.222.0] - 2026-12-26
+
+More of mrlm-net/simconnect#572's own jetbridges. Minor: new API.
+
+### Added
+
+- World: own-bridge tables: `OwnJetwayTable`, `SetOwnJetwayTable`, `OwnJetwayTable()`, and `GET` / `POST /api/jetways/own` to load one while running. A gate's `Label` puts it on the stand of that label (an unknown label is left out and logged)
+
+### Changed
+
+- World: `SetOwnJetways` while connected now takes the bridges in use away (ours or the helpers) and makes the new ones at the next tick; before, a backend already made stayed for the connection
+
 ## [0.221.0] - 2026-12-26
 
 The first part of mrlm-net/simconnect#572's own jetbridges. Minor: new API.

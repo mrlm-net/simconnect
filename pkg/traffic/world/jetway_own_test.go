@@ -1,12 +1,17 @@
 package world
 
 import (
+	"encoding/json"
 	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
 
 	"github.com/mrlm-net/simconnect/pkg/addons"
+	"github.com/mrlm-net/simconnect/pkg/airport"
 	"github.com/mrlm-net/simconnect/pkg/engine"
 	"github.com/mrlm-net/simconnect/pkg/jetway"
 	"github.com/mrlm-net/simconnect/pkg/traffic"
@@ -98,5 +103,43 @@ func TestOwnJetwaysWorld(t *testing.T) {
 	}
 	if s := own.Status("LKPR", stand); s != jetway.StatusNone {
 		t.Errorf("status %q after the aircraft left, want home", s)
+	}
+}
+
+// The own-bridge table (#572): POST /api/jetways/own sets it, GET gives it
+// back; each gate's Label is put on its stand, an unknown label left out;
+// no airports, the helpers again.
+func TestOwnJetwayTable(t *testing.T) {
+	b := newJWBed(t)
+	b.cc.layout = func(string) (*airport.Layout, bool) { return b.g.Layout, true }
+	w := New(Options{})
+	t.Cleanup(func() { w.SetOwnJetwayTable(OwnJetwayTable{}) })
+	mux := http.NewServeMux()
+	registerJetways(mux, w)
+	body := `{"airports": {"LKPR": [{"label": "A3", "lat": 50.1, "lon": 14.26, "parkedYaw": 4.1}, {"label": "ZZ9", "lat": 50.1, "lon": 14.26}]}}`
+	rr := httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest("POST", "/api/jetways/own", strings.NewReader(body)))
+	if rr.Code != 200 {
+		t.Fatalf("POST %d %s", rr.Code, rr.Body)
+	}
+	rr = httptest.NewRecorder()
+	mux.ServeHTTP(rr, httptest.NewRequest("GET", "/api/jetways/own", nil))
+	var got OwnJetwayTable
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || len(got.Airports["LKPR"]) != 2 {
+		t.Fatalf("GET %s (%v)", rr.Body, err)
+	}
+	ownJetways.mu.Lock()
+	gates := ownJetways.gates
+	ownJetways.mu.Unlock()
+	on := b.cc.ownGatesOn("LKPR", gates("LKPR"))
+	if len(on) != 1 || on[0].Stand != b.stand("A3") || on[0].ParkedYaw != 4.1 {
+		t.Errorf("gates on stands %+v, want A3 (%d) only", on, b.stand("A3"))
+	}
+	w.SetOwnJetwayTable(OwnJetwayTable{})
+	ownJetways.mu.Lock()
+	gates = ownJetways.gates
+	ownJetways.mu.Unlock()
+	if gates != nil {
+		t.Error("no airports: still own bridges")
 	}
 }
