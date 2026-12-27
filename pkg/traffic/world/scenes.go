@@ -30,7 +30,7 @@ import (
 // strobe, T taxi, L landing, O logo, W wing), "ROLE:height:FEET" (above the
 // runway), "ROLE:below:FEET" (an arrival above the ground), "ROLE:heard" (a
 // call to or from it is heard), "ROLE:rescue" (rescue vehicles sent for it) or
-// "ROLE:rescue:with" (down, a vehicle within 80 m of it). "ROLE:MOMENT" is a
+// "ROLE:rescue:with" (down, a vehicle within 100 m of it). "ROLE:MOMENT" is a
 // moment (moments.go), where ROLE can also be "player" or the call sign of any
 // aircraft outside the cast.
 //

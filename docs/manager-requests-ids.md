@@ -268,7 +268,7 @@ Potential improvements for request management:
 1. **User Request Tracking**: Expose registry interface to users for tracking custom requests
 2. **ID Allocation Pool**: Automatic ID assignment for user requests
 3. **Request Timeout Handling**: Automatic cleanup of abandoned requests
-4. **Exception Correlation**: Link failed requests to exception messages
+4. **Exception Correlation in the manager**: the engine already links an exception to its call (`engine.WithCallTrace`, `CallFor`); the manager does not expose it yet
 5. **Configurable Manager Range**: Allow users to specify different ID ranges for the manager
 
 ## Internal Implementation Details
