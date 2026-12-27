@@ -9,6 +9,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.223.0] - 2026-12-27
+
+A base for VFR fun flights. Minor: new API.
+
+### Added
+
+- `pkg/vfr` ([VFR Flights](docs/vfr.md)): `Route` of `Waypoint`s and a `Navigator` whose `Update(Position)` gives one `Guidance` per tick (bearing true/magnetic, distance, course, cross-track + right, time to go, leg switching within 0.3 NM or at the turn anticipation, abeam counting, `Done`); `Passed` (a segment's closest approach to a point); `Runway`, `RunwayFor` / `RunwayOf` from a `pkg/airport` layout; `Circuit` / `CircuitPattern` (crosswind, downwind, base, final turn points; default 1000 ft, 1 NM wide, estimates); `OnFinal` / `OnDownwind` spawns and `Place` (the user aircraft's Initial Position, airborne with an airspeed); `TouchdownDetector` (sink rate, centreline and threshold offsets, speed, bank, pitch, bounces within 5 s) on fed samples; `Autopilot` (Windows) steering the heading bug and selected altitude through `pkg/systems` Controls with a capped cross-track intercept, drift correction and a 3°/s bug rate limit; `RoutePLN` / `LoadIntoGPS` (a VFR .pln loaded with `FlightPlanLoad`, not verified live); difficulty `Level` (`fun`, `standard`, `simulation`; `ParseLevel`, unknown = standard) and its `Assists` (guidance cues, autopilot steering, leg switch, intercept and pass radii; estimates), `Assists.ApplyTo` (Navigator) and `ApplyToAutopilot` (`Autopilot.Off`)
+- nav: `PLNPlan.PLN()` writes a `PLNPlan` as a .pln, the inverse of `ReadPLN`, for routes of user points
+
 ## [0.222.0] - 2026-12-26
 
 More of mrlm-net/simconnect#572's own jetbridges. Minor: new API.

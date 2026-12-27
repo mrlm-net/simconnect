@@ -31,6 +31,7 @@ Use `devstack:mrlm` agents, skills, and commands for all development tasks. Prim
 - `pkg/gsx` — GSX Pro state from its L:vars (services, passengers, cargo, doors, gate), settable names
 - `pkg/lvars` — write L:vars on the user aircraft (our own signals, GSX settings)
 - `pkg/systems` — user aircraft systems by profile: default SimVars, per-model JSON (Fenix L:vars), local overrides, take-off speeds
+- `pkg/vfr` — VFR fun flights: route guidance and leg switching, Passed, circuits, final/downwind spawns and Place, touchdown detector, autopilot steering (systems Controls), route as .pln into the GPS
 - `pkg/flight` — flight recording: Recorder (any object, every frame), Track (versioned JSON lines, At interpolation)
 - `pkg/pilot` — a copilot as pilot flying (logic only): the autopilot through climb, cruise, descent and approach, requests to the player as PM
 - `pkg/failures` — user aircraft failures by generic names (engine, electrical, hydraulic, pitot/static, vacuum, brakes) through the simulator's failure key events; default profile + model override
