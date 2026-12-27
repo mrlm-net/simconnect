@@ -312,7 +312,7 @@ const offRestDeg = 0.05
 // InjectorOption configures an Injector.
 type InjectorOption func(*Injector)
 
-// InjectorWithIDs sets the SimConnect ID bases: 5 definition IDs, 2 request
+// InjectorWithIDs sets the SimConnect ID bases: 20 definition IDs, 2 request
 // IDs per aircraft (up to 96 aircraft and tugs) and 10 event IDs are used.
 func InjectorWithIDs(definitionBase, requestBase, eventBase uint32) InjectorOption {
 	return func(i *Injector) { i.defBase, i.reqBase, i.evtBase = definitionBase, requestBase, eventBase }

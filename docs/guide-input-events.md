@@ -204,7 +204,7 @@ if recv := msg.AsSubscribeInputEvent(); recv != nil {
 }
 ```
 
-> **Note:** `SIMCONNECT_RECV_SUBSCRIBE_INPUT_EVENT.HashBytes` is stored as `[8]byte` at wire offset 12 rather than `uint64`. This avoids the 4-byte alignment padding Go would otherwise insert, which would shift the field to the wrong offset. Always use `engine.SubscribeInputEventHash(recv)` rather than reading `HashBytes` directly with `binary.LittleEndian.Uint64`.
+> **Note:** `SIMCONNECT_RECV_SUBSCRIBE_INPUT_EVENT.HashBytes` is stored as `[8]byte` at wire offset 12 rather than `uint64`. This avoids the 4-byte alignment padding Go would otherwise insert, which would shift the field to the wrong offset. Read it with `engine.SubscribeInputEventHash(recv)`, which decodes it as `binary.LittleEndian.Uint64(HashBytes[:])`.
 
 Value extraction helpers for `*types.SIMCONNECT_RECV_SUBSCRIBE_INPUT_EVENT`:
 
