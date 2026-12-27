@@ -63,12 +63,19 @@ Content goes here...
 
 ## Available Sections
 
-| Section      | Sidebar Group       | Default Open |
-|--------------|---------------------|--------------|
-| `client`     | Client / Engine     | Yes          |
-| `manager`    | Manager             | Yes          |
-| `events`     | Events              | Yes          |
-| `internals`  | Internals           | No           |
+| Section | Sidebar group | Default open |
+|---|---|---|
+| `start` | Start | Yes |
+| `games` | Games | Yes |
+| `client` | Core client | Yes |
+| `manager` | Manager | Yes |
+| `nav` | Navigation & airports | Yes |
+| `aircraft` | Aircraft & cockpit | Yes |
+| `flights` | Flights | Yes |
+| `traffic` | Traffic | Yes |
+| `traffic-internals` | Traffic: how it works | Yes |
+| `tools` | Tools | Yes |
+| `reference` | Reference | Yes |
 
 To add a new section, update `sectionMeta` and `sectionOrder` in `src/lib/config/navigation.ts`.
 

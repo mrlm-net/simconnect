@@ -2,7 +2,7 @@
 title: "Runway & Air Decisions"
 description: "How the traffic decides on the runway and in the air, with the numbers from the code: the tower, spacing, sequencing, delays, merges, take-off restrictions and conflicts — to check a decision seen on the map."
 order: 9
-section: "traffic"
+section: "traffic-internals"
 ---
 
 # Runway & Air Decisions
@@ -206,7 +206,7 @@ Pairs are skipped when the tower separates them (`TowerPair`: same airport, one 
 | Heading 30° right / left | 3.67 / 3.77 | 3.67 / 3.77 |
 | Heading 45° right / left | 4.0 / 4.1 | 4.0 / 4.1 |
 
-On the map only ours en route and our departures handed to MSFS AI are steered, and an aircraft flying a TCAS RA is not ([TCAS](traffic-world.md#tcas)). A departure is never given a speed change (live, AUA818 was told "reduce speed to 200 knots" climbing out). A stopped climb or descent goes on at the first look where the aircraft is out of conflict and either the look-ahead has run or it is moving apart from the traffic it was stopped for, at least 3 NM away (that traffic gone counts too). It is cleared on to the level departure cleared it to ("climb to flight level 240", `departureClimbFt`) for a climbing departure, else to the highest (lowest) level of its planned route. A departure given a level below that cleared level counts as stopped too, so a capped climb is always resumed. Ended before the change runs out, the route planned before the change is flown again from where it is. A departure stopped before departure answers its check-in is told "identified" alone: the climb comes with the clearance on. Another kind of change given meanwhile keeps the stop to be cleared on.
+On the map only ours en route and our departures handed to MSFS AI are steered, and an aircraft flying a TCAS RA is not ([TCAS](traffic-world.md#tcas)). A departure is never given a speed change (live, AUA818 was told "reduce speed to 200 knots" climbing out). A stopped climb or descent goes on at the first look where the aircraft is out of conflict and either it is moving apart from the traffic it was stopped for and at least 5 NM away (`resumeApartNM`, 2 NM beyond the 3 NM terminal minimum; that traffic gone counts too), or the look-ahead has run and it is at least 4 NM away (`resumeTimedNM`, 1 NM beyond). It is cleared on to the level departure cleared it to ("climb to flight level 240", `departureClimbFt`) for a climbing departure, else to the highest (lowest) level of its planned route. A departure given a level below that cleared level counts as stopped too, so a capped climb is always resumed. Ended before the change runs out, the route planned before the change is flown again from where it is. A departure stopped before departure answers its check-in is told "identified" alone: the climb comes with the clearance on. Another kind of change given meanwhile keeps the stop to be cleared on.
 
 A departure handed to MSFS AI climbs to the cleared level, not only to the top of its SID: on its identification ("identified, climb to flight level 240") and when a stop is cleared, `TaxiController.ClimbTo` raises the rest of its climb route to that level (`climbOn`). Cleared before the hand-over, the climb waypoints are raised as they are made.
 

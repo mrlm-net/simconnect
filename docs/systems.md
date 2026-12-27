@@ -1,8 +1,8 @@
 ---
 title: "Aircraft Systems Profiles"
 description: "Read the user aircraft's power, radios, engines, lights, doors, transponder, flaps and gear with pkg/systems: standard SimVars, per-model profiles as data, local overrides."
-order: 13
-section: "packages"
+order: 1
+section: "aircraft"
 ---
 
 # Aircraft Systems Profiles

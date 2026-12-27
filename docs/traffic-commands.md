@@ -2,7 +2,7 @@
 title: "ATC Commands"
 description: "Every clearance and command for injected departures and arrivals: when it applies, what the aircraft does and the events it reports."
 order: 18
-section: "traffic"
+section: "traffic-internals"
 ---
 
 # ATC Commands
@@ -75,3 +75,5 @@ Aircraft keep their distance by themselves: a taxiing aircraft stops behind traf
 | `ErrEntryTooShort` | `ChangeEntry` to an entry leaving too little runway for the type |
 | `ErrRunwayTooShort` | `ChangeRunway` to another runway shorter than the take-off needs, the temperature counted (#1232) |
 | `ErrNotHolding` | `HoldAltitude` or `LeaveHold` for an arrival not in a hold |
+| `ErrNoPushFacing` | `ClearPushbackFacing` to a direction no push from the stand ends facing; the planned push stands, not cleared |
+| `ErrAlreadyCleared` | The same clearance is already in force; a controller does not say it twice |

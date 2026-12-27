@@ -34,6 +34,8 @@ export interface SiteConfig {
 	since: number;
 	/** One or two characters in the brand mark. */
 	glyph: string;
+	/** The studio that makes the SDK, credited in the footer and on the homepage. */
+	maker: { name: string; url: string };
 	/** Header links; match is the path prefix that marks a link active (default href). */
 	nav: { title: string; href: string; match?: string }[];
 }

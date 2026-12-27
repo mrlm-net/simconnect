@@ -232,8 +232,8 @@ func (e *Engine) AICreateNonATCAircraft(
 | `Latitude` | `float64` | Decimal degrees, positive = north |
 | `Longitude` | `float64` | Decimal degrees, positive = east |
 | `Altitude` | `float64` | Feet MSL (not meters) |
-| `Pitch` | `float64` | Degrees, positive = nose up |
-| `Bank` | `float64` | Degrees, positive = right wing down |
+| `Pitch` | `float64` | Degrees, SimConnect sign: positive = nose down |
+| `Bank` | `float64` | Degrees, SimConnect sign: positive = left wing down |
 | `Heading` | `float64` | True degrees (0–360) |
 | `OnGround` | `DWORD` | 1 = on ground, 0 = airborne |
 | `Airspeed` | `SIMCONNECT_DATA_INITPOSITION_AIRSPEED` (`DWORD`) | Knots. `SIMCONNECT_DATA_INITPOSITION_AIRSPEED_CRUISE` (`0xFFFFFFFF`, the SDK's -1) selects the cruise speed and `…_KEEP` (`0xFFFFFFFE`, -2) keeps the current speed |

@@ -443,7 +443,7 @@ func (e *Engine) RequestJetwayData(airportICAO string, arrayCount uint32, indexe
 ```go
 //go:build windows
 
-// Query jetwavs at gate indexes 0, 1, and 2 of EGLL
+// Query jetways at gate indexes 0, 1, and 2 of EGLL
 gates := []int32{0, 1, 2}
 client.RequestJetwayData("EGLL", uint32(len(gates)), &gates[0])
 ```

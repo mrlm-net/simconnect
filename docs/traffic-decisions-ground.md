@@ -2,7 +2,7 @@
 title: "Ground Decisions"
 description: "How the traffic decides on the ground, with the numbers from the code: pushback choice, give-way, taxi routing, intersections and spoken taxiways — to check a decision seen on the map."
 order: 7
-section: "traffic"
+section: "traffic-internals"
 ---
 
 # Ground Decisions

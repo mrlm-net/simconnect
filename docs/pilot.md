@@ -1,8 +1,8 @@
 ---
 title: "Pilot Flying"
 description: "pkg/pilot flies the user aircraft as the copilot, pilot flying on the autopilot: the speed schedule, flaps and gear asked of the player as pilot monitoring, the approach armed when cleared, the controls handed back at minimums."
-order: 17
-section: "packages"
+order: 1
+section: "flights"
 ---
 
 # Pilot Flying

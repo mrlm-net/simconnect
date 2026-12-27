@@ -2,7 +2,7 @@
 title: "Getting Started"
 description: "Install the library and write your first Microsoft Flight Simulator connection."
 order: 1
-section: "client"
+section: "start"
 ---
 
 # Getting Started
@@ -223,6 +223,7 @@ go run -C cmd/airport-map .
 
 [Examples](examples.md) has a tour of it and a line on every other example.
 
+- [Build Games](games.md) — ATC games, VFR challenges, scored flights, a living airport, films and cockpit rigs
 - [Configuration](config-client.md) — DLL path, heartbeat frequency, buffer size, logging
 - [Engine/Client Usage](usage-client.md) — Full API reference: events, facilities, AI traffic, flight plans
 - [Datasets](usage-datasets.md) — Pre-built variable sets for aircraft position, engine state, weather, and more

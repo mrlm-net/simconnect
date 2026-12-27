@@ -183,7 +183,7 @@ mgr := manager.New("MyApp", manager.WithResubscribeOnReconnect(true))
 
 ### WithStallAfter / WithStallPaused
 
-A connection can stay open while the simulator stops sending anything (MSFS frozen or killed without a disconnect). After `StallAfter` without a message while the connection is available, the manager reports a stall to the handlers registered with `OnStall` (a method of `*manager.Instance`, the type `manager.New` returns), and a resume when messages come again. The resume's `StallEvent` carries how long it was silent and the flight file loaded meanwhile, if any, so the application can tell a new session from the same flight going on. The manager's own sim state request is the heartbeat; `Stalled()` reports the state now.
+A connection can stay open while the simulator stops sending anything (MSFS frozen or killed without a disconnect). After `StallAfter` without a message while the connection is available, the manager reports a stall to the handlers registered with `OnStall` (a method of `*manager.Instance`, the concrete type behind the `Manager` that `manager.New` returns), and a resume when messages come again. The resume's `StallEvent` carries how long it was silent and the flight file loaded meanwhile, if any, so the application can tell a new session from the same flight going on. The manager's own sim state request is the heartbeat; `Stalled()` reports the state now.
 
 `WithStallPaused` gives the manager a way to tell a paused simulator (for example from `Pause_EX1`): no stall is reported while it returns `true`. It must not block.
 

@@ -35,7 +35,7 @@ Each release zip contains the binary and the tool's `README.md` (`cmd/simvar-cli
 
 ### Build from source
 
-Requires Go 1.27+ and the full repository checked out:
+Requires Go 1.27.4+ and the full repository checked out:
 
 ```bash
 cd cmd/simvar-cli

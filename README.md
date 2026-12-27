@@ -134,6 +134,7 @@ See [`cmd/simvar-cli`](cmd/simvar-cli) for a quick start and [`docs/simvar-cli.m
 **[simconnect.mrlm.net](https://simconnect.mrlm.net/)** — the documentation website, built from [`docs/`](docs).
 
 - **Start** — [Getting Started](docs/getting-started.md), [Examples](docs/examples.md)
+- **Games** — [Build Games](docs/games.md), [ATC Games](docs/game-atc.md), [VFR Challenges](docs/game-vfr.md), [Score a Flight](docs/game-scoring.md), [A Living Airport](docs/game-living-airport.md), [Films & Spotting](docs/game-films.md), [Rigs & Instructor Panels](docs/game-rigs.md), [Built with simconnect](docs/showcase.md)
 - **Engine** — [Configuration](docs/config-client.md), [Usage](docs/usage-client.md), [AI Objects](docs/engine-ai-objects.md), [Facility Data](docs/guide-facilities.md), [Input Events](docs/guide-input-events.md), [Client Data Areas](docs/client-data-area.md)
 - **Manager** — [Configuration](docs/config-manager.md), [Usage](docs/usage-manager.md), [Event Lifecycle](docs/events-lifecycle.md), [Request and ID Management](docs/manager-requests-ids.md), [Input Events](docs/manager-input-events.md), [Client Data Areas](docs/manager-client-data-area.md)
 - **Data** — [Using Datasets](docs/usage-datasets.md), [Dataset Composition](docs/dataset-composition.md), [SimVar Registry](docs/pkg-registry.md), [Dictionaries](docs/dictionaries.md), [Geodesy and Unit Conversion](docs/utilities.md)

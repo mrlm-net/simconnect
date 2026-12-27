@@ -1,8 +1,8 @@
 ---
 title: "VFR Flights"
 description: "pkg/vfr: a base for VFR fun flights in a light aircraft: user waypoints and guidance along them, passing a point, circuits, spawns on final or downwind, touchdown metrics, the autopilot steered along the route, the route loaded into the GPS."
-order: 25
-section: "packages"
+order: 3
+section: "flights"
 ---
 
 # VFR Flights

@@ -29,7 +29,7 @@ import "github.com/mrlm-net/simconnect/pkg/engine"
 client := engine.New("MyApp")
 ```
 
-`simconnect.NewClient` returns the `engine.Client` interface; `engine.New` returns `*engine.Engine`, which also has the methods outside the interface (the camera API and `SetSystemEventState`).
+`simconnect.NewClient` returns the `engine.Client` interface; `engine.New` returns `*engine.Engine`, which also has the methods outside the interface (the camera API, `SetSystemEventState` and `CallFor`).
 
 ## Connection Lifecycle
 

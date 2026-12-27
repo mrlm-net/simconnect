@@ -2,7 +2,7 @@
 title: "Injected Ground Movement"
 description: "Drive AI aircraft on the ground by position injection: smooth turns, realistic speed changes and lights that stay as set."
 order: 20
-section: "traffic"
+section: "traffic-internals"
 ---
 
 # Injected Ground Movement

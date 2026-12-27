@@ -1,8 +1,8 @@
 ---
 title: "Geodesy and Unit Conversion"
 description: "pkg/calc for distances, bearings, tracks, wind and Dubins paths; pkg/convert for units, local offsets, angles and ICAO codes."
-order: 20
-section: "packages"
+order: 5
+section: "nav"
 ---
 
 # Geodesy and Unit Conversion

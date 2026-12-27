@@ -63,6 +63,11 @@
 					href: `${base}/docs/examples`,
 					description: 'The airport map and 40+ examples',
 					internal: true
+				},
+				{
+					title: 'DreamBuiltSim',
+					href: siteConfig.maker.url,
+					description: 'The studio that makes the SDK'
 				}
 			]
 		}
@@ -72,7 +77,7 @@
 <SeoHead
 	{siteConfig}
 	title="Documentation - SimConnect Go SDK"
-	description="Browse all SimConnect Go SDK documentation guides"
+	description="SimConnect Go SDK documentation: game-building guides, the client, the manager, navigation, aircraft, traffic and tools"
 	path="/docs"
 />
 
@@ -82,7 +87,9 @@
 			Documentation
 		</h1>
 		<p class="mb-8" style="color: var(--color-text-secondary);">
-			Complete reference for the SimConnect Go SDK.
+			Guides for building games, rigs and add-ons on the SimConnect Go SDK, and the full reference.
+			New here? Start with <a href="{base}/docs/getting-started" class="underline">Getting Started</a>, or
+			<a href="{base}/docs/games" class="underline">Build Games</a>.
 		</p>
 
 		{#each groups as [section, docs]}

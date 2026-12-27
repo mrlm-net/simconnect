@@ -1,16 +1,22 @@
 import type { DocMeta, NavSection } from '$lib/types/index.js';
 
+// The sections of the docs, from each page's front matter `section`; `order`
+// sorts the pages within one.
 export const sectionMeta: Record<string, { title: string; defaultOpen: boolean }> = {
-	examples: { title: 'Examples', defaultOpen: true },
-	client: { title: 'Client / Engine', defaultOpen: true },
+	start: { title: 'Start', defaultOpen: true },
+	games: { title: 'Games', defaultOpen: true },
+	client: { title: 'Core client', defaultOpen: true },
 	manager: { title: 'Manager', defaultOpen: true },
-	nav: { title: 'Airport & Navigation', defaultOpen: true },
+	nav: { title: 'Navigation & airports', defaultOpen: true },
+	aircraft: { title: 'Aircraft & cockpit', defaultOpen: true },
+	flights: { title: 'Flights', defaultOpen: true },
 	traffic: { title: 'Traffic', defaultOpen: true },
-	packages: { title: 'Packages', defaultOpen: true },
-	tools: { title: 'Tools', defaultOpen: true }
+	'traffic-internals': { title: 'Traffic: how it works', defaultOpen: true },
+	tools: { title: 'Tools', defaultOpen: true },
+	reference: { title: 'Reference', defaultOpen: true }
 };
 
-export const sectionOrder = ['examples', 'client', 'manager', 'nav', 'traffic', 'packages', 'tools'];
+export const sectionOrder = ['start', 'games', 'client', 'manager', 'nav', 'aircraft', 'flights', 'traffic', 'traffic-internals', 'tools', 'reference'];
 
 // orderedSections: the known sections in sectionOrder, then any other a doc names
 // (so a page in a new section is never left out of the navigation).

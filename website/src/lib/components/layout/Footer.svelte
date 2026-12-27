@@ -12,6 +12,11 @@
 			<span style="color: var(--text-2);">{siteConfig.title}</span>
 			<a href="{siteConfig.repoUrl}/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" class="pill">{siteConfig.licenseLabel}</a>
 			<span style="color: var(--text-3);">&copy; {siteConfig.since}&ndash;{new Date().getFullYear()} mrlm-net</span>
+			<span class="maker" style="color: var(--text-3);">
+				Made by
+				<a href={siteConfig.maker.url} target="_blank" rel="noopener noreferrer" class="maker-link">{siteConfig.maker.name}</a>
+				in Prague
+			</span>
 		</div>
 		<nav class="flex flex-wrap items-center gap-4" aria-label="Footer">
 			{#each [['GitHub', ''], ['Releases', '/releases'], ['Issues', '/issues']] as [label, path] (label)}
@@ -31,5 +36,15 @@
 	}
 	.footer-link:hover {
 		color: var(--text);
+	}
+	.maker-link {
+		color: var(--text);
+		font-weight: 600;
+		text-decoration: underline;
+		text-decoration-color: var(--brand);
+		text-underline-offset: 3px;
+	}
+	.maker-link:hover {
+		color: var(--brand);
 	}
 </style>
