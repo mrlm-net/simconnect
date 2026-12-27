@@ -1,8 +1,8 @@
 ---
 title: "Flight Recording"
 description: "Record how an aircraft flies, the user's or AI, every sim frame with pkg/flight: a versioned Track of position, attitude, speeds, gear, flaps, spoilers, control surfaces, lights, engines and autopilot, written as JSON lines and interpolated at any time."
-order: 14
-section: "packages"
+order: 2
+section: "flights"
 ---
 
 # Flight Recording

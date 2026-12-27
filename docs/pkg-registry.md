@@ -1,8 +1,8 @@
 ---
 title: "SimVar Registry"
 description: "pkg/registry — cross-platform typed SimVar metadata catalogue"
-section: "packages"
-order: 10
+section: "reference"
+order: 1
 ---
 
 # SimVar Registry

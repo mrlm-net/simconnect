@@ -1,8 +1,8 @@
 ---
 title: "Examples"
 description: "Start with the airport map, the SDK's main example and debugging tool, then find a small example for each part of the API."
-order: 1
-section: "examples"
+order: 2
+section: "start"
 ---
 
 # Examples

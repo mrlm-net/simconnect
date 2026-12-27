@@ -1,8 +1,8 @@
 ---
 title: "Airspaces"
 description: "pkg/airspace: the simulator's airspace outlines from a simconnect-data dump. Raw records, a Store that loads 10° tiles by box, shapes with arcs and circles flattened, the class at a point, a route check, and the SERA VFR minima in pkg/traffic."
-order: 24
-section: "packages"
+order: 4
+section: "nav"
 ---
 
 # Airspaces
@@ -108,7 +108,7 @@ entries, _ := s.Route(path)          // RUZYNE CTR, D, clearance, 15.4 km along
 look := airspace.Ahead(here, trk, gs, 5*time.Minute) // no plan: a straight line ahead
 ```
 
-`Route` samples the path every 250 m (`RouteStep`) and lists each airspace the path enters, in order. An entry is made each time a sample is inside an airspace, floor to ceiling, and the sample before it was not. An airspace the path starts in is listed with `Start` set. Each `Entry` carries the record's id, name, type and designation, the first point inside and the distance along the path to it, the floor and ceiling over that point's ground, and what the airspace needs from a VFR flight:
+`Route` samples the path every 250 m (the option `RouteStep` sets another step) and lists each airspace the path enters, in order. An entry is made each time a sample is inside an airspace, floor to ceiling, and the sample before it was not. An airspace the path starts in is listed with `Start` set. Each `Entry` carries the record's id, name, type and designation, the first point inside and the distance along the path to it, the floor and ceiling over that point's ground, and what the airspace needs from a VFR flight:
 
 | Type | `Need` |
 |---|---|

@@ -2,7 +2,7 @@
 title: "Traffic Smoothness"
 description: "Why our traffic must move without a hitch, how to measure it live and in benchmarks, what made it stutter and the rules that keep it smooth."
 order: 22
-section: "traffic"
+section: "traffic-internals"
 ---
 
 # Traffic Smoothness
@@ -24,7 +24,7 @@ Smooth movement is not negotiable. One frame lasts 16.7 ms at 60 fps, and everyt
   - `CSA1991 slow: its frame took 42ms (awaiting pushback)`: one controller's frame.
 - **Profiler:** the airport map with `-pprof 127.0.0.1:6060` serves Go's profiler.
   - `/debug/pprof/profile` shows CPU.
-  - `/debug/pprof/mutex` and `/debug/pprof/block` show waits; with `-pprof`, mutex and block profiling are on.
+  - `/debug/pprof/mutex` and `/debug/pprof/block` show waits, recorded only with `-pprof-locks` as well (it has frozen the Go runtime: short runs only).
   - `/debug/pprof/trace` gives an execution trace (`go tool trace -pprof=sync|syscall`).
 
 Probes that poll the simulator disturb what they measure. Asking for jetway data (`RequestJetwayData`) stalls every aircraft for about 100 ms. A probe polling it every 5 s caused about ten times the jumps (live, LKPR, 2026-10-12). Don't poll the simulator during a smoothness test.

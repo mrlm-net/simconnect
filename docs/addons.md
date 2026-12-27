@@ -1,8 +1,8 @@
 ---
 title: "Installed Add-ons"
 description: "Find the simulator's packages folder, list Community and streamed packages, find the package of the loaded aircraft, fingerprint the set and list running processes with pkg/addons."
-order: 11
-section: "packages"
+order: 8
+section: "aircraft"
 ---
 
 # Installed Add-ons

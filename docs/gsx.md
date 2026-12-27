@@ -1,7 +1,7 @@
 ---
 title: "GSX"
-order: 15
-section: "packages"
+order: 7
+section: "aircraft"
 description: "Read GSX Pro's state and write L:vars of your own for other add-ons."
 ---
 

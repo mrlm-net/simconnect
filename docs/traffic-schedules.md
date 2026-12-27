@@ -123,7 +123,7 @@ Off by default: with no materialise range, every overflight is in the simulator 
 
 `DefaultScheduleConfig()` ships with:
 
-- 17 airlines, including CSA and Smartwings at Prague, Lufthansa, KLM, Ryanair, Wizz Air and the Gulf carriers.
+- 27 airlines, including CSA and Smartwings at Prague, Lufthansa, KLM, Ryanair, Wizz Air and the Gulf carriers, and ten American and Pacific ones for St Maarten, St Barthelemy and Los Angeles.
 - 6 cargo airlines (`"cargo": true`, #1300) from their hubs: European Air Transport (DHL, Leipzig), AeroLogic, Lufthansa Cargo, UPS, FedEx and ASL Airlines Ireland. A few flights a day at Prague; they fly freighters and park on cargo stands first.
 - About 100 airports with their position, size and longest runway.
 - The waves.

@@ -1,8 +1,8 @@
 ---
 title: "Failures"
 description: "Fail and restore the user aircraft's systems by generic name with pkg/failures: engines, electrical, hydraulic, pitot and static, vacuum, brakes; a default profile on the simulator's failure events and per-model overrides."
-order: 22
-section: "packages"
+order: 5
+section: "aircraft"
 ---
 
 # Failures

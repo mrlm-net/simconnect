@@ -36,7 +36,7 @@ Most hosts only need the World: create it, run it on its own connection or yours
 
 **7. The building blocks.** [Traffic Picture](traffic-picture.md) is everything around a centre, ours and the simulator's. [ATC Commands](traffic-commands.md) lists every clearance a controller can give. [Fleet & AI Objects](traffic-guide.md) creates aircraft. [Injected Ground Movement](traffic-motion.md) moves them frame by frame on the ground and on final. [Aircraft Profiles and Telemetry](traffic-profiles.md) gives each type its sizes and speeds. [Traffic Smoothness](traffic-smoothness.md) is how the motion is kept free of jumps, and the rules for new code.
 
-Related: [Camera](camera.md) films the traffic; [Airport Layout & Taxi Routing](airport-layout.md) is the taxiway graph under it all; [Weather, Runway in Use & ATIS](nav-weather.md#keeping-the-runway-in-use) chooses the runway in use.
+Related: [ATC Games](game-atc.md) and [A Living Airport](game-living-airport.md) build games on the World; [Camera](camera.md) films the traffic; [Airport Layout & Taxi Routing](airport-layout.md) is the taxiway graph under it all; [Weather, Runway in Use & ATIS](nav-weather.md#keeping-the-runway-in-use) chooses the runway in use.
 
 ## Principles
 

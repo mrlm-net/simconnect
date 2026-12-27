@@ -1,8 +1,8 @@
 ---
 title: "Dictionaries"
 description: "Replace the library's embedded tables at runtime with pkg/dict: airlines, aircraft types, wake, performance, airport names and limits, ATC units, GA types, stand rules, VFR points, jetway door offsets, systems profiles and take-off speeds."
-order: 21
-section: "packages"
+order: 2
+section: "reference"
 ---
 
 # Dictionaries

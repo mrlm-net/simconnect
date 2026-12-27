@@ -1,8 +1,8 @@
 ---
 title: "Checklists"
 description: "The aircraft's normal checklists as data with pkg/checklist: a default per family and per-model sets, a local override file, a runner that steps through a list with the roles of the moment and checks each item against systems.State, and checklist findings for flight.Assess."
-order: 18
-section: "packages"
+order: 6
+section: "aircraft"
 ---
 
 # Checklists

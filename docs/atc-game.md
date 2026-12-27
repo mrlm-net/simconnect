@@ -105,6 +105,7 @@ go run -C cmd/airport-map .
 | Two aircraft on one runway (lining up, lined up or rolling, landing or rolling out), one of them yours | −100 |
 | An arrival within 10 NM of the threshold closer behind the one ahead than its spacing on final, with approach yours | −25 |
 | An arrival going around for want of a landing clearance (one held for traffic still on the runway is not counted) | −50 |
+| An arrival going around for runway lights you left off | −50 |
 
 The same conflict counts again only after a minute. A spawn refused for want of a procedure on the runway (or any reason but stands) is tried again 10 s later as another flight, up to 3 times, before the next interval. With every suitable stand taken the field is full: the flight drawn waits for a stand, said once ("LKPR full: no free stand for …"), tried again every 20 s, and no other flight is drawn meanwhile. A game's departure boards until its IFR clearance is given (`turnaround` "boarding"); its doors then close (`closing`, `traffic.DoorsCloseTime`) and its crew calls for the push as it is `ready`, with its tug at the nose by then. A crew cleared to line up looks before it enters: with someone on the runway or entering it, or another departure cleared onto the same runway going first, it holds short (`departHeld`) and lines up once the runway is clear. Of the departures cleared onto one runway, one at a time goes, decided for all of them at once: one holding short before one still taxiing, then the first cleared; two lined up abreast never wait for each other (the first cleared goes). A go-around for a landing clearance you gave and the engine held for traffic still on the runway (`landHeld`) is not charged as no clearance. The panel shows the score, flights handled and the next flight; the events log what happened, and the traffic log file keeps every clearance.
 
@@ -121,7 +122,7 @@ The table above is the game's default rules (`world.DefaultGameRules`). `POST /a
 | `separation` | 50 | wingtip separation lost on the ground |
 | `incursion` | 100 | two aircraft on one runway |
 | `spacing` | 25 | spacing on final short |
-| `noLanding` | 50 | a go-around for want of a landing clearance |
+| `noLanding` | 50 | a go-around for want of a landing clearance, or for runway lights left off |
 | `gapUnused` | 25 | a gap the player's tower asked approach for and left unused: the arrival behind it landed with its departures still waiting (#1780) |
 | `gapRefused` | 25 | a gap the player's approach refused while an arrival could still lose the time (#1780) |
 | `maxActive` | 8 | no new flight while this many of the game's are active (at least 1) |
@@ -131,7 +132,7 @@ Points and penalties are given as positive numbers (a penalty is taken off the s
 For a debrief, `GET /api/game` serves the score as data:
 
 - `tally`: one row per scoring kind, always every scoring kind in this order, `{"kind", "label", "count", "points"}`: `flight` (Flights handled), `wait`, `separation`, `incursion`, `spacing`, `noLanding`, `lighting`, `gapUnused`, `gapRefused`; a kind that did not happen counts 0. The points sum to `score`.
-- `eventLog`: the game's events as data, `{"seq", "at", "kind", "points", "tails", "text"}`: `at` in traffic time, `kind` a scoring kind or `started`, `over`, `spawned`, `full`, `refused`, `tails` the call signs it is about (two for a conflict, the one behind second on final), `text` the event's line without its points. The last 40 without a query; `GET /api/game?since=<seq>` serves every event after `seq` (the last 1000 are kept, `seq` rises across games), and `lastSeq` is the latest.
+- `eventLog`: the game's events as data, `{"seq", "at", "kind", "points", "tails", "text"}`: `at` in traffic time, `kind` a scoring kind or `started`, `over`, `spawned`, `full`, `refused`, `emergency`, `tails` the call signs it is about (two for a conflict, the one behind second on final), `text` the event's line without its points. The last 40 without a query; `GET /api/game?since=<seq>` serves every event after `seq` (the last 1000 are kept, `seq` rises across games), and `lastSeq` is the latest.
 - `endedAt`: when the game was over, in traffic time (`null` while it runs); `durationSec`: from `started` to then, or to now while it runs.
 
 The `events` lines are unchanged.

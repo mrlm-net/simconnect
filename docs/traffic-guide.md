@@ -2,7 +2,7 @@
 title: "Fleet & AI Objects"
 description: "The lowest layer of pkg/traffic: create and manage AI aircraft as a Fleet, waypoints and the AICreate kinds the rest builds on."
 order: 19
-section: "traffic"
+section: "traffic-internals"
 ---
 
 # Fleet & AI Objects

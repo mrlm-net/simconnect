@@ -2,7 +2,7 @@
 title: "Airborne Separation"
 description: "Airborne ATC: wake separation, spacing on final by the weather, the landing sequence, losing a delay, holding, the runway controller, go-arounds, conflicts ahead and working the approach."
 order: 8
-section: "traffic"
+section: "traffic-internals"
 ---
 
 # Airborne Separation
@@ -54,7 +54,7 @@ A type not in the table takes the category of its wing span: below 15 m light, b
 
 ## Departures and the runway
 
-- `DepartureInterval(leader, follower, sameRoute)` is how long a departure waits after the one before it on the same runway (Doc 4444 §5.8.3): 1 to 3 minutes by route, wake and climb speed (`DepartureIntervalSpeeds`). The table is in [Departure intervals](traffic-decisions-air.md#the-runway-controller).
+- `DepartureInterval(leader, follower, sameRoute)` is how long a departure waits after the one before it on the same runway (Doc 4444 §5.8.3): 1 to 3 minutes by route and wake, up to 3 minutes more for a faster climber (`DepartureIntervalSpeeds`). The table is in [Departure intervals](traffic-decisions-air.md#the-runway-controller).
 - `RunwayOccupancy(wake, landing)` is a typical time on the runway. Landing, it runs from the threshold until clear: 45–70 s by category. Departing, it runs from lining up until lift-off: 40–60 s.
 - Departure slots: `ApproachSequencer.SetDepartureSlots(n)` opens gaps on final for the departures waiting at the runway, two to a gap when three or more wait. Sizes and rules are in [Departure gaps](traffic-decisions-air.md#departure-gaps).
 

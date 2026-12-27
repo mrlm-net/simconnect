@@ -1,8 +1,8 @@
 ---
 title: "Jetway Helpers"
 description: "pkg/jetway: dock the simulator's jetways to NonATC AI traffic with invisible ParkedATC helper aircraft: the helper package, the Service interface and its Helpers backend, door offsets."
-order: 23
-section: "packages"
+order: 12.5
+section: "traffic"
 ---
 
 # Jetway Helpers

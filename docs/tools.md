@@ -1,13 +1,13 @@
 ---
 title: "Tools"
-description: "The commands that ship with the SDK: the airport map, simvar-cli, traffic-actuator and traffic-director, and the example programs used as tools (offline airport data, jetway helpers, glitch and smoothness checks)."
+description: "The commands that ship with the SDK: the airport map, simvar-cli, traffic-actuator, traffic-director and scene-cli, and the example programs used as tools (offline airport data, jetway helpers, glitch and smoothness checks)."
 section: "tools"
 order: 1
 ---
 
 # Tools
 
-Every tool runs from a simconnect checkout. The airport map and `simvar-cli` are modules of their own under `cmd/`; run them with `go run -C cmd/<tool> .` from the repository root (create a `go.work` once so they build against the checkout: `go work init . ./cmd/airport-map ./cmd/simvar-cli`). The traffic split commands and the examples are part of the root module: `go run ./cmd/<tool>` and `go run ./examples/<name>`.
+Every tool runs from a simconnect checkout. The airport map and `simvar-cli` are modules of their own under `cmd/`; run them with `go run -C cmd/<tool> .` from the repository root (create a `go.work` once so they build against the checkout: `go work init . ./cmd/airport-map ./cmd/simvar-cli`). The traffic split commands, `scene-cli` and the examples are part of the root module: `go run ./cmd/<tool>` and `go run ./examples/<name>`.
 
 | Tool | What it does | Runs on |
 |---|---|---|

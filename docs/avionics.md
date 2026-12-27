@@ -1,8 +1,8 @@
 ---
 title: "Radios and Transponder"
 description: "Set the user aircraft's COM frequencies, swap them and set the squawk with pkg/avionics."
-order: 12
-section: "packages"
+order: 2
+section: "aircraft"
 ---
 
 # Radios and Transponder
