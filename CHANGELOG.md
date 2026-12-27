@@ -9,6 +9,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.225.0] - 2026-12-27
+
+Gentler scoring at the easier levels. Minor: new API.
+
+### Added
+
+- flight: `AssessOptions.Leniency` (0..1) waives that share of each deduction; the findings stay the same (0, the full deductions, as before)
+- vfr: `Assists.ScoreLeniency`, the leniency per level (fun 0.6, standard 0.3, simulation 0; estimates), to give `flight.AssessOptions.Leniency`
+
 ## [0.224.0] - 2026-12-27
 
 Asked by VECTOR.PRO (its upstream ask #151, mrlm-net/simconnect#1786): opposed stand holds at LROP stand 112. Minor: behaviour change, no new API.

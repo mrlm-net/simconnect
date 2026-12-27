@@ -20,6 +20,7 @@ A `Level` is a difficulty a host lets the player pick: `LevelFun` (`"fun"`), `Le
 | `LegSwitchRadiusNM` (a waypoint is reached within it) | 1.0 | 0.5 | 0.3 |
 | `MaxInterceptDeg` (the Autopilot's intercept cap) | 45 | 30 | 30 |
 | `PassRadiusNM` (the radius to give `Passed`) | 1.0 | 0.5 | 0.25 |
+| `ScoreLeniency` (the share of each deduction `flight.AssessOptions.Leniency` waives) | 0.6 | 0.3 | 0 |
 
 The numbers are estimates. A host can change any field after taking a level's defaults. `assists.ApplyTo(navigator)` sets the leg switching radius, and `assists.ApplyToAutopilot(autopilot)` sets the intercept cap and `Off` (no steering). Scoring stays with the host.
 

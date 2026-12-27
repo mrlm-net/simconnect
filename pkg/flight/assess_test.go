@@ -63,6 +63,11 @@ func TestAssessFaults(t *testing.T) {
 	if want := 100 - 2*MajorPoints - 3*MinorPoints; a.Score != want {
 		t.Errorf("score %d, want %d (%v)", a.Score, want, got)
 	}
+	// Leniency waives that share of each deduction; the findings stay.
+	l := Assess(tr, AssessOptions{Runway: &thr, Leniency: 0.6})
+	if want := 100 - 2*6 - 3*2; l.Score != want || len(l.Findings) != len(a.Findings) {
+		t.Errorf("leniency 0.6: score %d, want %d, findings %d of %d", l.Score, want, len(l.Findings), len(a.Findings))
+	}
 }
 
 // TestAssessTaxiFast: the fastest taxi speed is said, not the first over
