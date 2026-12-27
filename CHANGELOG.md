@@ -9,6 +9,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.224.0] - 2026-12-27
+
+Asked by VECTOR.PRO (its upstream ask #151, mrlm-net/simconnect#1786): opposed stand holds at LROP stand 112. Minor: behaviour change, no new API.
+
+### Fixed
+
+- Traffic: opposed stand holds (VECTOR.PRO #151, mrlm-net/simconnect#1786). Where an arrival's only way in comes the other way along a departure's way out (#148's "opposed" case), ground no longer keeps the departure on its stand for every arrival due at its exit during its whole taxi. It plans the departure's way out round those arrivals' ways in where one exists within the re-plan detour (`TaxiVia`; LROP stand 112 for 26R: K, E, G, C1, P, Q instead of K, E, M, S, N, Q, 406 m more). Of the arrivals it would still wait for, it waits only for those at their exit within its push and the first part of its taxi (`pushStartS` and `pushLegM`), within 3 minutes of its first such wait, or that cannot be held short (a player's, taxiing in already, backtracking, or whose way in also runs through its holding point, #134); for the rest it goes first, and ground holds each, once landed, at its exit (the vacate stop, clear of the runway and of the departure's way out; a rolling clearance taken back, `SetHoldForClearance`), "hold short of" the taxiway it joins, until the departure is by. An arrival is never held for a departure that is itself held for something else; one that taxies in un-held, stands where the departure's re-planned way out passes, or has stood 4 minutes at its exit for a departure not taxiing yet, goes first after all. At LROP no arrival from 26R's one exit can be held so (its runway holding position, nodes 287/316, is on the departure's way out from stand 112): there the way out round applies.
+
 ## [0.223.0] - 2026-12-27
 
 A base for VFR fun flights. Minor: new API.
