@@ -66,7 +66,7 @@ func TestLevelJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"level":"simulation","assists":{"guidance":false,"apSteer":false,"legSwitchRadiusNM":0.3,"maxInterceptDeg":30,"passRadiusNM":0.25}}`
+	want := `{"level":"simulation","assists":{"guidance":false,"apSteer":false,"legSwitchRadiusNM":0.3,"maxInterceptDeg":30,"passRadiusNM":0.25,"scoreLeniency":0}}`
 	if string(b) != want {
 		t.Errorf("JSON %s, want %s", b, want)
 	}

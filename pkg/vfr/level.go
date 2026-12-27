@@ -37,6 +37,9 @@ type Assists struct {
 	MaxInterceptDeg float64 `json:"maxInterceptDeg"`
 	// PassRadiusNM: the radius to give Passed for a tour's points.
 	PassRadiusNM float64 `json:"passRadiusNM"`
+	// ScoreLeniency: the share of each deduction to waive when scoring a
+	// flight (flight.AssessOptions.Leniency); 0 the full deductions.
+	ScoreLeniency float64 `json:"scoreLeniency"`
 }
 
 // Assists are the level's default aids (an unknown level's are
@@ -46,11 +49,11 @@ type Assists struct {
 func (l Level) Assists() Assists {
 	switch ParseLevel(string(l)) {
 	case LevelFun:
-		return Assists{Guidance: true, APSteer: true, LegSwitchRadiusNM: 1.0, MaxInterceptDeg: 45, PassRadiusNM: 1.0}
+		return Assists{Guidance: true, APSteer: true, LegSwitchRadiusNM: 1.0, MaxInterceptDeg: 45, PassRadiusNM: 1.0, ScoreLeniency: 0.6}
 	case LevelSimulation:
 		return Assists{Guidance: false, APSteer: false, LegSwitchRadiusNM: DefaultArriveNM, MaxInterceptDeg: 30, PassRadiusNM: 0.25}
 	}
-	return Assists{Guidance: true, APSteer: true, LegSwitchRadiusNM: 0.5, MaxInterceptDeg: 30, PassRadiusNM: 0.5}
+	return Assists{Guidance: true, APSteer: true, LegSwitchRadiusNM: 0.5, MaxInterceptDeg: 30, PassRadiusNM: 0.5, ScoreLeniency: 0.3}
 }
 
 // ApplyTo sets n's leg switching radius from the assists (0 keeps n's).

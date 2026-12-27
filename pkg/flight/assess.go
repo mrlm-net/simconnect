@@ -87,6 +87,10 @@ type AssessOptions struct {
 	// (checklist.ForAssess); given, they are judged in place of the gear
 	// at 1000 ft.
 	Checklists []ChecklistDone
+	// Leniency waives this share of every deduction (0..1): 0 the full
+	// deductions, as before; 0.5 half (gentler scoring at easier levels,
+	// vfr.Assists.ScoreLeniency). The findings stay the same.
+	Leniency float64
 }
 
 // Limits Assess judges by (common airline practice).
@@ -348,12 +352,13 @@ func Assess(t *Track, o AssessOptions) Assessment {
 		}
 	}
 
+	keep := 1 - math.Max(0, math.Min(1, o.Leniency))
 	for _, f := range a.Findings {
 		switch f.Severity {
 		case Minor:
-			a.Score -= MinorPoints
+			a.Score -= int(math.Round(MinorPoints * keep))
 		case Major:
-			a.Score -= MajorPoints
+			a.Score -= int(math.Round(MajorPoints * keep))
 		}
 	}
 	a.Score = max(a.Score, 0)

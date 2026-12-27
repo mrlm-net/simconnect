@@ -108,7 +108,7 @@ They come from the samples alone; a milestone the recording does not show is lef
 
 ## Judging a flight
 
-`Assess(track, AssessOptions)` judges a recorded flight against common airline practice and returns an `Assessment`. It holds the flight's key figures (`Profile`), the findings in time order, each with what happened and what to do, and a `Score` to rank flights by: 100, less 5 for each minor finding and 15 for each major one.
+`Assess(track, AssessOptions)` judges a recorded flight against common airline practice and returns an `Assessment`. It holds the flight's key figures (`Profile`), the findings in time order, each with what happened and what to do, and a `Score` to rank flights by: 100, less 5 for each minor finding and 15 for each major one. `AssessOptions.Leniency` (0..1) waives that share of each deduction for gentler scoring at easier levels (`vfr.Assists.ScoreLeniency`); the findings stay the same.
 
 The profile has the fastest taxi speed, the rotation and lift-off speeds, the lift-off pitch and the fastest pitch rate, the highest altitude and steepest bank, the speed and sink rate at 1000 ft and 500 ft above the ground, the approach speed, and the touchdown (sink rate, speed, pitch, bank, bounces). With `AssessOptions.Runway` (the threshold and true heading) it also has where the aircraft touched down past the threshold and how far off the centreline.
 
