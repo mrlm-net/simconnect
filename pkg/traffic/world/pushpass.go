@@ -108,6 +108,10 @@ func (it *controlled) passingFor() (*controlled, bool) {
 		o.mu.Unlock()
 		reach := half + area.HalfSpan + traffic.HeadOnMarginMeters
 		if fa, fb, ln, _, ok := traffic.OpposedStretch(way, leg, reach); ok && before+fa/taxiMps < pushStartS+(fb+ln)/taxiMps+pushLegMarginS {
+			// One it goes before is held at its exit for it (VECTOR.PRO #151).
+			if r := it.dep.Route(); o.arr != nil && it.goesBeforeOpposed(o, r, area.HalfSpan, opposedLegLet(before, fa, fb, ln, taxiMps)) {
+				continue
+			}
 			return o, true
 		}
 		if before == 0 && wayMeets(way, area, reach, ahead) {
@@ -465,24 +469,33 @@ const wayInMarginS = pushLegMarginS
 // it is there no sooner than wayInMarginS after the arrival is by; the
 // last of them is the one it is held for, and its release the forecast.
 func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
+	o, in, _ := it.holdPointArrivalMet()
+	return o, in
+}
+
+// holdPointArrivalMet is holdPointArrival, and the stretches of its way
+// out along which the arrivals it waits for come the other way (wayInMeets
+// "opposed"), each with that arrival's half span: what its way out may be
+// planned round (wayOutRound, VECTOR.PRO #151).
+func (it *controlled) holdPointArrivalMet() (*controlled, time.Duration, []airport.Occupied) {
 	if it.dep == nil {
-		return nil, 0
+		return nil, 0, nil
 	}
 	switch it.dep.State() {
 	case traffic.TaxiAwaitingPushback, traffic.TaxiAwaitingTaxi:
 	default:
-		return nil, 0
+		return nil, 0, nil
 	}
 	r := it.dep.Route()
 	if r == nil || len(r.Points) < 2 {
-		return nil, 0
+		return nil, 0, nil
 	}
 	// A landed arrival stopped behind it, in its way (VECTOR.PRO #148 d):
 	// it goes first, whatever it would wait for. Before, it was let go only
 	// for the arrival it was held for (LROP: BAW619 held for LOT659 and
 	// KLM572 with TVS497 stopped behind it 14 minutes, then a stand-off).
 	if it.landedStoppedBehind() {
-		return nil, 0
+		return nil, 0, nil
 	}
 	it.mu.Lock()
 	half, model, rwy := halfSpanOf(it.view.Model), it.view.Model, it.view.Runway
@@ -567,6 +580,7 @@ func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
 	// The slot: after ownList[:after], let go at release (s from now).
 	after, release := gate, 0.0
 	var heldFor *wayInComing
+	var met []airport.Occupied
 	for range 2*len(list) + 2 {
 		at := release + taxi // at its holding point
 		for _, i := range ownList[:after] {
@@ -590,7 +604,7 @@ func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
 			if !waits[i] && (c.own || c.before >= at) {
 				continue
 			}
-			let, ok := it.wayInMeets(c, r, hold, half, model, taxi, release)
+			let, ok := it.wayInMeets(c, r, hold, half, model, taxi, release, &met)
 			if ok && let > release {
 				release, heldFor, moved = let, c, true
 			}
@@ -600,9 +614,9 @@ func (it *controlled) holdPointArrival() (*controlled, time.Duration) {
 		}
 	}
 	if heldFor == nil || release <= 0 {
-		return nil, 0
+		return nil, 0, nil
 	}
-	return heldFor.o, time.Duration(release * float64(time.Second))
+	return heldFor.o, time.Duration(release * float64(time.Second)), met
 }
 
 // wayInComing is an arrival holdPointArrival looks at: its way in still to
@@ -626,7 +640,7 @@ type wayInComing struct {
 // its stand; and if so, the soonest it may be let go, seconds from now: so
 // that it is where they meet no sooner than wayInMarginS after the arrival
 // is by, as their movers drive; across its way out, once it is by.
-func (it *controlled) wayInMeets(c *wayInComing, r *airport.Route, hold airport.Occupied, half float64, model string, taxi, release float64) (let float64, ok bool) {
+func (it *controlled) wayInMeets(c *wayInComing, r *airport.Route, hold airport.Occupied, half float64, model string, taxi, release float64, seen *[]airport.Occupied) (let float64, ok bool) {
 	in := apronWay{c.way, c.half}
 	// Only where the arrival has no way in clear of the departure's way out
 	// (that single taxiway): elsewhere the two are kept apart as they taxi
@@ -698,7 +712,15 @@ func (it *controlled) wayInMeets(c *wayInComing, r *airport.Route, hold airport.
 	switch what {
 	case "opposed":
 		reach := it.driveOnce(driveKey{"reach", c.o.Tail, r, len(met), met[0], 0}, func() float64 { return reachTime(r.Points, half, where, model) })
-		return by - reach + wayInMarginS, true
+		let := by - reach + wayInMarginS
+		// One it goes before is held at its exit for it (VECTOR.PRO #151).
+		if let > release && !crossing && it.goesBeforeOpposed(c.o, r, half, let) {
+			return 0, false
+		}
+		if seen != nil && let > release {
+			*seen = append(*seen, airport.Occupied{Points: met, HalfSpan: c.half})
+		}
+		return let, true
 	case "crossing":
 		return math.Max(by, pushPassRetry.Seconds()), true // till it is by: looked at again then
 	}
@@ -804,7 +826,12 @@ func (it *controlled) fromHere(way []airport.LatLon) []airport.LatLon {
 // forecast in departHeldUntil (VECTOR.PRO #148 b: the release after the
 // last arrival it waits for, not when the first is by).
 func (it *controlled) holdForWayIn(req string) bool {
-	o, in := it.holdPointArrival()
+	o, in, met := it.holdPointArrivalMet()
+	// Held for arrivals coming the other way along its way out: planned
+	// round their ways in where it can be, once a request (VECTOR.PRO #151).
+	if o != nil && len(met) > 0 && it.wayOutRound(req, met) {
+		o, in, _ = it.holdPointArrivalMet()
+	}
 	it.mu.Lock()
 	if o == nil || it.request != req {
 		it.clearArrivalHeld()

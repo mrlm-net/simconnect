@@ -69,6 +69,23 @@ type controlled struct {
 	// pairHeldFor: the request held since pairHeldFrom.
 	pairHeldFor string
 	pairFirst   map[*controlled]bool
+	// opposedFrom: since when a departure first waited for an arrival
+	// coming the other way along its way out (goesBeforeOpposed, VECTOR.PRO
+	// #151), opposedFirst its order with each (true: it goes first);
+	// heldShortFor, heldShortFrom: the departure an arrival is held at
+	// its exit for and since when it stands there, heldShortSaid told so
+	// (holdShortForDepartures). it.mu.
+	opposedFrom   time.Time
+	opposedFirst  map[*controlled]bool
+	heldShortFor  *controlled
+	heldShortFrom time.Time
+	heldShortSaid bool
+	// heldShortClear: since when the departure it is held for has been by
+	// (heldShortSettle).
+	heldShortClear time.Time
+	// wayOutTried: the request its way out was last tried round the
+	// arrivals' ways in for (wayOutRound). it.mu.
+	wayOutTried string
 
 	// askedAt: when it was spawned; holdIDs: removed before the simulator
 	// answered, so its IDs wait for a late answer (spawnstuck.go).

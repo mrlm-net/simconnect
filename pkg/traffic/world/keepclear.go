@@ -51,6 +51,7 @@ func (cc *controlCenter) keepClear() {
 	}
 	cc.keepClearOfOncoming(items)
 	cc.keepWayOffClear(items)
+	cc.holdShortForDepartures(items) // VECTOR.PRO #151
 	if key.String() == cc.keepClearKey {
 		return
 	}

@@ -1071,10 +1071,30 @@ func (c *ArrivalController) Expedite(on bool) {
 // it waits for ClearToTaxi. A gated arrival handed back to automatic
 // control (an unstaffed ground) is otherwise never cleared to taxi in
 // (VECTOR.PRO #109).
+//
+// On, an arrival given a rolling clearance (RollThroughChance) that has not
+// rolled through yet stops at its vacate stop after all: ground holds it
+// short there (VECTOR.PRO #151: XDEC, held at its exit for a departure, it
+// rolled on into the departure's way out, nose to nose).
 func (c *ArrivalController) SetHoldForClearance(hold bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.req.HoldForClearance = hold
+	if !hold || !c.rollThrough || c.state > ArrivalVacating {
+		return
+	}
+	c.rollThrough = false
+	if c.mover != nil && c.vacateDist > 0 {
+		pose := c.mover.Pose()
+		v := pose.GroundSpeedKts * ktsToMS
+		decel := c.moverProfile().Decel
+		stop := c.vacateDist
+		if decel > 0 {
+			stop = math.Max(stop, pose.Distance+v*v/(2*decel)+2)
+		}
+		c.mover.SlowAt(0, 0)
+		c.mover.HoldAt(stop)
+	}
 }
 
 // ClearToTaxi clears an aircraft waiting clear of the runway to taxi to its
