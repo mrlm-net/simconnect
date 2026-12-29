@@ -33,21 +33,17 @@
 	<div class="shade"></div>
 
 	<div class="body">
-		<div class="mb-6 flex flex-wrap items-center gap-4">
+		<div class="mb-5 flex flex-wrap items-center gap-4">
 			<img src="{base}/dbs/img/mycrew-logo.svg" alt="MyCrew" class="logo" width="35" height="40" />
 			<span class="stamp dbs-label">Coming 2027</span>
 		</div>
 		<p class="dbs-label mb-3" style="color: var(--mc-gold);">From the studio behind this SDK</p>
-		<h3 id="mycrew-heading" class="dbs-title mb-4 max-w-md text-4xl sm:text-5xl" style="color: var(--mc-white);">
+		<h3 id="mycrew-heading" class="dbs-title mb-3 max-w-md text-3xl sm:text-4xl" style="color: var(--mc-white);">
 			A virtual crew for SimConnect sims
 		</h3>
-		<p class="mb-6 max-w-md text-[15px] leading-relaxed" style="color: #c9ced6;">
-			MyCrew puts a captain and a first officer beside you in MSFS 2024 and 2020, with your airline around them: its identity, fleet and timetable, rosters and a logbook.
+		<p class="mb-6 max-w-sm text-[15px] leading-relaxed" style="color: #c9ced6;">
+			A captain and a first officer beside you in MSFS 2024 and 2020, with your airline’s fleet, rosters and logbook around them.
 		</p>
-		<blockquote class="quote mb-8 max-w-md">
-			<p>“Hello, and welcome aboard. I'm your captain today. The weather looks good and the aircraft is ready, so let's get to work.”</p>
-			<footer class="dbs-label">Captain Daniel Hale · left seat · By the book</footer>
-		</blockquote>
 		<a href={games} target="_blank" rel="noopener noreferrer" class="dbs-btn dbs-btn-solid" style="--dbs-btn-bg: var(--mc-gold); --dbs-btn-fg: var(--mc-navy);">
 			Get early access <span aria-hidden="true">↗</span>
 		</a>
@@ -106,8 +102,8 @@
 			linear-gradient(180deg, rgb(26 36 54 / 0) 55%, rgb(26 36 54 / 0.95) 100%);
 	}
 	.body {
-		padding: 3rem 2.5rem 2.5rem;
-		min-height: 520px;
+		padding: 2.25rem 2.5rem;
+		min-height: 360px;
 		display: flex;
 		flex-direction: column;
 		justify-content: center;
@@ -123,20 +119,6 @@
 		color: var(--mc-gold);
 		outline: 1px solid var(--mc-gold);
 		outline-offset: 2px;
-	}
-	.quote {
-		padding-left: 1rem;
-		border-left: 2px solid var(--mc-gold);
-		font-size: 0.95rem;
-		font-style: italic;
-		line-height: 1.6;
-		color: var(--mc-white);
-	}
-	.quote footer {
-		margin-top: 0.6rem;
-		font-style: normal;
-		color: #8d96a3;
-		letter-spacing: 0.12em;
 	}
 	.others {
 		display: grid;
