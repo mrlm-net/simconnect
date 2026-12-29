@@ -482,9 +482,12 @@ mgr.Start()`;
 			<p class="eyebrow mb-3">Business Source License 1.1</p>
 			<h2 class="mb-3 text-xl font-semibold tracking-tight" style="color: var(--text);">Commercial use</h2>
 			<p class="mb-6 text-sm leading-relaxed" style="color: var(--text-2);">
-				Free for personal, hobby, community, education and non-profit use. A paid add-on or product, a paid service, or use inside a business needs a commercial licence: open an issue and we'll sort it out.
+				Free for personal, hobby, community, education and non-profit use. A paid add-on or product, a paid service, or use inside a business needs a commercial licence: open an issue or write to hello@dreambuiltsim.com and we'll sort it out.
 			</p>
-			<a href="{siteConfig.repoUrl}/issues" target="_blank" rel="noopener noreferrer" class="mt-auto btn">Open an issue {@render external()}</a>
+			<div class="mt-auto flex flex-wrap gap-3">
+				<a href="{siteConfig.repoUrl}/issues" target="_blank" rel="noopener noreferrer" class="btn">Open an issue {@render external()}</a>
+				<a href="mailto:hello@dreambuiltsim.com?subject=SimConnect%20SDK%20commercial%20licence" class="btn">Email us</a>
+			</div>
 		</div>
 		<div class="card flex flex-col items-start p-8">
 			<p class="eyebrow mb-3">Back open-source MSFS tooling</p>
