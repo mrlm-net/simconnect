@@ -1375,6 +1375,9 @@ type SpawnRequest struct {
 	// offBlock: an arrival's turnaround departure time, for its stand
 	// (StandRequirements.OffBlock).
 	offBlock time.Time
+	// divertFrom: an arrival diverting to us from that airport for its
+	// weather (WeatherOps.DivertIn): said on its first call.
+	divertFrom string
 }
 
 // Turnaround dwell when none is given, and its spread.
@@ -1891,6 +1894,10 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 						level = traffic.LevelSaidAbove(a.AltFt, lim.TransitionAltitudeFt)
 					}
 				}
+			}
+			if r.divertFrom != "" {
+				// CAP 493 S3 Ch1 §19 (weather_holds.go).
+				level = strings.TrimPrefix(level+", "+traffic.DivertingInSaid(g.Layout.ICAO, r.divertFrom), ", ")
 			}
 			it.say(it.initial(traffic.CheckIn(traffic.PosApproach, station, r.Tail, level, info)))
 			qnh, _ := cc.qnh()

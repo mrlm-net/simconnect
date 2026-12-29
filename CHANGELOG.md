@@ -9,6 +9,23 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.227.0] - 2026-12-29
+
+Weather operations, step 2: holds, holding fuel and diversions ([Weather Operations](docs/traffic-weather.md#holding-for-the-weather)). Opt-in with the weather operations (nil = as before).
+
+### Added
+
+- Holding for the weather (UK CAA CAP 493 S3 Ch1 §17, S1 Ch4 §13B), only on a real trigger: the RVR of the arrival's runway below its category's minimum, a storm cell over the field or the final, every runway closed by RWYCC 0, or no runway end within 35 kt crosswind and 10 kt tailwind (the wind limits are estimates). The category comes from `WeatherOps.Capabilities`, keyed by call sign, model, type or `*`: CAT I 550 m, II 300 m, IIIA 175 m, IIIB 50 m (GCAA CAAP 44). With none listed an aircraft is CAT IIIC and never held. The crew asks ("RVR below our minima, request holding") and approach holds it at its STAR's fix: the first is told "no traffic delay expected", the next ones "delay not determined, n aircraft holding for weather improvement". Weather holds are out of the landing sequence. Each has its own level at the airport, 2000 ft above our other arrivals there, with the level between kept vacant (§17.5; estimate). Once the weather has been better for 2 minutes, the crews ask for their approach (§17.2) and are released from the bottom, 3 minutes apart (estimates). Those 20 minutes or more away are told an expected approach time (§16.2)
+- Holding fuel: `WeatherOps.HoldingFuelMin`, else `traffic.HoldingFuelMin` (30–60 min, heavies 45–90, seeded; estimate). With 10 min left the crew asks for the estimated delay (§10A.1). At the end it asks to divert and is cleared to the nearest landable alternate: "cleared to LKTB, proceed direct", with the alternate's RVR when known (§18.2). With no alternate it declares "MINIMUM FUEL" (§10A.2) and is told the delay in minutes (§10A.4). With a delay over 20 min, or once its 20 committed minutes are gone, it declares "MAYDAY MAYDAY MAYDAY FUEL" (§10A.8) and gets priority, released at once. `traffic.WxFuelNext`
+- Diversions in (CAP 493 S3 Ch1 §19): `WeatherOps.DivertIn` {from, to, count, windowMin, types}, and `World.DivertIn` / `POST /api/weather-ops/divert-in`. The arrivals come in on the STAR nearest the airport they divert from, call "diverting to LKPR due weather at LKKV" and are sequenced as any other. Those airports are never an alternate
+- `WeatherOpsNow`: `holds` (reason, fix, fuel left and step, EAT, alternate), `divertIns`, and per airport `unlandable` and `cellOver`
+- traffic: `ApproachCat`, `ParseApproachCat`, `WxHoldReason`, `WxFuelStep`. Radio: `RequestWeatherHold`, `WeatherHold`, `RequestDelay`, `DelayEstimate`, `MinimumFuel`, `MinimumFuelAck`, `MaydayFuel`, `RequestDiversion`, `WeatherDivert`, `WeatherApproach`, `ApproachTime`, `DivertingInSaid`
+
+### Changed
+
+- Closures: a closed airport's alternate is the nearest one, ties broken by code (before, any of those equally near)
+- Weather operations: a cell over the field or a final now holds the arrivals to it (before, logged only)
+
 ## [0.226.2] - 2026-12-29
 
 Patch: no API change.

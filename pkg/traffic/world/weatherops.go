@@ -54,6 +54,19 @@ type WeatherOps struct {
 	// the ATIS's wind shear, arrival slots), not used yet.
 	WindShear   []traffic.WxShear `json:"windShear,omitempty"`
 	ArrivalRate int               `json:"arrivalRate,omitempty"` // arrivals an hour
+	// Capabilities: the lowest approach each aircraft may fly ("I", "II",
+	// "IIIA", "IIIB", "IIIC"; "III" is IIIB), by call sign, model title, ICAO
+	// type designator, or "*" for every other: below its minimum RVR
+	// (traffic.ApproachCat.MinRVRM) it holds for the weather. None listed:
+	// CAT IIIC, never held for its minima (as without them).
+	Capabilities map[string]traffic.ApproachCat `json:"capabilities,omitempty"`
+	// HoldingFuelMin: the minutes an aircraft can hold before it must
+	// divert, by call sign, model title, type designator or "*"; none:
+	// traffic.HoldingFuelMin, seeded by Seed.
+	HoldingFuelMin map[string]float64 `json:"holdingFuelMin,omitempty"`
+	// DivertIn: arrivals diverted to one of ours from airports unlandable
+	// (CAP 493 S3 Ch1 §19); nil none.
+	DivertIn *WxDivertIn `json:"divertIn,omitempty"`
 }
 
 // normalized is o checked and tidied (keys upper case), nil when it does
@@ -107,6 +120,30 @@ func (o *WeatherOps) normalized() (*WeatherOps, error) {
 		c.RunwayState = m
 	}
 	c.WindShear = slices.Clone(c.WindShear)
+	if c.Capabilities != nil {
+		m := map[string]traffic.ApproachCat{}
+		for k, v := range c.Capabilities {
+			cat, err := traffic.ParseApproachCat(string(v))
+			if err != nil {
+				return nil, fmt.Errorf("weather ops: capability %s: %w", k, err)
+			}
+			m[up(k)] = cat
+		}
+		c.Capabilities = m
+	}
+	if c.HoldingFuelMin != nil {
+		m := map[string]float64{}
+		for k, v := range c.HoldingFuelMin {
+			if v < 0 {
+				return nil, fmt.Errorf("weather ops: holding fuel %s: %v min", k, v)
+			}
+			m[up(k)] = v
+		}
+		c.HoldingFuelMin = m
+	}
+	if c.DivertIn, err = normalizeDivertIn(c.DivertIn); err != nil {
+		return nil, err
+	}
 	return &c, nil
 }
 
@@ -132,6 +169,15 @@ type wxOps struct {
 	closed map[string][]string
 	// scan: the cells moved since the deviations were last looked for.
 	scan bool
+	// holds: the arrivals held for the weather, by call sign; releasedAt:
+	// by airport, the last released (weather_holds.go).
+	holds      map[string]*wxHold
+	releasedAt map[string]time.Time
+	// divIn: the diversions coming in (DivertIn), planned once.
+	divIn      []*wxDivFlight
+	divPlanned bool
+	// apiFrom: airports World.DivertIn made unlandable.
+	apiFrom map[string]bool
 }
 
 // wxAirport is an airport's weather operations now.
@@ -142,6 +188,11 @@ type wxAirport struct {
 	state   map[string]traffic.RunwayState // by runway end, its thirds from it
 	inUse   []string                       // the landing ends in use
 	said    map[string]string              // the surface last broadcast, by end
+	// What keeps every arrival from landing (weather_holds.go): every
+	// runway closed by its surface, no runway end within the wind limits,
+	// a cell over the field or a final (by landing end, its ID).
+	surfaceAll, windOut bool
+	cellOver            map[string]string
 }
 
 // wxDev is a crew's deviation round a cell.
@@ -181,8 +232,43 @@ func (w *World) SetWeatherOps(o *WeatherOps) error {
 	x := w.st.core.wxOps()
 	x.mu.Lock()
 	reopen := x.closed
+	old := WeatherOps{}
+	if x.cfg != nil {
+		old = *x.cfg
+	}
 	x.cfg = c
-	x.cells, x.gen, x.air, x.dev, x.once, x.closed = nil, nil, map[string]*wxAirport{}, map[string]*wxDev{}, map[string]bool{}, nil
+	// Each airport's state (its LVP phase and hysteresis timers, the
+	// surface last said) is kept through a new config, worked out again
+	// from it at the next look; turned off, the LVP in force is cancelled
+	// (said once) and the state dropped.
+	var cancel []string
+	if c == nil {
+		for icao, a := range x.air {
+			if a.lvp.Phase == traffic.LVPInForce {
+				cancel = append(cancel, icao)
+			}
+		}
+		sort.Strings(cancel)
+		x.air = map[string]*wxAirport{}
+	} else if x.air == nil {
+		x.air = map[string]*wxAirport{}
+	}
+	x.cells, x.gen, x.dev, x.once, x.closed = nil, nil, map[string]*wxDev{}, map[string]bool{}, nil
+	// Holding for the weather (weather_holds.go): kept through a new
+	// config, so a script raising the RVR has them released from the
+	// bottom; turned off, the sequence releases them as from any hold. The
+	// diversions coming in are planned again only for a new DivertIn.
+	if c == nil || x.holds == nil {
+		x.holds, x.releasedAt = map[string]*wxHold{}, map[string]time.Time{}
+	}
+	switch {
+	case c == nil:
+		x.divIn, x.divPlanned, x.apiFrom = nil, false, nil
+	case fmt.Sprint(c.DivertIn) != fmt.Sprint(old.DivertIn):
+		// The config's planned again; World.DivertIn's kept.
+		x.divIn = slices.DeleteFunc(x.divIn, func(f *wxDivFlight) bool { return !f.api })
+		x.divPlanned = false
+	}
 	x.movedAt, x.tickAt, x.scan = time.Time{}, time.Time{}, false
 	if c != nil {
 		x.cells = slices.Clone(c.Cells)
@@ -195,6 +281,18 @@ func (w *World) SetWeatherOps(o *WeatherOps) error {
 	}
 	if c == nil {
 		w.st.core.log.printf("weather ops: off")
+		if cc := w.st.control; cc != nil {
+			now := w.Now()
+			for _, icao := range cancel {
+				cc.log.printf("weather ops %s: LVP %s → %s (weather operations off)", icao, traffic.LVPInForce, traffic.LVPNone)
+				cc.wxBroadcast(icao, func(pos traffic.Position, station string) traffic.Transmission {
+					return traffic.LVPBroadcast(pos, station, false)
+				})
+				if cc.atisRefresh != nil {
+					cc.atisRefresh(now, icao)
+				}
+			}
+		}
 		return nil
 	}
 	w.st.core.log.printf("weather ops: %s, level %s, %d cells, lvp %s", c.Mode, c.Level, len(c.Cells), c.LVP)
@@ -221,6 +319,10 @@ type WeatherOpsView struct {
 	CellsNow []traffic.WxCell `json:"cellsNow"`
 	// Airports: by ICAO, those with traffic of ours.
 	Airports map[string]WxAirportView `json:"airports"`
+	// Holds: the arrivals holding for the weather (or diverting from it),
+	// with their holding fuel; DivertIns: the diversions coming in.
+	Holds     []WxHoldView     `json:"holds"`
+	DivertIns []WxDivertInView `json:"divertIns"`
 }
 
 // WxAirportView is an airport's weather operations now.
@@ -230,6 +332,11 @@ type WxAirportView struct {
 	CeilingFt   float64                        `json:"ceilingFt,omitempty"`
 	RunwayState map[string]traffic.RunwayState `json:"runwayState,omitempty"`
 	Closed      []string                       `json:"closed,omitempty"` // by their surface
+	// Unlandable: what keeps every arrival from landing on the runway in
+	// use ("surface", "wind", "cell"; "" nothing); CellOver: by landing
+	// end, the cell over the field or its final.
+	Unlandable traffic.WxHoldReason `json:"unlandable,omitempty"`
+	CellOver   map[string]string    `json:"cellOver,omitempty"`
 }
 
 // WeatherOpsNow is the view of GET /api/weather-ops.
@@ -247,8 +354,14 @@ func (w *World) WeatherOpsNow() WeatherOpsView {
 		v.CellsNow = []traffic.WxCell{}
 	}
 	for icao, a := range x.air {
-		v.Airports[icao] = WxAirportView{LVP: a.lvp.Phase, RVR: a.rvr, CeilingFt: a.ceiling, RunwayState: a.state, Closed: slices.Clone(x.closed[icao])}
+		end := ""
+		if len(a.inUse) > 0 {
+			end = a.inUse[0]
+		}
+		v.Airports[icao] = WxAirportView{LVP: a.lvp.Phase, RVR: a.rvr, CeilingFt: a.ceiling, RunwayState: a.state, Closed: slices.Clone(x.closed[icao]),
+			Unlandable: a.airportReason(end), CellOver: a.cellOver}
 	}
+	v.Holds, v.DivertIns = x.holdViews(), x.divertInViews()
 	return v
 }
 
@@ -270,6 +383,7 @@ func registerWeatherOps(mux *http.ServeMux, w *World) {
 		}
 		writeJSON(rw, w.WeatherOpsNow())
 	})
+	registerWeatherDivertIn(mux, w)
 }
 
 // allCells is every cell now. x.mu held.
@@ -481,7 +595,16 @@ func (cc *controlCenter) wxTick(now time.Time, airports []string) {
 	if cc.weather != nil {
 		wx = cc.weather()
 	}
+	// Ours, and the airports of our arrivals (holds for the weather there,
+	// weather_holds.go).
 	icaos := slices.Clone(airports)
+	cc.mu.Lock()
+	for _, it := range cc.items {
+		if it.arr != nil && it.ICAO != "" && !slices.Contains(icaos, strings.ToUpper(it.ICAO)) {
+			icaos = append(icaos, strings.ToUpper(it.ICAO))
+		}
+	}
+	cc.mu.Unlock()
 	sort.Strings(icaos)
 	for _, icao := range icaos {
 		icao = strings.ToUpper(icao)
@@ -491,6 +614,7 @@ func (cc *controlCenter) wxTick(now time.Time, airports []string) {
 		}
 		cc.wxAirport(now, cfg, icao, g, wx)
 	}
+	cc.wxDivertIns(now, cfg, airports)
 }
 
 // wxAirport works out one airport (wxTick).
@@ -610,16 +734,18 @@ func (cc *controlCenter) wxAirport(now time.Time, cfg WeatherOps, icao string, g
 			openNow = append(openNow, r.Name())
 		}
 	}
-	// A cell over the field or its final: logged now, held for next time.
+	// A cell over the field or a final: the arrivals to it hold
+	// (weather_holds.go); logged once a cell.
 	var overField []string
-	for _, c := range x.allCells() {
-		if calc.HaversineNM(field.Lat, field.Lon, c.Center.Lat, c.Center.Lon) <= c.RadiusNM+traffic.WxTerminalMarginNM+wxFinalNM {
-			if k := icao + " field " + c.ID; !x.once[k] {
-				x.once[k] = true
-				overField = append(overField, c.ID)
-			}
+	a.cellOver = wxOnFinalCells(l, x.allCells())
+	for _, id := range a.cellOver {
+		if k := icao + " field " + id; !x.once[k] {
+			x.once[k] = true
+			overField = append(overField, id)
 		}
 	}
+	sort.Strings(overField)
+	overField = slices.Compact(overField)
 	x.mu.Unlock()
 
 	for _, r := range closeNow {
@@ -631,7 +757,18 @@ func (cc *controlCenter) wxAirport(now time.Time, cfg WeatherOps, icao string, g
 		cc.log.printf("weather ops %s: runway %s open again, its surface better", icao, r)
 	}
 	for _, id := range overField {
-		cc.log.printf("weather ops %s: cell %s over the field or its final (no holds yet)", icao, id)
+		cc.log.printf("weather ops %s: cell %s over the field or a final: arrivals to it hold", icao, id)
+	}
+	// Nothing lands: every runway closed by its surface, or none within
+	// the wind limits (weather_holds.go).
+	surfaceAll := len(cc.core.closed(icao)) > 0 && cc.core.allClosed(l)
+	windOut := wxWindOut(l, wx, cc.core.closed(icao))
+	x.mu.Lock()
+	wasWind := a.windOut
+	a.surfaceAll, a.windOut = surfaceAll && len(x.closed[icao]) > 0, windOut
+	x.mu.Unlock()
+	if windOut != wasWind {
+		cc.log.printf("weather ops %s: wind outside the limits on every runway: %v", icao, windOut)
 	}
 	newInfo := len(surface) > 0
 	if changed {
@@ -864,7 +1001,7 @@ func (w *conflictWatch) wxLook(now time.Time, it *controlled, a traffic.TrackedA
 		x.once[key] = true
 		x.mu.Unlock()
 		if first {
-			cc.log.printf("%-6s weather: cell %s on its way with no fix clear of it before the final (no holds yet)", it.Tail, cell.ID)
+			cc.log.printf("%-6s weather: cell %s on its way with no fix clear of it before the final", it.Tail, cell.ID)
 		}
 		return
 	}

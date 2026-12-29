@@ -309,6 +309,12 @@ func (q *sequences) absorb(now time.Time, icao string, seq []traffic.SequenceEnt
 		if it.goAroundCalling.Load() { // handed to approach, not taken in yet
 			continue
 		}
+		// The weather (weather_holds.go, opt-in): below its minima, a cell
+		// on the final, the wind or the surface: held for weather
+		// improvement, its fuel watched, diverted or released.
+		if q.wxHolds(now, icao, it, e) {
+			continue
+		}
 		// Every runway closed: held, then diverted (closures.go); open
 		// again, released from the hold as below.
 		if g, err := q.cc.graph(icao); err == nil && q.cc.core.allClosed(g.Layout) {
@@ -895,8 +901,13 @@ func (q *sequences) leaveHold(icao string, it *controlled, h traffic.Hold, e tra
 		it.approach = r
 		it.mu.Unlock()
 	}
-	// The ones above step down.
-	for cs, alt := range q.stack(icao, h).Release(e.Callsign) {
+	q.stackRelease(icao, h, e.Callsign)
+	return nil
+}
+
+// stackRelease takes cs out of the stack at h: the ones above step down.
+func (q *sequences) stackRelease(icao string, h traffic.Hold, cs string) {
+	for cs, alt := range q.stack(icao, h).Release(cs) {
 		if above := q.cc.byTail(cs); above != nil && above.arr != nil {
 			if err := q.cc.do(func() error { return above.arr.HoldAltitude(alt) }); err == nil {
 				tx := traffic.HoldDescend(cs, alt, q.cc.taOf(above.ICAO))
@@ -904,7 +915,6 @@ func (q *sequences) leaveHold(icao string, it *controlled, h traffic.Hold, e tra
 			}
 		}
 	}
-	return nil
 }
 
 // fixName is a hold's name: the STAR fix ident when it has one.
@@ -944,6 +954,11 @@ func (q *sequences) tick(now time.Time) {
 	fixesOf := map[string][]traffic.FixAhead{} // named fixes ahead: merge points (#788)
 	occOf := map[string]time.Duration{}        // a backtrack after landing (#1563)
 	fed := map[string]bool{}
+	// Holding for the weather (weather_holds.go): out of the landing
+	// sequence until released (CAP 493 S3 Ch1 §17.4: then "their place in
+	// the normal landing sequence"), looked after on their own below.
+	wxHeld := q.cc.wxops().heldSet()
+	var wxItems []*controlled
 	add := func(icao, rwy, cs, model string, p airport.LatLon, kts float64, route []airport.LatLon, flying, fixed, extendable bool) {
 		t, ok := threshold(icao, rwy)
 		if !ok {
@@ -998,6 +1013,10 @@ func (q *sequences) tick(now time.Time) {
 		it.mu.Lock()
 		it.view.CanHold = fix && !holding
 		it.mu.Unlock()
+		if wxHeld[v.Tail] {
+			wxItems = append(wxItems, it)
+			continue
+		}
 		if pl := it.arr.Plan(); pl != nil && pl.Backtrack {
 			occOf[v.Tail] = traffic.RunwayOccupancyIn(traffic.WakeFor(v.Model), true, traffic.RunwayDry) + traffic.BacktrackOccupancy(pl.BacktrackMeters())
 		}
@@ -1246,6 +1265,11 @@ func (q *sequences) tick(now time.Time) {
 		seq := s.Update(now, list)
 		q.noteGaps(now, k.icao, k.rwy, s, seq, list, tails[k], items)
 		q.absorb(now, k.icao, seq, items)
+	}
+	for _, it := range wxItems {
+		if !it.tcasRA.Load() {
+			q.wxHolds(now, it.ICAO, it, traffic.SequenceEntry{Callsign: it.Tail})
+		}
 	}
 }
 

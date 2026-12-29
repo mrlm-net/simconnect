@@ -1,10 +1,10 @@
 package world
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -270,20 +270,42 @@ type closedHold struct {
 // alternate is the nearest airport to icao's position at least divertMinNM
 // away with a four-letter ICAO code; "" none known.
 func (q *sequences) alternate(icao string, at airport.LatLon) string {
+	return q.alternateWhere(icao, at, nil)
+}
+
+// alternateWhere is alternate among the airports ok takes (nil: any): the
+// weather's diversions never go to one unlandable (weather_holds.go).
+func (q *sequences) alternateWhere(icao string, at airport.LatLon, ok func(string) bool) string {
+	type cand struct {
+		code string
+		d    float64
+	}
+	var cands []cand
 	st := q.s.st
 	st.mu.Lock()
-	defer st.mu.Unlock()
-	best, bestD := "", math.Inf(1)
 	for code, r := range st.airportRefs {
 		if code == icao || len(code) != 4 || strings.IndexFunc(code, func(c rune) bool { return c < 'A' || c > 'Z' }) >= 0 {
 			continue
 		}
-		d := calc.HaversineNM(at.Lat, at.Lon, r.Position.Lat, r.Position.Lon)
-		if d >= divertMinNM && d < bestD {
-			best, bestD = code, d
+		if d := calc.HaversineNM(at.Lat, at.Lon, r.Position.Lat, r.Position.Lon); d >= divertMinNM {
+			cands = append(cands, cand{code, d})
 		}
 	}
-	return best
+	st.mu.Unlock()
+	// Nearest first (ties by code: the same every time); ok asked outside
+	// the lock.
+	slices.SortFunc(cands, func(a, b cand) int {
+		if a.d != b.d {
+			return cmp.Compare(a.d, b.d)
+		}
+		return strings.Compare(a.code, b.code)
+	})
+	for _, c := range cands {
+		if ok == nil || ok(c.code) {
+			return c.code
+		}
+	}
+	return ""
 }
 
 // divertPoint is the point an arrival leaving field is sent direct to, toward
@@ -294,8 +316,9 @@ func divertPoint(field, alternate airport.LatLon) airport.LatLon {
 	return airport.LatLon{Lat: lat, Lon: lon}
 }
 
-// divertGone removes a diverting arrival once it is out of the area.
-func (q *sequences) divertGone(now time.Time, it *controlled, cs string, ch *closedHold, field airport.LatLon) {
+// divertGone removes a diverting arrival once it is out of the area: true
+// when it did.
+func (q *sequences) divertGone(now time.Time, it *controlled, cs string, ch *closedHold, field airport.LatLon) bool {
 	it.mu.Lock()
 	pos := it.view.Position
 	it.mu.Unlock()
@@ -305,7 +328,9 @@ func (q *sequences) divertGone(now time.Time, it *controlled, cs string, ch *clo
 		q.mu.Lock()
 		delete(q.closedHolds, cs)
 		q.mu.Unlock()
+		return true
 	}
+	return false
 }
 
 // crewDivert has tail's crew divert (#1411): the alternate's code, "" none
