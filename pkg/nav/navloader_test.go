@@ -35,7 +35,7 @@ func (w *recordWriter) str(s string, n int) {
 }
 
 // TestDecodeRecords decodes records laid out as MSFS 2024 sent them for
-// TABEM (checked with examples/spike-airways -raw 2) and the VOZ VOR.
+// TABEM (checked with examples/dump-airways -raw 2) and the VOZ VOR.
 func TestDecodeRecords(t *testing.T) {
 	st := &navState{fix: Fix{Ident: "TABEM", Region: "LK", Kind: KindWaypoint}}
 

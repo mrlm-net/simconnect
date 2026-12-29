@@ -1,7 +1,7 @@
 //go:build windows
 // +build windows
 
-// Command spike-procedures reads an airport's departures (SIDs), arrivals
+// Command dump-procedures reads an airport's departures (SIDs), arrivals
 // (STARs) and approaches with their transitions and legs from the facility
 // API and prints them, to check the record layouts (#312).
 package main

@@ -44,7 +44,7 @@ Use `devstack:mrlm` agents, skills, and commands for all development tasks. Prim
 - `pkg/airspace` — airspace outlines from simconnect-data airspaces/ (no SimConnect): raw records, Store by 10° tile and box, Shape (arcs/circles flattened, Contains floor–ceiling)
 - `pkg/traffic` — AI aircraft: Fleet, taxi/arrival controllers, injected motion, pushback and tugs, service vehicles, schedules, TrafficManager, separation, sequencing, holds, TCAS, radio and phraseology, profiles
 - `pkg/traffic/world` — the airport map's traffic engine as a package (#710): New/Run/RunOn/Feed, Snapshot, Do/Get, real traffic, director/actuator link; `world/gen` — `remote.js`, the `go generate` script that writes `remote_gen.go`; `world/scenes` — built-in scripted camera scenes (cast, cues, shots) as embedded JSON: departure, arrival, mixed
-- `examples/` — one standalone `main` per folder; `spike-*` are throwaway experiments
+- `examples/` — one standalone `main` per folder; one-off experiments (formerly `spike-*`) are not kept: write one, take the answer into the docs, delete it
 - `cmd/airport-map` — the airport map: front end of pkg/traffic/world, page, voice (own go.mod: voice-goio)
 - `cmd/traffic-actuator` — the World's simulator side beside MSFS: listens, or dials a director
 - `cmd/traffic-director` — the World's decisions without a simulator; serves the API and the map's page

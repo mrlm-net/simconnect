@@ -100,9 +100,8 @@ Run it with `go run -C cmd/airport-map .` from the repository root and open <htt
 - **Data & Events** — [read-messages](examples/read-messages), [read-objects](examples/read-objects), [set-variables](examples/set-variables), [using-datasets](examples/using-datasets), [emit-events](examples/emit-events), [subscribe-events](examples/subscribe-events), [flow-events](examples/flow-events)
 - **Facilities** — [read-facility](examples/read-facility), [read-facilities](examples/read-facilities), [subscribe-facilities](examples/subscribe-facilities), [all-facilities](examples/all-facilities), [airport-details](examples/airport-details), [locate-airport](examples/locate-airport), [read-waypoints](examples/read-waypoints), [simconnect-facilities](examples/simconnect-facilities)
 - **Traffic** — [ai-taxi](examples/ai-taxi) (stand → runway departure), [ai-arrival](examples/ai-arrival) (landing, runway exit, taxi-in), [ai-traffic](examples/ai-traffic), [manage-traffic](examples/manage-traffic), [monitor-traffic](examples/monitor-traffic), [simconnect-traffic](examples/simconnect-traffic)
-- **Navigation & Weather** — [atis](examples/atis), [flight-plan](examples/flight-plan), [spike-airways](examples/spike-airways)
+- **Navigation & Weather** — [atis](examples/atis), [flight-plan](examples/flight-plan), [dump-airways](examples/dump-airways)
 - **Offline data, jetways & diagnostics** — [airport-dump](examples/airport-dump), [jetway-helpers](examples/jetway-helpers), [glitch-watch](examples/glitch-watch), [glitch-log](examples/glitch-log), [smoothness-report](examples/smoothness-report)
-- **Spikes** — `examples/spike-*`: one-off experiments behind the traffic features
 
 ## CLI Tools
 
