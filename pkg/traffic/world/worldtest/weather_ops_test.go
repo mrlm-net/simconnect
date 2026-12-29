@@ -21,11 +21,20 @@ import (
 // new), runway 24, the wind 240° 10 kt and visibility vis, the log kept.
 func startWx(t *testing.T, seed uint64, vis float64) (*Harness, *lockedBuf) {
 	t.Helper()
+	return startWxIn(t, seed, vis, "")
+}
+
+// startWxIn is startWx on the data in dir ("": dataDir).
+func startWxIn(t *testing.T, seed uint64, vis float64, dir string) (*Harness, *lockedBuf) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("runs the World")
 	}
 	log := &lockedBuf{}
-	o := Options{DataDir: dataDir(t), ICAO: "LKPR", Manual: true, FrameRate: 10, Seed: seed}
+	if dir == "" {
+		dir = dataDir(t)
+	}
+	o := Options{DataDir: dir, ICAO: "LKPR", Manual: true, FrameRate: 10, Seed: seed}
 	var out io.Writer = log
 	if testing.Verbose() {
 		out = io.MultiWriter(log, os.Stderr)

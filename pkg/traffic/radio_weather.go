@@ -149,6 +149,8 @@ func weatherReadback(t Transmission) (string, bool) {
 		return "Deviating " + p[ParamSide] + ", wilco", true
 	case IntentWeatherDirect:
 		return "Direct " + p[ParamFix], true
+	case IntentApproachTime:
+		return "Expected approach time " + p[ParamExpect], true
 	}
 	return "", false
 }
