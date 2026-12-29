@@ -32,6 +32,10 @@ jobs:
       - run: npm ci
 
       - run: npm run build
+        env:
+          # The home page reads the latest release and milestone from the GitHub
+          # API at build time; signed in, the shared runner's rate limit does not drop them.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -12,13 +12,22 @@ interface GitHubMilestone {
 	closed_issues: number;
 }
 
+// Set in CI: unauthenticated API calls from shared runners hit the rate limit,
+// and the hero then loses its release and milestone pills.
+const token = process.env.GITHUB_TOKEN;
+const headers: Record<string, string> = {
+	Accept: 'application/vnd.github+json',
+	...(token ? { Authorization: `Bearer ${token}` } : {})
+};
+
 export const load: PageServerLoad = async ({ fetch }) => {
 	let release: string | null = null;
 	let milestone: { number: number; title: string; progress: number } | null = null;
 
 	try {
 		const res = await fetch(
-			'https://api.github.com/repos/mrlm-net/simconnect/releases/latest'
+			'https://api.github.com/repos/mrlm-net/simconnect/releases/latest',
+			{ headers }
 		);
 		if (res.ok) {
 			const data: GitHubRelease = await res.json();
@@ -30,7 +39,8 @@ export const load: PageServerLoad = async ({ fetch }) => {
 
 	try {
 		const res = await fetch(
-			'https://api.github.com/repos/mrlm-net/simconnect/milestones?state=open&sort=due_on&direction=asc'
+			'https://api.github.com/repos/mrlm-net/simconnect/milestones?state=open&sort=due_on&direction=asc',
+			{ headers }
 		);
 		if (res.ok) {
 			const milestones: GitHubMilestone[] = await res.json();
