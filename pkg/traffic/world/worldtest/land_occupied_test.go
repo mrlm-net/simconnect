@@ -42,7 +42,12 @@ func TestLandingWaitsForBacktrack(t *testing.T) {
 	at := meetXBAK
 	title := at.title
 	log := &lockedBuf{}
+	// A fixed seed: the rule is deterministic, and a seed that draws the
+	// rare crew go-around for an approach not stable (crewUnstableShare)
+	// keeps the first off the runway, so nothing is checked (nightly race
+	// run 52272100515, WORLDTEST_SEED=10386073151703287349).
 	o := Options{DataDir: backtrackFieldDir(t), ICAO: at.icao, Manual: true, FrameRate: 10,
+		Seed:           1,
 		AircraftTitles: append(slices.Clone(DefaultAircraftTitles), title)}
 	o.World.Output = log
 	h, err := Start(o)
