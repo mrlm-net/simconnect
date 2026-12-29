@@ -45,6 +45,7 @@ export interface Target {
 	x: number; // scope px
 	y: number;
 	trail: { x: number; y: number }[];
+	age: number; // 0..1 of a sweep since this target was painted: the phosphor fades
 }
 
 export interface Transmission {
@@ -58,8 +59,7 @@ export const PX_PER_NM = 32; // scope radius 192 px = 6 NM
 export const RINGS_NM = [2, 4, 6];
 export const ARRIVAL_GAP = 150; // s between landings
 export const CIRCUIT_EVERY = 3; // the Cessna takes the middle of every third gap
-export const HISTORY_S = 16; // a history dot every 16 sim seconds
-export const HISTORY_DOTS = 5;
+export const HISTORY_DOTS = 6; // one per antenna turn, like a real scope's history
 
 const RAD = Math.PI / 180;
 // Unit vector along the landing direction for 24, and to its left (where the
@@ -82,8 +82,60 @@ function wp(a: number, c: number, alt: number, gs: number): Waypoint {
 	return { ...rwy(a, c), alt, gs };
 }
 
+// Aircraft do not turn on a point. Every corner becomes an arc flown at rate one
+// (3°/s, so radius = gs / 60π NM), tightened only where the legs are too short.
+function fillet(wps: Waypoint[]): Waypoint[] {
+	const out: Waypoint[] = [wps[0]];
+	const lerp = (a: Waypoint, b: Waypoint, f: number): Waypoint => ({
+		x: a.x + (b.x - a.x) * f,
+		y: a.y + (b.y - a.y) * f,
+		alt: a.alt + (b.alt - a.alt) * f,
+		gs: a.gs + (b.gs - a.gs) * f
+	});
+	for (let i = 1; i < wps.length - 1; i++) {
+		const a = wps[i - 1];
+		const p = wps[i];
+		const b = wps[i + 1];
+		const la = Math.hypot(p.x - a.x, p.y - a.y);
+		const lb = Math.hypot(b.x - p.x, b.y - p.y);
+		if (la < 1e-6 || lb < 1e-6) {
+			out.push(p);
+			continue;
+		}
+		const u = { x: (p.x - a.x) / la, y: (p.y - a.y) / la };
+		const v = { x: (b.x - p.x) / lb, y: (b.y - p.y) / lb };
+		const turn = Math.acos(Math.max(-1, Math.min(1, u.x * v.x + u.y * v.y)));
+		if (turn < 2 * RAD) {
+			out.push(p);
+			continue;
+		}
+		let r = p.gs / (60 * Math.PI);
+		let tl = r * Math.tan(turn / 2);
+		const room = Math.min(la, lb) * 0.5;
+		if (tl > room) {
+			tl = room;
+			r = tl / Math.tan(turn / 2);
+		}
+		const side = Math.sign(u.x * v.y - u.y * v.x);
+		const tin = lerp(a, p, (la - tl) / la);
+		const tout = lerp(p, b, tl / lb);
+		const c = { x: tin.x - side * u.y * r, y: tin.y + side * u.x * r };
+		const a0 = Math.atan2(tin.y - c.y, tin.x - c.x);
+		const steps = Math.max(2, Math.ceil(turn / (5 * RAD)));
+		out.push(tin);
+		for (let k = 1; k < steps; k++) {
+			const f = k / steps;
+			const ang = a0 + side * turn * f;
+			out.push({ x: c.x + r * Math.cos(ang), y: c.y + r * Math.sin(ang), alt: tin.alt + (tout.alt - tin.alt) * f, gs: tin.gs + (tout.gs - tin.gs) * f });
+		}
+		out.push(tout);
+	}
+	out.push(wps[wps.length - 1]);
+	return out;
+}
+
 function makePath(wps: Waypoint[], speedScale = 1): Path {
-	const scaled = wps.map((w) => ({ ...w, gs: w.gs * speedScale }));
+	const scaled = fillet(wps).map((w) => ({ ...w, gs: w.gs * speedScale }));
 	const len: number[] = [];
 	const dur: number[] = [];
 	for (let i = 0; i < scaled.length - 1; i++) {
@@ -173,6 +225,9 @@ const OVERFLIERS: [string, string[]][] = [
 ];
 
 const GA_TYPES = ['C172/L', 'C152/L', 'P28A/L', 'DA40/L'];
+const TRANSIT_TYPES = ['C172/L', 'P28A/L', 'DA40/L', 'SR22/L', 'EC35/L', 'H145/L', 'R44/L'];
+const POINTS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+const toward = (hdg: number) => POINTS[Math.round(hdg / 45) % 8];
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const PHONETIC: Record<string, string> = {
 	A: 'Alfa', B: 'Bravo', C: 'Charlie', D: 'Delta', E: 'Echo', F: 'Foxtrot', G: 'Golf', H: 'Hotel',
@@ -282,14 +337,17 @@ function circuitPath(): Waypoint[] {
 	];
 }
 
-function overflightPath(r: Rand) {
+function overflightPath(r: Rand, busy: Set<number>) {
 	const hdg = int(r, 0, 359);
 	const dir = { x: Math.sin(hdg * RAD), y: -Math.cos(hdg * RAD) };
 	const off = (r() - 0.5) * 10;
 	const cx = -dir.y * off;
 	const cy = dir.x * off;
 	// RVSM semicircular rule: eastbound odd flight levels, westbound even.
-	const fl = hdg < 180 ? pick(r, [310, 330, 350, 370, 390]) : pick(r, [300, 320, 340, 360, 380]);
+	// The area controller keeps crossing traffic on different levels.
+	const levels = hdg < 180 ? [310, 330, 350, 370, 390, 410] : [300, 320, 340, 360, 380, 400];
+	const free = levels.filter((l) => !busy.has(l));
+	const fl = pick(r, free.length ? free : levels);
 	const gs = int(r, 430, 510);
 	const alt = fl * 100;
 	return [
@@ -299,7 +357,7 @@ function overflightPath(r: Rand) {
 }
 
 /** The dashed circuit, for the scope to draw exactly what the Cessna flies. */
-export const circuitOutline = () => circuitPath().map(toPx);
+export const circuitOutline = () => makePath(circuitPath()).wps.map(toPx);
 
 // --- The schedule --------------------------------------------------------------
 
@@ -330,6 +388,7 @@ export function createTraffic(seed: number) {
 
 	// The Cessna: one aircraft, lap after lap.
 	const reg = `OK${pick(r, [...LETTERS])}${pick(r, [...LETTERS])}${pick(r, [...LETTERS])}`;
+	used.add(reg);
 	const gaPath = circuitPath();
 	const profile = makePath(gaPath);
 	const lap = ARRIVAL_GAP * CIRCUIT_EVERY;
@@ -349,6 +408,13 @@ export function createTraffic(seed: number) {
 
 	let k = 0; // next landing index scheduled
 	let nextOvf = -400;
+	let nextVfr = -200;
+	const regFor = () => {
+		for (;;) {
+			const r3 = `OK${pick(r, [...LETTERS])}${pick(r, [...LETTERS])}${pick(r, [...LETTERS])}`;
+			if (!used.has(r3)) return used.add(r3), r3;
+		}
+	};
 
 	function schedule(until: number) {
 		while (k * ARRIVAL_GAP - 400 < until) {
@@ -400,9 +466,49 @@ export function createTraffic(seed: number) {
 			let cs = o[0] + flightId(r, true);
 			while (used.has(cs)) cs += pick(r, [...LETTERS]);
 			used.add(cs);
-			const op = makePath(overflightPath(r));
+			const busy = new Set(fleet.filter((f) => f.kind === 'ovf' && f.gone > nextOvf).map((f) => f.path.wps[0].alt / 100));
+			const op = makePath(overflightPath(r, busy));
 			fleet.push({ id: nextId++, kind: 'ovf', callsign: cs, type: pick(r, o[1]), path: op, appear: nextOvf, t0: nextOvf, gone: nextOvf + op.time });
-			nextOvf += int(r, 45, 110);
+			nextOvf += int(r, 30, 75);
+		}
+		// VFR transits through the zone, cleared not above a level under the arrivals.
+		while (nextVfr < until) {
+			const cs = regFor();
+			// Cross the runway axis only well out on the final (under the glide) or
+			// well past the departure end (under the climb-out), never near the field.
+			let hdg = 0;
+			let dir = { x: 0, y: 0 };
+			let cx = 0;
+			let cy = 0;
+			for (let tries = 0; tries < 50; tries++) {
+				hdg = int(r, 0, 359);
+				dir = { x: Math.sin(hdg * RAD), y: -Math.cos(hdg * RAD) };
+				const off = (r() < 0.5 ? -1 : 1) * (2.5 + r() * 2.5);
+				cx = -dir.y * off;
+				cy = dir.x * off;
+				const across = dir.x * L.x + dir.y * L.y;
+				if (Math.abs(across) < 0.35) continue; // too close to parallel with the runway
+				const k = -(cx * L.x + cy * L.y) / across;
+				const a = (cx + dir.x * k) * D.x + (cy + dir.y * k) * D.y;
+				if (a < -7.5 || a > 4.5) break;
+			}
+			const alt = 2000; // the zone's VFR level, a clear 1000 ft under the arrivals out there
+			const gs = int(r, 90, 125);
+			const type = pick(r, TRANSIT_TYPES);
+			const vp = makePath([
+				{ x: cx - dir.x * 8, y: cy - dir.y * 8, alt, gs },
+				{ x: cx + dir.x * 8, y: cy + dir.y * 8, alt, gs }
+			]);
+			const t0 = nextVfr;
+			fleet.push({ id: nextId++, kind: 'vfr', callsign: cs, type, path: vp, appear: t0, t0, gone: t0 + vp.time });
+			const say = `${spell(cs.slice(0, 1))} ${spell(cs.slice(-2))}`;
+			const from = toward((hdg + 180) % 360);
+			const to = toward(hdg);
+			radio.push(
+				{ t: t0 + 40, who: cs, text: `Praha Tower, ${cs.slice(0, 2)}-${cs.slice(2)}, ${type.split('/')[0]}, ${from} to ${to}, ${alt} feet, request zone transit` },
+				{ t: t0 + 48, who: 'TWR', text: `${say}, transit approved, not above ${alt} feet, QNH ${wx.qnh}, report leaving the zone` }
+			);
+			nextVfr += int(r, 140, 260);
 		}
 		radio.sort((x, y) => x.t - y.t);
 	}
@@ -413,29 +519,41 @@ export function createTraffic(seed: number) {
 		return rel < 0 ? { ...s, gs: 0, trend: 0 } : s; // lined up, holding
 	}
 
-	/** The picture at sim time t. */
-	function at(t: number): Target[] {
+	/**
+	 * The picture at sim time t, as a radar shows it: each target is where it was
+	 * when the antenna last swept its bearing, and moves only once per turn.
+	 * sweep is the antenna period in sim seconds; it points east at t = 0 and
+	 * turns clockwise.
+	 */
+	function at(t: number, sweep: number): Target[] {
+		const angleAt = (tt: number) => ((((tt % sweep) + sweep) % sweep) / sweep) * 360;
 		schedule(t + 60);
 		const out: Target[] = [];
 		for (let i = fleet.length - 1; i >= 0; i--) {
 			const ac = fleet[i];
-			if (t > ac.gone + HISTORY_S * HISTORY_DOTS) {
+			if (t > ac.gone + sweep * (HISTORY_DOTS + 1)) {
 				fleet.splice(i, 1);
 				continue;
 			}
-			if (t < ac.appear || t > ac.gone) continue;
-			const s = pos(ac, t);
+			if (t < ac.appear) continue;
+			const now = toPx(pos(ac, t));
+			const bearing = (Math.atan2(now.y - 200, now.x - 200) / RAD + 360) % 360;
+			const since = (((angleAt(t) - bearing) % 360) + 360) % 360;
+			const tp = t - (since / 360) * sweep; // when the beam last crossed it
+			if (tp < ac.appear || tp > ac.gone) continue;
+			const s = pos(ac, tp);
 			const p = toPx(s);
-			if (Math.hypot(p.x - 200, p.y - 200) > 200) continue; // off the scope
+			if (Math.hypot(p.x - 200, p.y - 200) > 196) continue; // off the scope
 			const trail: { x: number; y: number }[] = [];
-			const last = Math.floor(t / HISTORY_S) * HISTORY_S;
-			for (let j = 0; j < HISTORY_DOTS; j++) {
-				const th = last - j * HISTORY_S;
-				if (th < ac.appear || th >= t) continue;
+			for (let j = 1; j <= HISTORY_DOTS; j++) {
+				const th = tp - j * sweep;
+				if (th < ac.appear) break;
 				trail.push(toPx(pos(ac, th)));
 			}
+			// Trend over the last two turns, as a tracker would smooth it.
+			const climb = s.alt - pos(ac, tp - 2 * sweep).alt;
 			const lvl = String(Math.max(0, Math.round(s.alt / 100))).padStart(3, '0');
-			const arrow = s.trend > 0 ? '↑' : s.trend < 0 ? '↓' : ' ';
+			const arrow = tp - 2 * sweep < ac.appear ? ' ' : climb > 60 ? '↑' : climb < -60 ? '↓' : ' ';
 			const gs = String(Math.round(s.gs / 10)).padStart(2, '0');
 			out.push({
 				id: ac.id,
@@ -444,7 +562,8 @@ export function createTraffic(seed: number) {
 				line2: `${lvl}${arrow} ${gs} ${ac.type}`,
 				x: p.x,
 				y: p.y,
-				trail
+				trail,
+				age: since / 360
 			});
 		}
 		return out.sort((a, b) => a.id - b.id);

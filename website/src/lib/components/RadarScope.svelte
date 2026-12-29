@@ -12,15 +12,26 @@
 		type Transmission
 	} from '$lib/radar/traffic';
 
-	// Sim seconds per real second: a landing every 30 s, a circuit lap every 90 s.
-	const TIME_SCALE = 5;
+	// Sim seconds per real second: a landing a minute, a circuit lap every three.
+	const TIME_SCALE = 2.5;
+	// The antenna turns once every 3 s; targets are painted once per turn.
+	const SWEEP_REAL = 3;
+	const SWEEP = SWEEP_REAL * TIME_SCALE; // in sim seconds
 	// The server render and reduced motion show this moment of seed 1, the same on
 	// both sides of hydration. With motion on, the page then takes a fresh seed.
 	const SNAPSHOT_T = 285;
 
 	let sim = createTraffic(1);
 	let wx = $state(sim.wx);
-	let targets = $state<Target[]>(sim.at(SNAPSHOT_T));
+	let targets = $state<Target[]>(sim.at(SNAPSHOT_T, SWEEP));
+	let sweepDeg = $state(((SNAPSHOT_T % SWEEP) / SWEEP) * 360);
+	// The beam and its afterglow: thin slices fading behind the leading edge.
+	const GLOW = Array.from({ length: 28 }, (_, i) => {
+		const a0 = -i * 1.4 * (Math.PI / 180);
+		const a1 = -(i + 1) * 1.4 * (Math.PI / 180) - 0.004;
+		const p = (a: number) => `${(200 + 192 * Math.cos(a)).toFixed(2)} ${(200 + 192 * Math.sin(a)).toFixed(2)}`;
+		return { d: `M200 200 L${p(a0)} A192 192 0 0 0 ${p(a1)} Z`, o: 0.3 * (1 - i / 28) ** 1.8 };
+	});
 	let call = $state<Transmission | undefined>(sim.lastCall(SNAPSHOT_T));
 
 	const px = (a: number, c: number) => toPx(rwy(a, c));
@@ -39,6 +50,61 @@
 		.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
 		.join(' ');
 
+	// Data-block placement: each label takes the corner (NE, SE, NW, SW) that
+	// overlaps least with the labels, targets and runway already on the scope,
+	// and keeps its corner unless another is clearly better, so labels do not flap.
+	type Box = { x0: number; y0: number; x1: number; y1: number };
+	const corners = [
+		{ left: false, below: false },
+		{ left: false, below: true },
+		{ left: true, below: false },
+		{ left: true, below: true }
+	];
+	const sticky = new Map<number, number>();
+	const fixed: Box[] = [label24, label06].map((p) => ({ x0: p.x - 6, y0: p.y - 5, x1: p.x + 6, y1: p.y + 5 }));
+	for (let i = 0; i <= 8; i++) {
+		const p = { x: thr24.x + ((thr06.x - thr24.x) * i) / 8, y: thr24.y + ((thr06.y - thr24.y) * i) / 8 };
+		fixed.push({ x0: p.x - 2, y0: p.y - 2, x1: p.x + 2, y1: p.y + 2 });
+	}
+	const overlap = (a: Box, b: Box) =>
+		Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+	function labelBox(tg: Target, c: { left: boolean; below: boolean }): Box {
+		const w = Math.max(tg.callsign.length * 4.6, tg.line2.length * 3.8);
+		const x0 = c.left ? tg.x - 9 - w : tg.x + 9;
+		const y0 = c.below ? tg.y + 4 : tg.y - 19;
+		return { x0, y0, x1: x0 + w, y1: y0 + 17 };
+	}
+	function place(list: Target[]) {
+		const taken: Box[] = [...fixed, ...list.map((tg) => ({ x0: tg.x - 4, y0: tg.y - 4, x1: tg.x + 4, y1: tg.y + 4 }))];
+		const out = new Map<number, { left: boolean; below: boolean }>();
+		for (const tg of list) {
+			const score = (i: number) => {
+				const b = labelBox(tg, corners[i]);
+				let s = taken.reduce((acc, t) => acc + overlap(b, t), 0);
+				// stay inside the scope
+				for (const [x, y] of [[b.x0, b.y0], [b.x1, b.y0], [b.x0, b.y1], [b.x1, b.y1]]) {
+					if (Math.hypot(x - 200, y - 200) > 190) s += 60;
+				}
+				return s;
+			};
+			const prev = sticky.get(tg.id) ?? 0;
+			let best = prev;
+			let bestScore = score(prev) - 20;
+			for (let i = 0; i < corners.length; i++) {
+				const sc = score(i);
+				if (sc < bestScore) {
+					best = i;
+					bestScore = sc;
+				}
+			}
+			sticky.set(tg.id, best);
+			out.set(tg.id, corners[best]);
+			taken.push(labelBox(tg, corners[best]));
+		}
+		return out;
+	}
+	let placement = $derived(place(targets));
+
 	onMount(() => {
 		const q = window.matchMedia('(prefers-reduced-motion: reduce)');
 		let raf = 0;
@@ -50,7 +116,8 @@
 			const dt = last ? Math.min(0.25, (now - last) / 1000) : 0;
 			last = now;
 			t += dt * TIME_SCALE;
-			targets = sim.at(t);
+			targets = sim.at(t, SWEEP);
+			sweepDeg = ((t % SWEEP) / SWEEP) * 360;
 			const c = sim.lastCall(t);
 			if (c !== call) call = c;
 			raf = requestAnimationFrame(frame);
@@ -100,10 +167,6 @@
 				<stop offset="0%" stop-color="#0f2230" />
 				<stop offset="100%" stop-color="#060b10" />
 			</radialGradient>
-			<linearGradient id="sweep-grad" x1="0" y1="0" x2="1" y2="0">
-				<stop offset="0%" stop-color="#5ee0c1" stop-opacity="0" />
-				<stop offset="100%" stop-color="#5ee0c1" stop-opacity="0.38" />
-			</linearGradient>
 			<clipPath id="scope-clip"><circle cx="200" cy="200" r="192" /></clipPath>
 		</defs>
 
@@ -130,18 +193,19 @@
 			<text x={label06.x} y={label06.y} class="rwy-label" text-anchor="middle" dominant-baseline="middle">06</text>
 
 			<!-- The sweep: clockwise, like the real thing -->
-			<g class="sweep">
-				<path d="M200 200 L392 200 A192 192 0 0 0 366 104 Z" fill="url(#sweep-grad)" />
-				<line x1="200" y1="200" x2="392" y2="200" stroke="#5ee0c1" stroke-opacity="0.8" stroke-width="1.2" />
+			<g transform="rotate({sweepDeg.toFixed(2)} 200 200)">
+				{#each GLOW as g, i (i)}
+					<path d={g.d} fill="#5ee0c1" fill-opacity={g.o} />
+				{/each}
+				<line x1="200" y1="200" x2="392" y2="200" stroke="#7ff0d3" stroke-opacity="0.85" stroke-width="1.1" />
 			</g>
 
 			<!-- Traffic: history dots, the target, a leader line and its label -->
 			{#each targets as tg (tg.id)}
-				{@const left = tg.x > 290 || (tg.kind === 'dep' && tg.x > 150)}
-				{@const below = tg.kind === 'vfr' || tg.kind === 'dep'}
-				<g class="blip {tg.kind}">
+				{@const { left, below } = placement.get(tg.id) ?? corners[0]}
+				<g class="blip {tg.kind}" opacity={(1 - 0.45 * tg.age).toFixed(2)}>
 					{#each tg.trail as h, j (j)}
-						<circle class="hist" cx={h.x} cy={h.y} r="1.3" opacity={0.55 - j * 0.1} />
+						<circle class="hist" cx={h.x} cy={h.y} r="1.2" opacity={(0.6 - j * 0.09).toFixed(2)} />
 					{/each}
 					<g transform="translate({tg.x.toFixed(1)} {tg.y.toFixed(1)})">
 						{#if tg.kind === 'vfr'}
@@ -177,16 +241,6 @@
 		width: 100%;
 		height: auto;
 		filter: drop-shadow(0 0 30px rgba(94, 224, 193, 0.15));
-	}
-	.sweep {
-		transform-box: view-box;
-		transform-origin: 200px 200px;
-		animation: sweep 4s linear infinite;
-	}
-	@keyframes sweep {
-		to {
-			transform: rotate(360deg);
-		}
 	}
 	.rwy-label,
 	.ring-label {
