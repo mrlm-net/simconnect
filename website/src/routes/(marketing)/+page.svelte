@@ -1,27 +1,15 @@
 <script lang="ts">
 	import { base } from '$app/paths';
-	import { onMount } from 'svelte';
 	import Prism from 'prismjs';
 	import 'prismjs/components/prism-go';
 	import SeoHead from '$lib/components/seo/SeoHead.svelte';
 	import JsonLd from '$lib/components/seo/JsonLd.svelte';
 	import { siteConfig } from '$lib/config/site.js';
+	import RadarScope from '$lib/components/RadarScope.svelte';
 
 	let { data } = $props();
 
 	let copied = $state('');
-	// The radar's moving traffic is SMIL, which the global reduced-motion rule
-	// does not reach: leave it out for readers who asked for less motion.
-	let motion = $state(true);
-
-	onMount(() => {
-		const q = window.matchMedia('(prefers-reduced-motion: reduce)');
-		motion = !q.matches;
-		const on = (e: MediaQueryListEvent) => (motion = !e.matches);
-		q.addEventListener('change', on);
-		return () => q.removeEventListener('change', on);
-	});
-
 	const installCommand = 'go get github.com/mrlm-net/simconnect';
 	// From the repository root: the map is its own module, -C runs it from its folder.
 	const runMap = 'go run -C cmd/airport-map .';
@@ -226,7 +214,7 @@ mgr.Start()`;
 	<div class="relative mx-auto grid max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_1fr] [&>*]:min-w-0">
 		<div class="pb-6 lg:pb-16">
 			<div class="mb-6 flex flex-wrap gap-2">
-				<span class="hpill"><span class="live"></span>Go SDK for Microsoft Flight Simulator 2020 &amp; 2024</span>
+				<span class="hpill"><span class="live"></span>Go SDK for <a href="https://www.flightsimulator.com/" target="_blank" rel="noopener noreferrer" class="sim-link">Microsoft Flight Simulator</a> 2020 &amp; <a href="https://www.flightsimulator.com/microsoft-flight-simulator-2024/" target="_blank" rel="noopener noreferrer" class="sim-link">2024</a> · <a href="https://docs.flightsimulator.com/html/Programming_Tools/SimConnect/SimConnect_SDK.htm" target="_blank" rel="noopener noreferrer" class="sim-link">SimConnect</a></span>
 			</div>
 			<h1 class="mb-5 text-4xl leading-[1.05] font-semibold tracking-tight sm:text-6xl">
 				Build sim games<br />that feel <span class="glow-word">alive</span>.
@@ -254,81 +242,8 @@ mgr.Start()`;
 			</div>
 		</div>
 
-		<!-- The scope: a runway, a circuit, an arrival on final, a departure, an overflight -->
-		<div class="scope-wrap relative mx-auto w-full max-w-[520px] pb-10 lg:pb-16">
-			<svg class="scope" viewBox="0 0 400 400" role="img" aria-label="A radar scope: an arrival on final, a departure climbing out, a Cessna in the circuit and an overflight">
-				<defs>
-					<radialGradient id="scope-bg" cx="50%" cy="50%" r="50%">
-						<stop offset="0%" stop-color="#0f2230" />
-						<stop offset="100%" stop-color="#060b10" />
-					</radialGradient>
-					<linearGradient id="sweep-grad" x1="0" y1="0" x2="1" y2="0">
-						<stop offset="0%" stop-color="#5ee0c1" stop-opacity="0" />
-						<stop offset="100%" stop-color="#5ee0c1" stop-opacity="0.38" />
-					</linearGradient>
-					<clipPath id="scope-clip"><circle cx="200" cy="200" r="192" /></clipPath>
-				</defs>
-
-				<circle cx="200" cy="200" r="196" fill="url(#scope-bg)" stroke="#1f3b4b" stroke-width="2" />
-				<g clip-path="url(#scope-clip)">
-					<g class="rings" fill="none" stroke="#1d3a49" stroke-width="1">
-						<circle cx="200" cy="200" r="64" />
-						<circle cx="200" cy="200" r="128" />
-						<circle cx="200" cy="200" r="192" />
-						<path d="M200 4v392M4 200h392" stroke-dasharray="2 6" />
-					</g>
-
-					<!-- Runway 06/24 and the final for 24 -->
-					<g transform="rotate(-26 200 200)">
-						<line x1="262" y1="200" x2="392" y2="200" stroke="#2c5566" stroke-width="1" stroke-dasharray="6 5" />
-						<rect x="140" y="197" width="120" height="6" rx="1" fill="#9fb3c2" />
-						<path d="M110 200 v40 h180 v-40" fill="none" stroke="#2a4a5a" stroke-width="1" stroke-dasharray="3 4" />
-						<text x="268" y="194" fill="#6f8ea0" font-size="8" class="rwy-label">24</text>
-						<text x="122" y="194" fill="#6f8ea0" font-size="8" class="rwy-label">06</text>
-					</g>
-
-					<!-- The sweep -->
-					<g class="sweep">
-						<path d="M200 200 L392 200 A192 192 0 0 0 366 104 Z" fill="url(#sweep-grad)" />
-						<line x1="200" y1="200" x2="392" y2="200" stroke="#5ee0c1" stroke-opacity="0.8" stroke-width="1.2" />
-					</g>
-
-					<!-- Traffic -->
-					{#if motion}
-						<g class="blip arr">
-							<rect x="-3" y="-3" width="6" height="6" />
-							<text x="7" y="-6">CSA123</text>
-							<text x="7" y="3" class="sub">A320 · ILS 24</text>
-							<animateMotion dur="16s" repeatCount="indefinite" path="M372 116 L254 174 L170 215" keyPoints="0;0.7;1" keyTimes="0;0.8;1" calcMode="linear" />
-						</g>
-						<g class="blip dep">
-							<rect x="-3" y="-3" width="6" height="6" />
-							<text x="7" y="-6">RYR1527</text>
-							<text x="7" y="3" class="sub">B738 · climbing</text>
-							<animateMotion dur="14s" begin="-5s" repeatCount="indefinite" path="M254 174 L146 226 Q70 262 52 330 L40 400" calcMode="linear" />
-						</g>
-						<g class="blip vfr">
-							<circle r="3" />
-							<text x="7" y="-5">C172</text>
-							<text x="7" y="4" class="sub">circuit · 1000 ft</text>
-							<animateMotion dur="22s" repeatCount="indefinite" path="M117 189 L 278 111 L296 148 L135 226 Z" calcMode="linear" />
-						</g>
-						<g class="blip ovf">
-							<rect x="-2.5" y="-2.5" width="5" height="5" transform="rotate(45)" />
-							<text x="7" y="-5">FL370</text>
-							<animateMotion dur="30s" begin="-12s" repeatCount="indefinite" path="M-10 70 L410 150" calcMode="linear" />
-						</g>
-					{:else}
-						<g class="blip arr" transform="translate(300 151)"><rect x="-3" y="-3" width="6" height="6" /><text x="7" y="-6">CSA123</text><text x="7" y="3" class="sub">A320 · ILS 24</text></g>
-						<g class="blip dep" transform="translate(110 244)"><rect x="-3" y="-3" width="6" height="6" /><text x="7" y="-6">RYR1527</text><text x="7" y="3" class="sub">B738 · climbing</text></g>
-						<g class="blip vfr" transform="translate(220 140)"><circle r="3" /><text x="7" y="-5">C172</text><text x="7" y="4" class="sub">circuit · 1000 ft</text></g>
-						<g class="blip ovf" transform="translate(160 100)"><rect x="-2.5" y="-2.5" width="5" height="5" transform="rotate(45)" /><text x="7" y="-5">FL370</text></g>
-					{/if}
-				</g>
-				<circle cx="200" cy="200" r="2.5" fill="#5ee0c1" />
-			</svg>
-			<div class="scope-tag mono" aria-hidden="true">LKPR · RWY 24 · TWR</div>
-		</div>
+		<!-- The scope: LKPR tower, generated traffic -->
+		<RadarScope />
 	</div>
 
 	<!-- The frequency -->
@@ -701,72 +616,15 @@ mgr.Start()`;
 		transform: translateY(-1px);
 	}
 
-	/* --- The scope ------------------------------------------------------------ */
-	.scope {
-		display: block;
-		width: 100%;
-		height: auto;
-		filter: drop-shadow(0 0 30px rgba(94, 224, 193, 0.15));
+	.sim-link {
+		color: inherit;
+		text-decoration: underline;
+		text-decoration-color: rgba(94, 224, 193, 0.45);
+		text-underline-offset: 2px;
 	}
-	.sweep {
-		transform-box: view-box;
-		transform-origin: 200px 200px;
-		animation: sweep 5s linear infinite;
-	}
-	@keyframes sweep {
-		to {
-			transform: rotate(-360deg);
-		}
-	}
-	.rwy-label {
-		font-family: var(--font-mono);
-	}
-	.blip {
-		font-family: var(--font-mono);
-		font-size: 8.5px;
-	}
-	.blip text {
-		fill: #cfe9e0;
-	}
-	.blip text.sub {
-		fill: #6f9a8e;
-		font-size: 7px;
-	}
-	.blip rect,
-	.blip circle {
-		fill: #5ee0c1;
-	}
-	.blip.dep rect {
-		fill: #9db6cc;
-	}
-	.blip.vfr circle {
-		fill: #f0c36d;
-	}
-	.blip.vfr text {
-		fill: #f3dcaa;
-	}
-	.blip.ovf rect {
-		fill: #7b8fa1;
-	}
-	.blip.ovf text {
-		fill: #8fa3b5;
-	}
-	.scope-tag {
-		position: absolute;
-		right: 4%;
-		bottom: calc(2.5rem + 2%);
-		padding: 0.2rem 0.5rem;
-		border: 1px solid #1f3b4b;
-		border-radius: 4px;
-		background: rgba(6, 11, 16, 0.85);
-		color: #6f9a8e;
-		font-size: 0.68rem;
-		letter-spacing: 0.06em;
-	}
-	@media (min-width: 1024px) {
-		.scope-tag {
-			bottom: calc(4rem + 2%);
-		}
+	.sim-link:hover {
+		color: #e8eef5;
+		text-decoration-color: #5ee0c1;
 	}
 
 	/* --- The frequency ticker ---------------------------------------------------- */
