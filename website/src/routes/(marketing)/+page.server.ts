@@ -1,4 +1,5 @@
 import type { PageServerLoad } from './$types.js';
+import { JOURNAL_FEED, parseJournal, type JournalArticle } from '$lib/dbs/journal.js';
 
 interface GitHubRelease {
 	tag_name: string;
@@ -61,5 +62,14 @@ export const load: PageServerLoad = async ({ fetch }) => {
 		// Build continues without milestone data
 	}
 
-	return { release, milestone };
+	// The DreamBuiltSim journal panel: without the feed it shows no articles.
+	let journal: JournalArticle[] = [];
+	try {
+		const res = await fetch(JOURNAL_FEED, { headers: { Accept: 'application/rss+xml' } });
+		if (res.ok) journal = parseJournal(await res.text());
+	} catch {
+		// Build continues without the journal's articles
+	}
+
+	return { release, milestone, journal };
 };

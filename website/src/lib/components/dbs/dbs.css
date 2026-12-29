@@ -1,0 +1,57 @@
+/* DreamBuiltSim house style, for the panels that present the studio's work.
+   Values from dreambuiltsim.com's app.css: cream and ink, Oswald and Poppins. */
+.dbs {
+	--dbs-ink: #070707;
+	--dbs-cream: #f4f3ed;
+	--dbs-fg: #57544d;
+	--dbs-label: #66635b;
+	--dbs-rule: rgb(7 7 7 / 0.12);
+	--dbs-title: 'DBS Oswald', 'Oswald', 'Arial Narrow', sans-serif;
+	--dbs-text: 'DBS Poppins', 'Poppins', system-ui, sans-serif;
+	font-family: var(--dbs-text);
+}
+.dbs-title {
+	font-family: var(--dbs-title);
+	font-weight: 500;
+	text-transform: uppercase;
+	letter-spacing: 0.01em;
+	line-height: 1.05;
+	text-wrap: balance;
+}
+.dbs-label {
+	font-family: var(--dbs-text);
+	font-size: 11px;
+	font-weight: 500;
+	text-transform: uppercase;
+	letter-spacing: 0.2em;
+	line-height: 1.4;
+}
+.dbs-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.6rem;
+	height: 48px;
+	padding: 0 1.4rem;
+	font-family: var(--dbs-text);
+	font-size: 12px;
+	font-weight: 500;
+	text-transform: uppercase;
+	letter-spacing: 0.14em;
+	border: 1px solid currentColor;
+	transition:
+		background-color 0.15s,
+		color 0.15s;
+}
+.dbs-btn-solid {
+	background: var(--dbs-btn-bg, var(--dbs-ink));
+	border-color: var(--dbs-btn-bg, var(--dbs-ink));
+	color: var(--dbs-btn-fg, #fff);
+}
+.dbs-btn-solid:hover {
+	background: transparent;
+	color: var(--dbs-btn-bg, var(--dbs-ink));
+}
+.dbs-btn:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: 3px;
+}

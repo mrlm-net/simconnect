@@ -6,6 +6,11 @@
 	import JsonLd from '$lib/components/seo/JsonLd.svelte';
 	import { siteConfig } from '$lib/config/site.js';
 	import RadarScope from '$lib/components/RadarScope.svelte';
+	import DbsFonts from '$lib/components/dbs/DbsFonts.svelte';
+	import JournalPanel from '$lib/components/dbs/JournalPanel.svelte';
+	import RigShowcase from '$lib/components/dbs/RigShowcase.svelte';
+	import MyCrewHero from '$lib/components/dbs/MyCrewHero.svelte';
+	import { JOURNAL_URL } from '$lib/dbs/journal.js';
 
 	let { data } = $props();
 
@@ -130,15 +135,6 @@ mgr.Start()`;
 		['ATC', 'squawk 4521']
 	];
 
-	// From dreambuiltsim.com ("Meet the rig").
-	const rigPanel = ['BATTERY', 'BEACON', 'NAV', 'STROBE', 'FUEL PUMP'];
-	const rigSpec = [
-		['Aircraft', 'Cessna 172, glass cockpit'],
-		['Controls', 'MOZA yoke, WINWING Orion pedals'],
-		['Displays', 'three ASUS monitors, two touchscreens'],
-		['Instructor', 'tablet panel on simconnect']
-	];
-
 	const features = [
 		{ title: 'Zero dependencies', description: 'Standard library only. Nothing to audit or update.' },
 		{ title: 'Fully typed', description: 'Dedicated structs, enums and typed constants throughout.' },
@@ -149,10 +145,30 @@ mgr.Start()`;
 	];
 
 	const quickLinks = [
-		{ title: 'Build games', description: 'The guides: ATC, VFR, scoring, traffic, films, rigs.', href: `${base}/docs/games` },
-		{ title: 'Getting started', description: 'Install, connect and read your first SimVar.', href: `${base}/docs/getting-started` },
-		{ title: 'Airport map', description: 'The main example: layout, traffic, approach and tower.', href: `${base}/docs/examples` },
-		{ title: 'Traffic overview', description: 'The engine behind a living airport, page by page.', href: `${base}/docs/traffic-overview` }
+		{
+			title: 'Build games',
+			description: 'Pick the game you want to make; each guide says which packages do the simulator side.',
+			points: ['ATC: staffed stations, clearances, a scored tower game', 'VFR circuits, landing challenges, touchdown metrics', 'Scoring, logbooks, replays and ghosts', 'Films, spotting and instructor-panel rigs'],
+			href: `${base}/docs/games`
+		},
+		{
+			title: 'Getting started',
+			description: 'From go get to a live value out of the simulator, in one page.',
+			points: ['Install, and find SimConnect.dll', 'Connect and disconnect cleanly', 'Define data and read your first SimVar', 'Let the Manager reconnect for you'],
+			href: `${base}/docs/getting-started`
+		},
+		{
+			title: 'Airport map',
+			description: 'The main example: a browser map of a live airport, driving real traffic in MSFS.',
+			points: ['The airport’s own layout and taxi routes', 'Departures, arrivals and overflights', 'Approach and tower, with radio', 'Run it: open the map at ?icao=LKPR'],
+			href: `${base}/docs/examples`
+		},
+		{
+			title: 'Traffic overview',
+			description: 'The engine behind a living airport, in reading order.',
+			points: ['The World: options, hooks, HTTP API', 'Timetables, spawns and turnarounds', 'Taxi, separation and go-arounds', 'Emergencies, radio and phraseology'],
+			href: `${base}/docs/traffic-overview`
+		}
 	];
 </script>
 
@@ -208,6 +224,8 @@ mgr.Start()`;
 	</div>
 {/snippet}
 
+<DbsFonts />
+
 <!-- Hero: night ops -->
 <section class="hero relative overflow-hidden px-6 pt-14 pb-0 sm:pt-20">
 	<div class="grid-bg" aria-hidden="true"></div>
@@ -259,6 +277,9 @@ mgr.Start()`;
 		</div>
 	</div>
 </section>
+
+<!-- DreamBuiltSim: the Hangar Journal -->
+<JournalPanel articles={data.journal} url={JOURNAL_URL} />
 
 <!-- What will you build? -->
 <section class="px-6 py-20" aria-labelledby="games-heading">
@@ -315,52 +336,7 @@ mgr.Start()`;
 </section>
 
 <!-- Showcase: the DreamBuiltSim rig -->
-<section class="px-6 py-20" style="border-top: 1px solid var(--border);" aria-labelledby="showcase-heading">
-	<div class="mx-auto max-w-6xl">
-		<div class="rig card overflow-hidden">
-			<div class="grid lg:grid-cols-[1.1fr_1fr] [&>*]:min-w-0">
-				<div class="p-8 sm:p-10">
-					<p class="eyebrow mb-3">Built with simconnect</p>
-					<h2 id="showcase-heading" class="mb-4 text-2xl font-semibold tracking-tight sm:text-4xl" style="color: var(--text);">
-						A Cessna 172 cockpit rig in Prague
-					</h2>
-					<p class="mb-6 max-w-xl text-sm leading-relaxed sm:text-base" style="color: var(--text-2);">
-						The DreamBuiltSim rig is a glass-cockpit Cessna 172 simulator on Microsoft Flight Simulator, with a tablet instructor panel served from the sim PC and built on this SDK. Rent it in Prague, bring it to an event, or have one built.
-					</p>
-					<dl class="mb-8 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-						{#each rigSpec as [k, v] (k)}
-							<div>
-								<dt class="eyebrow">{k}</dt>
-								<dd style="color: var(--text);">{v}</dd>
-							</div>
-						{/each}
-					</dl>
-					<div class="flex flex-wrap gap-3">
-						<a href="{base}/docs/showcase" class="btn btn-primary">Read the showcase {@render arrow()}</a>
-						<a href={siteConfig.maker.url} target="_blank" rel="noopener noreferrer" class="btn">dreambuiltsim.com {@render external()}</a>
-					</div>
-				</div>
-				<div class="panel flex flex-col justify-center gap-6 p-8 sm:p-10" aria-hidden="true">
-					<div class="panel-label mono">SWITCH PANEL</div>
-					<div class="grid grid-cols-3 gap-3 sm:grid-cols-5">
-						{#each rigPanel as name, i (name)}
-							<div class="annun" style="animation-delay: {i * 0.6}s;">
-								<span class="lamp"></span>
-								<span class="mono">{name}</span>
-							</div>
-						{/each}
-					</div>
-					<div class="pfd">
-						<div class="horizon"></div>
-						<div class="pfd-mark"></div>
-						<div class="pfd-tape left mono">90<br /><span>KT</span></div>
-						<div class="pfd-tape right mono">1000<br /><span>FT</span></div>
-					</div>
-				</div>
-			</div>
-		</div>
-	</div>
-</section>
+<RigShowcase makerUrl={siteConfig.maker.url} />
 
 <!-- Code -->
 <section class="px-6 py-20" style="border-top: 1px solid var(--border);" aria-labelledby="code-heading">
@@ -413,8 +389,9 @@ mgr.Start()`;
 		<p class="eyebrow mb-3">Ecosystem</p>
 		<h2 id="ecosystem-heading" class="mb-3 text-2xl font-semibold tracking-tight sm:text-3xl" style="color: var(--text);">Built on the same SDK</h2>
 		<p class="mb-10 max-w-2xl text-sm leading-relaxed sm:text-base" style="color: var(--text-2);">
-			More tools built on the same SDK, for AI-assisted development and terminal workflows.
+			The apps and games of DreamBuiltSim, the studio that makes this SDK, and the open tools for AI-assisted development and the terminal.
 		</p>
+		<MyCrewHero makerUrl={siteConfig.maker.url} />
 		<div class="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
 			<div class="card flex flex-col p-6">
 				<div class="mb-3 flex flex-wrap items-center gap-3">
@@ -473,12 +450,17 @@ mgr.Start()`;
 		<h2 id="quick-links-heading" class="mb-10 text-2xl font-semibold tracking-tight sm:text-3xl" style="color: var(--text);">Where to start</h2>
 		<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 			{#each quickLinks as d (d.href)}
-				<a href={d.href} class="card group block p-5">
+				<a href={d.href} class="card group flex flex-col p-5">
 					<div class="mb-2 flex items-center justify-between text-sm font-semibold" style="color: var(--text);">
 						{d.title}
 						<span class="go" style="color: var(--text-3);">{@render arrow()}</span>
 					</div>
-					<p class="text-sm leading-relaxed" style="color: var(--text-2);">{d.description}</p>
+					<p class="mb-4 text-sm leading-relaxed lg:min-h-[4.6rem]" style="color: var(--text-2);">{d.description}</p>
+					<ul class="points">
+						{#each d.points as pt (pt)}
+							<li>{pt}</li>
+						{/each}
+					</ul>
 				</a>
 			{/each}
 		</div>
@@ -722,131 +704,26 @@ mgr.Start()`;
 	}
 
 	/* --- The rig panel ---------------------------------------------------------------- */
-	.panel {
-		background:
-			radial-gradient(ellipse 70% 60% at 50% 30%, rgba(94, 224, 193, 0.08), transparent 70%),
-			#0b1015;
-		border-left: 1px solid var(--border);
+	.points {
+		padding-top: 0.85rem;
+		border-top: 1px solid var(--border);
+		font-size: 0.8rem;
+		line-height: 1.5;
+		color: var(--text-3);
 	}
-	.panel-label {
-		color: #5d7385;
-		font-size: 0.68rem;
-		letter-spacing: 0.12em;
-	}
-	.annun {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 0.45rem;
-		padding: 0.7rem 0.3rem;
-		border: 1px solid #1f2b36;
-		border-radius: 6px;
-		background: #10171e;
-		color: #7d8fa0;
-		font-size: 0.6rem;
-		letter-spacing: 0.06em;
-		text-align: center;
-		animation: annun 6s infinite;
-	}
-	.annun .lamp {
-		width: 10px;
-		height: 10px;
-		border-radius: 50%;
-		background: #2a3540;
-		animation: lamp 6s infinite;
-		animation-delay: inherit;
-	}
-	@keyframes lamp {
-		0%,
-		15% {
-			background: #2a3540;
-			box-shadow: none;
-		}
-		20%,
-		90% {
-			background: #5ee0c1;
-			box-shadow: 0 0 10px rgba(94, 224, 193, 0.8);
-		}
-		100% {
-			background: #2a3540;
-			box-shadow: none;
-		}
-	}
-	@keyframes annun {
-		0%,
-		15% {
-			color: #7d8fa0;
-		}
-		20%,
-		90% {
-			color: #d6f5ec;
-		}
-		100% {
-			color: #7d8fa0;
-		}
-	}
-	.pfd {
+	.points li {
 		position: relative;
-		height: 150px;
-		overflow: hidden;
-		border: 1px solid #1f2b36;
-		border-radius: 8px;
-		background: linear-gradient(#2f6fa8 0%, #5d97c8 49.5%, #fff 49.5%, #fff 50.5%, #8a5a2b 50.5%, #6b4320 100%);
+		padding-left: 0.9rem;
 	}
-	.horizon {
+	.points li + li {
+		margin-top: 0.35rem;
+	}
+	.points li::before {
+		content: '›';
 		position: absolute;
-		inset: -40%;
-		background: linear-gradient(#2f6fa8 0%, #5d97c8 49.6%, #f5f5f5 49.6%, #f5f5f5 50.4%, #8a5a2b 50.4%, #6b4320 100%);
-		animation: bank 9s ease-in-out infinite;
+		left: 0;
+		color: var(--brand);
 	}
-	@keyframes bank {
-		0%,
-		100% {
-			transform: rotate(0deg) translateY(0);
-		}
-		30% {
-			transform: rotate(-12deg) translateY(4px);
-		}
-		60% {
-			transform: rotate(8deg) translateY(-3px);
-		}
-	}
-	.pfd-mark {
-		position: absolute;
-		top: 50%;
-		left: 50%;
-		width: 90px;
-		height: 4px;
-		margin: -2px 0 0 -45px;
-		background: #f0c36d;
-		box-shadow:
-			0 0 0 1px #000,
-			0 0 8px rgba(240, 195, 109, 0.6);
-	}
-	.pfd-tape {
-		position: absolute;
-		top: 50%;
-		transform: translateY(-50%);
-		padding: 0.25rem 0.45rem;
-		border: 1px solid rgba(255, 255, 255, 0.5);
-		background: rgba(0, 0, 0, 0.55);
-		color: #f2f6fa;
-		font-size: 0.75rem;
-		line-height: 1.15;
-		text-align: center;
-	}
-	.pfd-tape span {
-		color: #9fb3c2;
-		font-size: 0.55rem;
-	}
-	.pfd-tape.left {
-		left: 8px;
-	}
-	.pfd-tape.right {
-		right: 8px;
-	}
-
-	/* --- Commands and code --------------------------------------------------------------- */
 	.cmd {
 		display: flex;
 		align-items: center;
