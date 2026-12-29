@@ -91,6 +91,27 @@ func readNow[T any](onLoop bool, ctl any, method string, ask func() T) (v T, fre
 	return v, fresh, known
 }
 
+// snapshotFresh reports whether ctl's reads that take no arguments answer
+// from a fresh snapshot, not over the link: always in process; over a
+// link with a snapshot taken and no command on its way to it.
+func snapshotFresh(ctl any) bool {
+	var c *wireClient
+	var t string
+	switch r := ctl.(type) {
+	case *remoteDep:
+		c, t = r.c, r.t
+	case *remoteArr:
+		c, t = r.c, r.t
+	}
+	if c == nil {
+		return true
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, ok := c.cache[t]
+	return ok && c.inflight[t] == 0
+}
+
 // commanding marks a command to target on its way: its snapshot dropped
 // until the reply; done ends it.
 func (c *wireClient) commanding(target, method string) (done func()) {
