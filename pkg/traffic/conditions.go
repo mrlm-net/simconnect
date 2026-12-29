@@ -44,6 +44,12 @@ type ApproachConditions struct {
 	CeilingFt   float64       `json:"ceilingFt"`
 	HeadwindKts float64       `json:"headwindKts"` // on final; negative: tailwind
 	Surface     RunwaySurface `json:"surface"`
+	// LVPDeclared: the low visibility procedures are the aerodrome's
+	// declaration (weather operations: LVPTracker, CAAP 44), not the
+	// LVPVisibilityM and LVPCeilingFt thresholds; LVPInForce then says
+	// whether they are in force. False: the thresholds, as before.
+	LVPDeclared bool `json:"lvpDeclared,omitempty"`
+	LVPInForce  bool `json:"lvpInForce,omitempty"`
 }
 
 // Thresholds: low visibility procedures below LVPVisibilityM (an RVR of
@@ -80,8 +86,12 @@ func ConditionsFrom(w nav.Weather, runwayHeadingTrue float64) ApproachConditions
 	return c
 }
 
-// LowVisibility reports low visibility procedures.
+// LowVisibility reports low visibility procedures: as declared
+// (LVPDeclared), else below the thresholds.
 func (c ApproachConditions) LowVisibility() bool {
+	if c.LVPDeclared {
+		return c.LVPInForce
+	}
 	return c.VisibilityM > 0 && c.VisibilityM < LVPVisibilityM || c.CeilingFt > 0 && c.CeilingFt < LVPCeilingFt
 }
 

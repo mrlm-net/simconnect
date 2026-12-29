@@ -125,16 +125,18 @@ func entryChoices(g *airport.Graph, icao, rwy, model string, p airport.LatLon, s
 	return groups
 }
 
-// surface is the runway surface by the weather at the user aircraft
-// (SimConnect reports no other); dry when unknown.
-func (cc *controlCenter) surface() traffic.RunwaySurface {
-	if cc.weather == nil {
-		return traffic.RunwayDry
+// surface is the runway surface of runway end rwy at icao by the weather
+// at the user aircraft (SimConnect reports no other), the weather
+// operations' state of it when set; dry when unknown.
+func (cc *controlCenter) surface(icao, rwy string) traffic.RunwaySurface {
+	var c traffic.ApproachConditions
+	if cc.weather != nil {
+		if wx := cc.weather(); wx != nil {
+			c = traffic.ConditionsFrom(*wx, 0)
+		}
 	}
-	if wx := cc.weather(); wx != nil {
-		return traffic.ConditionsFrom(*wx, 0).Surface
-	}
-	return traffic.RunwayDry
+	cc.wxops().apply(icao, rwy, &c)
+	return c.Surface
 }
 
 func distTo(g *airport.Graph, e airport.RunwayEntry, p airport.LatLon) float64 {
@@ -186,7 +188,7 @@ func (it *controlled) offerEntry() {
 	if !offersIntersection(v.Model, queue) {
 		return
 	}
-	for _, grp := range entryChoices(it.graph, it.ICAO, v.Runway, v.Model, v.Position, it.cc.surface()) {
+	for _, grp := range entryChoices(it.graph, it.ICAO, v.Runway, v.Model, v.Position, it.cc.surface(it.ICAO, v.Runway)) {
 		busy := it.cc.entryQueue(it.ICAO, v.Runway, it, func(entry string) bool {
 			return slices.ContainsFunc(grp, func(e airport.RunwayEntry) bool { return strings.EqualFold(e.Taxiway, entry) })
 		})
@@ -281,7 +283,14 @@ func (cc *controlCenter) runwayQueue(icao, runway string) int {
 // lowVisibility reports low visibility procedures on runway end rwy of g in
 // the weather now: departures hold at its ILS hold-shorts
 // (airport.RouteOptions.LowVisibility).
+//
+// With weather operations (weatherops.go) the aerodrome's LVP phase: from
+// the preparation on, the ILS sensitive area cleared of all traffic (GCAA
+// CAAP 44 §8.4).
 func (cc *controlCenter) lowVisibility(g *airport.Graph, rwy string) bool {
+	if p, ok := cc.wxops().phase(g.Layout.ICAO); ok {
+		return p >= traffic.LVPPreparing
+	}
 	if cc.weather == nil {
 		return false
 	}

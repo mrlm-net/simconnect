@@ -264,6 +264,12 @@ func (q *sequences) absorb(now time.Time, icao string, seq []traffic.SequenceEnt
 		if it.tcasRA.Load() {
 			continue
 		}
+		// Round a storm cell (weatherops.go): its way round is its route; a
+		// dog-leg, hold or direct would take it off it. Sequenced again once
+		// clear of weather.
+		if q.cc.wxops().deviating(e.Callsign) {
+			continue
+		}
 		// A crew diverting (#1411) flies it on a staffed station too: the
 		// crew's decision, not a controller's. It stays the staffed tower's
 		// after its go-around until the player hands it over, and skipped
@@ -1216,7 +1222,7 @@ func (q *sequences) tick(now time.Time) {
 		if wx != nil {
 			if g, err := q.cc.graph(k.icao); err == nil {
 				if _, end, ok := g.Layout.RunwayEnd(k.rwy); ok {
-					c := traffic.ConditionsFrom(*wx, end.Heading)
+					c := q.cc.conditionsAt(k.icao, end, *wx)
 					s.SetConditions(c)
 					// Logged when what matters for spacing changes.
 					q.mu.Lock()
@@ -1569,6 +1575,16 @@ func (q *sequences) shortcut(now time.Time, it *controlled, e traffic.SequenceEn
 	}
 	if q.trafficNear(e.Callsign) {
 		return // cutting across with traffic close by (live, OKGOZ direct PR517 2.6 NM from EZY131 at its level)
+	}
+	// Round a storm cell, or one within deciding distance: kept on the way
+	// round it, not cut across it (weatherops.go).
+	if x := q.cc.wxops(); x.active() {
+		it.mu.Lock()
+		p := it.view.Position
+		it.mu.Unlock()
+		if x.deviating(e.Callsign) || p != (airport.LatLon{}) && x.near(p, traffic.WxDecideNM) {
+			return
+		}
 	}
 	if who := q.mergingAhead(e, seq); who != "" {
 		// One ahead of it in the sequence joins its route further on, close

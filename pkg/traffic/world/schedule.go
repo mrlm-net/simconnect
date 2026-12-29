@@ -222,7 +222,7 @@ func (s *scheduler) conditions(icao string) (traffic.ApproachConditions, bool) {
 	if !ok {
 		return traffic.ApproachConditions{}, false
 	}
-	return traffic.ConditionsFrom(*wx, end.Heading), true
+	return s.cc.conditionsAt(icao, end, *wx), true
 }
 
 // source is the schedule of an hour for the managed airports; the seed per

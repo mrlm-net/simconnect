@@ -118,6 +118,9 @@ func (st *state) atisService(icao string) (*nav.ATISService, bool) {
 	lim := airport.LimitsFor(l, procs)
 	// The limits now at every update, as the traffic chooses by them.
 	opts = append(opts, nav.ATISWithLimits(func() nav.RunwayLimits { return st.runwayLimits(l, lim) }))
+	// The weather operations' RVR, runway surface and LVP (weatherops.go):
+	// none set, nothing.
+	opts = append(opts, nav.ATISWithOps(func() nav.ATISOps { return st.core.wxOps().atisOps(icao) }))
 	svc := nav.NewATISService(l.Name, l, st.runwayLimits(l, lim), int(lim.TransitionAltitudeFt), opts...)
 	st.atis[icao] = svc
 	return svc, true

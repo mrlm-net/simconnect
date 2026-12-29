@@ -94,6 +94,7 @@ type arrivalCtl interface {
 	ClimbExpedited(fromFt, altFt, throughFt, kts float64) error
 	DirectTo(p airport.LatLon) (string, traffic.Vector, error)
 	DirectToFix(name string) (string, error)
+	DeviateVia(via []airport.LatLon, rejoin string) error
 	FlyHeading(trueDeg float64) (traffic.Vector, error)
 	FlyHeadingTurn(trueDeg float64, turn string) (traffic.Vector, error)
 	FixesAhead() []string

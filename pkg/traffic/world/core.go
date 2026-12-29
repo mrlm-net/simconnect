@@ -83,6 +83,9 @@ type core struct {
 	// runwaysClosed: runways closed by the host (closures.go), made once.
 	runwaysClosed *closures
 	closedOnce    sync.Once
+	// wx: the weather operations (weatherops.go), made once.
+	wx     *wxOps
+	wxOnce sync.Once
 	// vehicleSw: the ground vehicles by kind on or off (vehicles.go).
 	vehicleSw    *vehicleSwitches
 	vehiclesOnce sync.Once

@@ -627,6 +627,7 @@ func (w *conflictWatch) tick(now time.Time, aircraft []traffic.TrackedAircraft) 
 		return heldFlight{}, false
 	})
 	w.crewRequests(now, aircraft, opts) // after the look: a crew in a conflict is told "unable"
+	w.weatherDeviations(now, aircraft, opts)
 }
 
 // isStopped reports cs told to stop its climb or descent for traffic and

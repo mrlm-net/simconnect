@@ -377,6 +377,9 @@ func (w *conflictWatch) crewRequests(now time.Time, aircraft []traffic.TrackedAi
 		if it == nil || it.dep == nil || it.gates.Load() || it.tcasRA.Load() {
 			continue // flying an RA, it asks once clear of conflict
 		}
+		if w.s.cc.wxops().deviating(a.Tail) {
+			continue // round a storm cell (weatherops.go)
+		}
 		it.mu.Lock()
 		radar, id, fixes := it.atc == traffic.PosDeparture, it.objectID, it.fixes
 		it.mu.Unlock()
@@ -395,7 +398,9 @@ func (w *conflictWatch) crewRequests(now time.Time, aircraft []traffic.TrackedAi
 		for i := len(ahead) - 1; i >= 1; i-- { // the furthest, past the next
 			// Worth asking for: it saves a real part of the way (#670).
 			along, d := traffic.AlongTo(a.Position, it.dep.ClimbRoute(a.Position), ahead[i].LatLon)
-			if d >= crewDirectMinNM && d <= crewDirectMaxNM && traffic.DirectWorthIt(along, d) {
+			// Not across a storm cell (weatherops.go).
+			if d >= crewDirectMinNM && d <= crewDirectMaxNM && traffic.DirectWorthIt(along, d) &&
+				w.s.cc.wxPathClear(it.ICAO, []airport.LatLon{a.Position, ahead[i].LatLon}) {
 				fix = &ahead[i]
 				break
 			}
@@ -481,7 +486,7 @@ func (it *controlled) crewEntry() string {
 	if it.dep == nil || it.view.Entry != "" || traffic.RandomFloat64() >= crewIntersectionShare(it.view.Model) {
 		return ""
 	}
-	return firstEntry(it.graph, it.ICAO, it.view.Runway, it.view.Model, it.view.Position, it.cc.surface())
+	return firstEntry(it.graph, it.ICAO, it.view.Runway, it.view.Model, it.view.Position, it.cc.surface(it.ICAO, it.view.Runway))
 }
 
 // grantEntry answers the crew's intersection request before the taxi

@@ -52,7 +52,7 @@ It reads these SimVars of the user aircraft (`SIMCONNECT_OBJECT_ID_USER`):
 
 **Limitation:** SimConnect gives the ambient weather where the user aircraft is, not per airport. That is the airport's weather while the user is on the ground there or close by, which is the case when the airport is the world centre around the user; for other airports it is only an approximation. Gusts, ceiling and dewpoint have no SimVar: the reader leaves `GustKts` and `CeilingFt` at 0 and `DewpointC` NaN, and the ATIS leaves them out. Set them yourself (or build the whole `Weather` with `StaticWeather`) when you have them from elsewhere. `Weather.Variable` marks a variable wind (a METAR's VRB): no runway gets a head- or crosswind from it (`Components` returns 0, 0) and the ATIS says "wind variable". `Stop` ends a subscription, `Last` returns the latest weather read, and `Reset` registers the definition again after a reconnect.
 
-The same `Weather` sets the spacing on final: `traffic.ConditionsFrom(weather, runwayHeadingTrue)` turns it into approach conditions (low visibility, runway surface, headwind), see [Weather on final](traffic-separation.md#weather-on-final).
+The same `Weather` sets the spacing on final: `traffic.ConditionsFrom(weather, runwayHeadingTrue)` turns it into approach conditions (low visibility, runway surface, headwind), see [Weather on final](traffic-separation.md#weather-on-final). For declared low visibility procedures, runway condition codes and storm cells the crews deviate round, see [Weather Operations](traffic-weather.md); `nav.ATISWithOps` puts them on the ATIS.
 
 ## Runway in use
 

@@ -33,6 +33,48 @@ type ATIS struct {
 	// reports, in the facility data convention of airport.Procedures.MagVar:
 	// magnetic = true + MagVar (LKPR: 356). 0 reports the wind true.
 	MagVar float64
+	// Ops is what the airport's weather operations add (ATISWithOps): none,
+	// the broadcast as without them.
+	Ops ATISOps
+}
+
+// ATISOps is what an airport's weather operations put on its ATIS: the
+// runway's surface (UK CAA CAP 493 Section 2 Chapter 7 §2.1: "reported on
+// the ATIS"), the RVR and the low visibility procedures in force. A
+// change of LVP or of the runway's condition is a new information.
+type ATISOps struct {
+	LVP bool `json:"lvp,omitempty"`
+	// RVR by runway end, in metres.
+	RVR []ATISRVR `json:"rvr,omitempty"`
+	// Runway: the surface of the runways in use, in the direction of use.
+	Runway []ATISRunwayCondition `json:"runway,omitempty"`
+}
+
+// ATISRVR is a runway's RVR.
+type ATISRVR struct {
+	Runway string  `json:"runway"`
+	M      float64 `json:"m"`
+}
+
+// ATISRunwayCondition is a runway's surface as broadcast: "runway 24
+// condition code 5 5 2, wet, wet, standing water, braking action medium to
+// poor".
+type ATISRunwayCondition struct {
+	Runway string `json:"runway"`
+	Codes  [3]int `json:"codes"`
+	// Surface: each third's surface as said, one when all three are alike
+	// ("wet"; "wet, wet, standing water").
+	Surface string `json:"surface,omitempty"`
+	Braking string `json:"braking,omitempty"` // "" none (dry)
+}
+
+// key is what makes a new information.
+func (o ATISOps) key() string {
+	s := strconv.FormatBool(o.LVP)
+	for _, r := range o.Runway {
+		s += "|" + r.Runway + strconv.Itoa(r.Codes[0]) + strconv.Itoa(r.Codes[1]) + strconv.Itoa(r.Codes[2]) + r.Surface + r.Braking
+	}
+	return s
 }
 
 // NewATIS assembles a broadcast: QNH is Weather.QNHhPa rounded down, the
@@ -145,6 +187,21 @@ func (a ATIS) render(spoken bool) string {
 	if a.Use.Approach == ApproachILS {
 		add("expect ILS approach")
 	}
+	for _, r := range a.Ops.Runway {
+		s := []string{"runway", n.runway(r.Runway), "condition code", n.digits(strconv.Itoa(r.Codes[0])), n.digits(strconv.Itoa(r.Codes[1])), n.digits(strconv.Itoa(r.Codes[2]))}
+		if r.Surface != "" {
+			s[len(s)-1] += ","
+			s = append(s, r.Surface)
+		}
+		if r.Braking != "" {
+			s[len(s)-1] += ","
+			s = append(s, "braking action", r.Braking)
+		}
+		add(s...)
+	}
+	if a.Ops.LVP {
+		add("low visibility procedures in operation")
+	}
 	if w.IsCalm() {
 		add("wind calm")
 	} else if w.Variable {
@@ -170,6 +227,11 @@ func (a ATIS) render(spoken bool) string {
 		add("visibility", n.hundreds(int(v)/100*100), "meters")
 	default:
 		add("visibility", n.hundreds(int(v)/50*50), "meters")
+	}
+	for _, r := range a.Ops.RVR {
+		if r.M > 0 {
+			add("RVR runway", n.runway(r.Runway), n.hundreds(int(r.M)/50*50), "meters")
+		}
 	}
 	if w.Precip == PrecipRain || w.Precip == PrecipSnow {
 		add(w.Precip)
@@ -330,6 +392,16 @@ type ATISService struct {
 	// limits, when set, are the limits now (closures, a runway made the
 	// one in use), read at every update instead of lim.
 	limits func() RunwayLimits
+	// ops, when set, are the weather operations now (ATISWithOps).
+	ops func() ATISOps
+}
+
+// ATISWithOps has the ATIS read its airport's weather operations at every
+// update (ATISOps): the RVR, the runway's surface and LVP said, and a change
+// of LVP or of the surface a new information. Without it, or with none, the
+// broadcast is as before.
+func ATISWithOps(f func() ATISOps) ATISOption {
+	return func(s *ATISService) { s.ops = f }
 }
 
 // ATISWithLimits has the ATIS read its runway limits at every update: a
@@ -373,6 +445,9 @@ func (s *ATISService) Update(w Weather, now time.Time) (ATIS, bool) {
 		lim = s.limits()
 	}
 	a := NewATIS(s.name, s.next, now, w, s.sel.Choose(now, s.layout, w, lim), s.taFt, s.magVar)
+	if s.ops != nil {
+		a.Ops = s.ops()
+	}
 	if s.have && !s.significant(s.cur, a) {
 		return s.cur, false
 	}
@@ -393,7 +468,8 @@ func (s *ATISService) significant(old, new ATIS) bool {
 		return true
 	}
 	if old.Use.key() != new.Use.key() ||
-		old.Use.Approach != new.Use.Approach || old.QNH != new.QNH || old.TransitionLevel != new.TransitionLevel {
+		old.Use.Approach != new.Use.Approach || old.QNH != new.QNH || old.TransitionLevel != new.TransitionLevel ||
+		old.Ops.key() != new.Ops.key() {
 		return true
 	}
 	ow, nw := old.Weather, new.Weather

@@ -153,8 +153,14 @@ func (k *core) closed(icao string) []string {
 // CloseRunway closes runway (its name "06/24", or an end "24") at icao, or
 // opens it again (closed false).
 func (w *World) CloseRunway(icao, runway string, closed bool) {
+	w.st.core.setClosed(icao, runway, closed)
+}
+
+// setClosed is CloseRunway (the weather operations close a runway by its
+// surface the same way).
+func (k *core) setClosed(icao, runway string, closed bool) {
 	icao, runway = strings.ToUpper(strings.TrimSpace(icao)), strings.ToUpper(strings.TrimSpace(runway))
-	c := w.st.core.closures()
+	c := k.closures()
 	c.mu.Lock()
 	list := slices.DeleteFunc(c.by[icao], func(s string) bool { return s == runway })
 	if closed {
@@ -170,7 +176,7 @@ func (w *World) CloseRunway(icao, runway string, closed bool) {
 	if closed {
 		state = "closed"
 	}
-	w.st.core.log.printf("%s: runway %s %s", icao, runway, state)
+	k.log.printf("%s: runway %s %s", icao, runway, state)
 }
 
 // ClosedRunways are the runways closed at icao.
