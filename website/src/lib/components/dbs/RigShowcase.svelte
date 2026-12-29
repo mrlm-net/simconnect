@@ -4,8 +4,6 @@
 
 	let { makerUrl }: { makerUrl: string } = $props();
 
-	const img = (w: number, ext: string) => `${base}/dbs/img/rig-${w}.${ext} ${w}w`;
-	const sizes = '(min-width: 1024px) 560px, 100vw';
 </script>
 
 <section class="px-6 py-20" style="border-top: 1px solid var(--border);" aria-labelledby="showcase-heading">
@@ -25,19 +23,15 @@
 				</div>
 			</div>
 			<figure class="photo">
-				<picture>
-					<source type="image/avif" srcset="{img(640, 'avif')}, {img(960, 'avif')}, {img(1280, 'avif')}" {sizes} />
-					<img
-						src="{base}/dbs/img/rig-960.webp"
-						srcset="{img(640, 'webp')}, {img(960, 'webp')}, {img(1280, 'webp')}"
-						{sizes}
-						width="1280"
-						height="854"
-						loading="lazy"
-						decoding="async"
-						alt="The DreamBuiltSim rig: seat, yoke, throttle quadrant and three screens"
-					/>
-				</picture>
+				<!-- Loaded from dreambuiltsim.com, its one source (the owner's call). -->
+				<img
+					src="https://dreambuiltsim.com/gallery/dbs-5808.jpg"
+					width="1600"
+					height="1067"
+					loading="lazy"
+					decoding="async"
+					alt="The DreamBuiltSim rig: seat, yoke, throttle quadrant and three screens"
+				/>
 				<figcaption class="dbs-label">The rig · MSFS 2024</figcaption>
 			</figure>
 		</div>

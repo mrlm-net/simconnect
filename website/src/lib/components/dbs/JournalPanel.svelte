@@ -11,9 +11,6 @@
 
 <section class="px-6 pt-10" aria-labelledby="journal-heading">
 	<div class="dbs journal mx-auto max-w-6xl">
-		{#if latest?.image}
-			<img src={latest.image} alt="" loading="lazy" decoding="async" class="thumb" />
-		{/if}
 		<div class="min-w-0 flex-1">
 			<h2 id="journal-heading" class="dbs-label mb-2" style="color: #a8a8ae;">DreamBuiltSim · Hangar Journal{#if latest}&nbsp;· {day(latest.date)}{/if}</h2>
 			{#if latest}
@@ -32,16 +29,10 @@
 		display: flex;
 		align-items: center;
 		gap: 1.5rem;
-		padding: 1rem 1.5rem 1rem 1rem;
+		padding: 1.1rem 1.5rem;
 		background: #070707;
 		color: #a8a8ae;
 		border: 1px solid rgb(255 255 255 / 0.08);
-	}
-	.thumb {
-		width: 112px;
-		height: 84px;
-		object-fit: cover;
-		flex: none;
 	}
 	.title {
 		display: block;
@@ -70,10 +61,6 @@
 		.journal {
 			flex-wrap: wrap;
 			padding: 1rem;
-		}
-		.thumb {
-			width: 72px;
-			height: 72px;
 		}
 		.desc {
 			-webkit-line-clamp: 2;
