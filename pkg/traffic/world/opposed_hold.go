@@ -289,6 +289,9 @@ func (cc *controlCenter) holdShortForDepartures(items []*controlled) {
 		a.mu.Lock()
 		held, from, said := a.heldShortFor, a.heldShortFrom, a.heldShortSaid
 		a.mu.Unlock()
+		if !opposedFresh(a, held, items) {
+			continue
+		}
 		d, going, ahead := cc.opposedOrder(a, items)
 		st := a.arr.State()
 		onWay := st == traffic.ArrivalTaxiing || st == traffic.ArrivalParking || st == traffic.ArrivalParked || st == traffic.ArrivalHoldingShort
@@ -374,6 +377,29 @@ func (cc *controlCenter) holdShortForDepartures(items []*controlled) {
 			}
 		}
 	}
+}
+
+// opposedFresh reports whether arrival a, the departure it is held for
+// and each departure going before it answer their reads from a fresh
+// snapshot of the actuator's: holdShortForDepartures runs on the
+// director's loop, which never waits on the link (#1673). One not fresh
+// leaves a as it is until the next keepClear.
+func opposedFresh(a, held *controlled, items []*controlled) bool {
+	if !snapshotFresh(a.arr) || (held != nil && !snapshotFresh(held.dep)) {
+		return false
+	}
+	for _, o := range items {
+		if o == a || o.dep == nil || o.ICAO != a.ICAO {
+			continue
+		}
+		o.mu.Lock()
+		first := o.opposedFirst[a]
+		o.mu.Unlock()
+		if first && !snapshotFresh(o.dep) {
+			return false
+		}
+	}
+	return true
 }
 
 // releaseHeldShort lets arrival a, held at its exit for a departure, taxi

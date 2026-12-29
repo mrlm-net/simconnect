@@ -9,6 +9,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.226.2] - 2026-12-29
+
+Patch: no API change.
+
+### Fixed
+
+- Traffic over a link (director split from the actuator): holding an arrival at its exit for an opposed departure (0.224.0) read the aircraft's state over the link on the director's loop, which then waited on the actuator while a command to either was on its way; it now decides only from fresh snapshots and leaves the arrival until the next second otherwise (#1673; nightly race run 52534427544, TestKeepClearStaleNotWaited)
+
 ## [0.226.1] - 2026-12-29
 
 The website and the examples. Patch: no API change.
