@@ -9,17 +9,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-## [0.226.0] - 2026-12-29
+## [0.226.1] - 2026-12-29
 
-Weather operations, step 1 ([Weather Operations](docs/traffic-weather.md)). Minor: new API, opt-in (nil = as before).
-
-### Added
-
-- World: `SetWeatherOps(*WeatherOps) error`, `WeatherOps()`, `WeatherOpsNow()` and `GET`/`PUT /api/weather-ops`. Mode `off` (default), `fromSim`, `scripted` or `random` (`fun`/`standard`/`simulation`, seeded); every item (cells, RVR, ceiling, LVP, runway state) can be overridden on its own. Cells move and airports are looked at again at most every 30 s
-- Low visibility procedures (GCAA CAAP 44): preparation at RVR 1000 m (departures to the ILS holding points, not announced), in force at RVR 600 m or a 200 ft ceiling, with hysteresis and a 10 min hold before cancelling (estimates). Implementation and cancellation are said once each by tower and approach (CAP 493 S2 Ch1 §6B), and the ATIS gets a new letter with "low visibility procedures in operation" and the RVR. `traffic.LVPTracker`, `LVPPhase`; `ApproachConditions.LVPDeclared` / `LVPInForce`. Without weather operations the 550 m rule stays exactly
-- Runway condition codes (CAP 493 S2 Ch7 RCAM): `traffic.RunwayState` per third in the direction of use, descriptors (never "contaminated") and braking words; broadcast and on the ATIS (`nav.ATISOps`, `nav.ATISWithOps`); RWYCC 0 closes the runway; the codes set the spacing and occupancy surface (estimate)
-- Storm cells (Airbus Safety First #22): `traffic.WxCell`, `WxRouteHit`, `WxSides`, `PlanWxDetour`, `GenerateWx`. Crews ask to deviate 40 NM ahead or less, upwind side preferred, with a 20 NM margin en route and 5 NM in the terminal area (estimate). ATC approves ("when able proceed direct", "advise clear of weather") or gives a heading the other way when traffic is in the way. The aircraft flies round by tangent points and rejoins at the first clear fix (`ArrivalController.DeviateVia`); the planners see the path. Departures ask for a heading. A cell over the final is logged only
-- Radio: `LVPBroadcast`, `RunwayConditionBroadcast`, `RequestDeviation`, `RequestWeatherHeading`, `DeviationApproved`, `DeviationUnable`, `WeatherHeading`, `ClearOfWeather`, `WeatherDirect`, with readbacks
+The website and the examples. Patch: no API change.
 
 ### Changed
 
@@ -31,6 +23,18 @@ Weather operations, step 1 ([Weather Operations](docs/traffic-weather.md)). Mino
 ### Removed
 
 - Examples: the 30 other `examples/spike-*` experiments; they are in the git history, and docs/examples.md says how to bring one back (#1796)
+
+## [0.226.0] - 2026-12-29
+
+Weather operations, step 1 ([Weather Operations](docs/traffic-weather.md)). Minor: new API, opt-in (nil = as before).
+
+### Added
+
+- World: `SetWeatherOps(*WeatherOps) error`, `WeatherOps()`, `WeatherOpsNow()` and `GET`/`PUT /api/weather-ops`. Mode `off` (default), `fromSim`, `scripted` or `random` (`fun`/`standard`/`simulation`, seeded); every item (cells, RVR, ceiling, LVP, runway state) can be overridden on its own. Cells move and airports are looked at again at most every 30 s
+- Low visibility procedures (GCAA CAAP 44): preparation at RVR 1000 m (departures to the ILS holding points, not announced), in force at RVR 600 m or a 200 ft ceiling, with hysteresis and a 10 min hold before cancelling (estimates). Implementation and cancellation are said once each by tower and approach (CAP 493 S2 Ch1 §6B), and the ATIS gets a new letter with "low visibility procedures in operation" and the RVR. `traffic.LVPTracker`, `LVPPhase`; `ApproachConditions.LVPDeclared` / `LVPInForce`. Without weather operations the 550 m rule stays exactly
+- Runway condition codes (CAP 493 S2 Ch7 RCAM): `traffic.RunwayState` per third in the direction of use, descriptors (never "contaminated") and braking words; broadcast and on the ATIS (`nav.ATISOps`, `nav.ATISWithOps`); RWYCC 0 closes the runway; the codes set the spacing and occupancy surface (estimate)
+- Storm cells (Airbus Safety First #22): `traffic.WxCell`, `WxRouteHit`, `WxSides`, `PlanWxDetour`, `GenerateWx`. Crews ask to deviate 40 NM ahead or less, upwind side preferred, with a 20 NM margin en route and 5 NM in the terminal area (estimate). ATC approves ("when able proceed direct", "advise clear of weather") or gives a heading the other way when traffic is in the way. The aircraft flies round by tangent points and rejoins at the first clear fix (`ArrivalController.DeviateVia`); the planners see the path. Departures ask for a heading. A cell over the final is logged only
+- Radio: `LVPBroadcast`, `RunwayConditionBroadcast`, `RequestDeviation`, `RequestWeatherHeading`, `DeviationApproved`, `DeviationUnable`, `WeatherHeading`, `ClearOfWeather`, `WeatherDirect`, with readbacks
 
 ## [0.225.0] - 2026-12-27
 
