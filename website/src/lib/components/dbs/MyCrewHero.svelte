@@ -6,8 +6,8 @@
 
 	// Copy from dreambuiltsim.com ("ATC games and apps"); the crew from
 	// github.com/mycrew-online/crew (characters.json, both/photos/walk_a321).
-	const others: { id: string; name: string; line: string; note?: string }[] = [
-		{ id: 'vector', name: 'Vector', line: 'Work a real tower position, right in your browser.', note: 'Runs this SDK’s traffic engine in the tab' },
+	const others: { id: string; name: string; line: string }[] = [
+		{ id: 'vector', name: 'Vector', line: 'Work a real tower position, right in your browser.' },
 		{ id: 'vector-pro', name: 'Vector.pro', line: 'The tower in 3D: look out of the cab, work the traffic.' },
 		{ id: 'airport-manager', name: 'Airport Manager', line: 'Build an airport anywhere on Earth, then run its day.' }
 	];
@@ -58,14 +58,11 @@
 						<img src="{base}/dbs/img/teaser-{p.id}-480.webp" alt="" width="96" height="111" loading="lazy" decoding="async" class="thumb" />
 					</picture>
 					<span class="min-w-0">
-						<span class="flex items-center gap-2">
+						<span class="mb-1 flex items-baseline gap-2">
 							<span class="dbs-title text-lg" style="color: var(--mc-white);">{p.name}</span>
 							<span class="dbs-label soon">2027</span>
 						</span>
 						<span class="block text-[13px] leading-snug" style="color: #c9ced6;">{p.line}</span>
-						{#if p.note}
-							<span class="dbs-label mt-1 block" style="color: #8d96a3; letter-spacing: 0.12em;">{p.note}</span>
-						{/if}
 					</span>
 				</a>
 			</li>
@@ -133,8 +130,8 @@
 	.other {
 		display: flex;
 		gap: 1rem;
-		align-items: center;
-		padding: 1rem 1.25rem;
+		align-items: flex-start;
+		padding: 1.1rem 1.25rem;
 		height: 100%;
 	}
 	.other:hover .dbs-title {

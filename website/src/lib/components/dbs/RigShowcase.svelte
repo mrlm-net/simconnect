@@ -17,7 +17,7 @@
 				<p class="mb-8 max-w-xl text-[15px] leading-relaxed" style="color: var(--dbs-fg);">
 					A glass-cockpit Cessna 172 on Microsoft Flight Simulator, with a tablet instructor panel built on this SDK. Rent it, bring it to an event, or have one built.
 				</p>
-				<div class="flex flex-wrap gap-3">
+				<div class="mt-auto flex flex-wrap gap-3">
 					<a href="{base}/docs/showcase" class="dbs-btn dbs-btn-solid">Read the showcase <span aria-hidden="true">→</span></a>
 					<a href="{makerUrl}/#simulator" target="_blank" rel="noopener noreferrer" class="dbs-btn" style="color: var(--dbs-ink);">dreambuiltsim.com <span aria-hidden="true">↗</span></a>
 				</div>
@@ -45,6 +45,8 @@
 		overflow: hidden;
 	}
 	.copy {
+		display: flex;
+		flex-direction: column;
 		padding: 2.5rem;
 	}
 	.photo {
@@ -64,7 +66,7 @@
 	figcaption {
 		position: absolute;
 		left: 1.25rem;
-		bottom: 1.1rem;
+		bottom: 2.5rem;
 		padding: 0.4rem 0.6rem;
 		background: var(--dbs-ink);
 		color: #f2f1ec;
