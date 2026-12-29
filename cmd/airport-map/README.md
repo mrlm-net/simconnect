@@ -48,7 +48,7 @@ Open <http://127.0.0.1:8080/?icao=LKPR>. Click the airport at the top left and t
 | `-piper` | `bin/piper/piper.exe` | piper executable for the voice (see [Voice](#voice)) |
 | `-voices` | | Folder of piper voice models; empty: voice-goio's user data folder |
 | `-accents` | `false` | Controllers speak English with their airport's accent (Czech at LK, German at ED, French at LF, ...: the country's voice model on English phonemes); off until those models are trained for English |
-| `-airways` | `pkg/nav/testdata/LKPR-airways.json` | Airway graph for flight plans (see [`spike-airways`](../../examples/spike-airways)); the airways around each loaded airport are read from the simulator and added either way, so `""` uses only those |
+| `-airways` | `pkg/nav/testdata/LKPR-airways.json` | Airway graph for flight plans (see [`dump-airways`](../../examples/dump-airways)); the airways around each loaded airport are read from the simulator and added either way, so `""` uses only those |
 | `-airspace` | `D` | Class of the managed airports' control zones for the VFR rules: `C`, `D`, `E` or `G` |
 | `-token` | | Network play: the token another device needs to control the traffic (`auto`: a random one; `""`: none needed) |
 | `-view-token` | | Network play: a token to watch only, as a spectator (`auto`: a random one) |

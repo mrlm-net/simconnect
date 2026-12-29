@@ -1,7 +1,7 @@
 //go:build windows
 // +build windows
 
-// Command spike-airways reads waypoints, navaids and their airways from the
+// Command dump-airways reads waypoints, navaids and their airways from the
 // facility API (#328). With -raw N it dumps one stage of the record layout
 // for a couple of fixes; otherwise it crawls the airway network around a
 // centre with nav.AirwayCrawler and writes the graph as JSON.

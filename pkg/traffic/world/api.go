@@ -251,7 +251,7 @@ func (w *World) LoadFile(path string) (string, error) {
 }
 
 // LoadProceduresFile serves an airport's SIDs, STARs and approaches from a
-// procedures dump (airport.Procedures as JSON: spike-procedures -loader
+// procedures dump (airport.Procedures as JSON: examples/dump-procedures -loader
 // -dump) instead of the simulator, LoadFile's counterpart: offline. It
 // returns the airport's ICAO; the simulator is not asked for them then.
 func (w *World) LoadProceduresFile(path string) (string, error) {

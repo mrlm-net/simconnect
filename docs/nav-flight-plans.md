@@ -45,7 +45,7 @@ pln, _ := fp.PLN()
 os.WriteFile("LKPRLOWW.pln", pln, 0o644)
 ```
 
-Layouts come from `airport.Loader`, procedures from `airport.ProcedureLoader`, the graph from `nav.LoadAirwayGraph` (a crawl saved by `examples/spike-airways`). The `examples/flight-plan` command loads everything from the simulator:
+Layouts come from `airport.Loader`, procedures from `airport.ProcedureLoader`, the graph from `nav.LoadAirwayGraph` (a crawl saved by `examples/dump-airways`). The `examples/flight-plan` command loads everything from the simulator:
 
 ```bash
 go run ./examples/flight-plan -from LKPR -to LOWW -type A20N -out LKPRLOWW.pln

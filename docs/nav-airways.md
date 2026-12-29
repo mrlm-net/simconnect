@@ -85,7 +85,7 @@ g := c.Graph()
 g.SaveJSON("LKPR-airways.json")
 ```
 
-Around LKPR (250 NM, seeded with the enroute ends of the SIDs and STARs) the crawl takes 1080 requests and under two seconds: 1221 fixes (41 VORs, 7 NDBs), 441 airways, 2010 segments. `examples/spike-airways` runs it (`-radius`, `-max`, `-seeds`, `-out`); with `-raw 1..4` it dumps the raw records instead.
+Around LKPR (250 NM, seeded with the enroute ends of the SIDs and STARs) the crawl takes 1080 requests and under two seconds: 1221 fixes (41 VORs, 7 NDBs), 441 airways, 2010 segments. `examples/dump-airways` runs it (`-radius`, `-max`, `-seeds`, `-out`); with `-raw 1..4` it dumps the raw records instead.
 
 ## Routing
 

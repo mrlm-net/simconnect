@@ -90,4 +90,4 @@ go run ./cmd/scene-cli off
 | [glitch-watch](https://github.com/mrlm-net/simconnect/tree/main/examples/glitch-watch) | Reports frame jumps of every aircraft the map drives, or everything near the user aircraft with `-near` |
 | [glitch-log](https://github.com/mrlm-net/simconnect/tree/main/examples/glitch-log) | Follows the traffic log and flags radio and traffic problems |
 | [smoothness-report](https://github.com/mrlm-net/simconnect/tree/main/examples/smoothness-report) | Draws the [Smoothness](traffic-smoothness.md) charts from the benchmarks and their history |
-| [spike-airways](https://github.com/mrlm-net/simconnect/tree/main/examples/spike-airways) | Crawls the airway network around a centre into the map's `-airways` file |
+| [dump-airways](https://github.com/mrlm-net/simconnect/tree/main/examples/dump-airways) | Crawls the airway network around a centre into the map's `-airways` file |

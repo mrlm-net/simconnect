@@ -33,7 +33,7 @@ func main() {
 	depRwy := flag.String("dep-rwy", "", "departure runway (default: in use for the weather at the user aircraft)")
 	arrRwy := flag.String("arr-rwy", "", "arrival runway (default: the longest)")
 	prefer := flag.String("prefer", "24,06", "preferential departure runway ends, comma separated")
-	airways := flag.String("airways", "pkg/nav/testdata/LKPR-airways.json", "airway graph JSON (spike-airways); empty for direct")
+	airways := flag.String("airways", "pkg/nav/testdata/LKPR-airways.json", "airway graph JSON (dump-airways); empty for direct")
 	out := flag.String("out", "", "write the .pln here")
 	asJSON := flag.String("json", "", "write the plan as JSON here")
 	flag.Parse()
