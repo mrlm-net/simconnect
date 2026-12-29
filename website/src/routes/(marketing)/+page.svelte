@@ -470,23 +470,23 @@ mgr.Start()`;
 <!-- Maker, commercial use, sponsor -->
 <section class="px-6 pb-20">
 	<div class="mx-auto grid max-w-6xl gap-4 lg:grid-cols-3">
-		<div class="maker card p-8">
+		<div class="maker card flex flex-col items-start p-8">
 			<p class="eyebrow mb-3">Made in Prague</p>
 			<h2 class="mb-3 text-xl font-semibold tracking-tight" style="color: var(--text);">Made by {siteConfig.maker.name}</h2>
 			<p class="mb-6 text-sm leading-relaxed" style="color: var(--text-2);">
 				A Prague development studio built around flight simulation, based near LKPR. Its simulators and apps stand on this SDK.
 			</p>
-			<a href={siteConfig.maker.url} target="_blank" rel="noopener noreferrer" class="btn btn-primary">Visit {siteConfig.maker.name} {@render external()}</a>
+			<a href={siteConfig.maker.url} target="_blank" rel="noopener noreferrer" class="mt-auto btn btn-primary">Visit {siteConfig.maker.name} {@render external()}</a>
 		</div>
-		<div class="card p-8">
+		<div class="card flex flex-col items-start p-8">
 			<p class="eyebrow mb-3">Business Source License 1.1</p>
 			<h2 class="mb-3 text-xl font-semibold tracking-tight" style="color: var(--text);">Commercial use</h2>
 			<p class="mb-6 text-sm leading-relaxed" style="color: var(--text-2);">
 				Free for personal, hobby, community, education and non-profit use. A paid add-on or product, a paid service, or use inside a business needs a commercial licence: open an issue and we'll sort it out.
 			</p>
-			<a href="{siteConfig.repoUrl}/issues" target="_blank" rel="noopener noreferrer" class="btn">Open an issue {@render external()}</a>
+			<a href="{siteConfig.repoUrl}/issues" target="_blank" rel="noopener noreferrer" class="mt-auto btn">Open an issue {@render external()}</a>
 		</div>
-		<div class="card p-8">
+		<div class="card flex flex-col items-start p-8">
 			<p class="eyebrow mb-3">Back open-source MSFS tooling</p>
 			<h2 class="mb-3 flex items-center gap-2 text-xl font-semibold tracking-tight" style="color: var(--text);">
 				<svg width="18" height="18" viewBox="0 0 24 24" fill="var(--danger)" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" /></svg>
@@ -495,7 +495,7 @@ mgr.Start()`;
 			<p class="mb-6 text-sm leading-relaxed" style="color: var(--text-2);">
 				Sponsoring covers infrastructure costs, development time, and MSFS&nbsp;2020&nbsp;&amp;&nbsp;2024 licences required to test against real simulator versions.
 			</p>
-			<a href="https://revolut.me/mrlm?currency=EUR" target="_blank" rel="noopener noreferrer" class="btn">Sponsor via Revolut {@render external()}</a>
+			<a href="https://revolut.me/mrlm?currency=EUR" target="_blank" rel="noopener noreferrer" class="mt-auto btn">Sponsor via Revolut {@render external()}</a>
 		</div>
 	</div>
 	<p class="mx-auto mt-10 max-w-6xl text-center text-sm" style="color: var(--text-3);">
