@@ -576,6 +576,7 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 	cc.saidCallsign = sched.base.SaidCallsign // telephony as the schedule has it (#462)
 	cc.namedAirport = sched.base.AirportName
 	cc.atisLetter = st.atisLetter
+	cc.atisRefresh = func(now time.Time, icao string) { st.atisTick(now, cc, []string{icao}) }
 	stop := make(chan struct{}) // this connection only
 	// tickDone: the second's work below has ended, waited for when the
 	// World stops (#1701: a tick under way logged into the World started
@@ -607,6 +608,8 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 					atisAt = now
 					safe("atis", func() { st.atisTick(now, cc, sched.airports()) })
 				}
+				// LVP, the runway's surface and the cells (weatherops.go).
+				safe("weather ops", func() { cc.wxTick(now, sched.airports()) })
 				safe("pending", func() { cc.pending.run(now) })  // clearances and actions in radio order (#462)
 				safe("agenda", func() { cc.agenda.run(now) })    // the controllers' calls, most urgent first
 				safe("runways", func() { cc.checkRunways(now) }) // a new runway in use re-plans the traffic (#456)
@@ -1434,6 +1437,7 @@ func (w *World) Register(mux *http.ServeMux) {
 	registerParked(mux, st)        // aircraft parked on the stands (parked.go)
 	registerModelProviders(mux, w) // models by provider (providers.go)
 	registerJetways(mux, w)        // jetways for our traffic (jetways.go)
+	registerWeatherOps(mux, w)     // weather operations: LVP, runway surface, cells (weatherops.go)
 	registerCorridor(mux, st)
 
 	mux.HandleFunc("GET /api/geojson", func(w http.ResponseWriter, r *http.Request) {

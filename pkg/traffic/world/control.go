@@ -852,6 +852,9 @@ type controlCenter struct {
 	namedAirport func(icao string) string
 	// atisLetter is an airport's current ATIS letter for first calls (#418).
 	atisLetter func(icao string) string
+	// atisRefresh brings an airport's ATIS up to date at once (a change of
+	// LVP or of the runway's surface, weatherops.go).
+	atisRefresh func(now time.Time, icao string)
 	// lineUpBehind clears a departure to line up behind the next arrival,
 	// behindSaid names that arrival (#509): the towers'.
 	lineUpBehind func(it *controlled) error

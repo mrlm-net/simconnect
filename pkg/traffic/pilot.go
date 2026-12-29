@@ -613,7 +613,11 @@ func Readback(t Transmission) (Transmission, bool) {
 			s = "Vacate " + p[ParamVacate] + ", " + strings.ToLower(s[:1]) + s[1:]
 		}
 	default:
-		return Transmission{}, false
+		w, ok := weatherReadback(t) // radio_weather.go
+		if !ok {
+			return Transmission{}, false
+		}
+		s = w
 	}
 	return pilotTx(t.Position, cs, IntentReadback, cloneParams(p, ParamIntent, string(t.Intent)), s+", "+cs), true
 }
