@@ -21,7 +21,7 @@
 				</p>
 				<div class="flex flex-wrap gap-3">
 					<a href="{base}/docs/showcase" class="dbs-btn dbs-btn-solid">Read the showcase <span aria-hidden="true">→</span></a>
-					<a href={makerUrl} target="_blank" rel="noopener noreferrer" class="dbs-btn" style="color: var(--dbs-ink);">dreambuiltsim.com <span aria-hidden="true">↗</span></a>
+					<a href="{makerUrl}/#simulator" target="_blank" rel="noopener noreferrer" class="dbs-btn" style="color: var(--dbs-ink);">dreambuiltsim.com <span aria-hidden="true">↗</span></a>
 				</div>
 			</div>
 			<figure class="photo">
