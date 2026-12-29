@@ -21,6 +21,17 @@ Weather operations, step 1 ([Weather Operations](docs/traffic-weather.md)). Mino
 - Storm cells (Airbus Safety First #22): `traffic.WxCell`, `WxRouteHit`, `WxSides`, `PlanWxDetour`, `GenerateWx`. Crews ask to deviate 40 NM ahead or less, upwind side preferred, with a 20 NM margin en route and 5 NM in the terminal area (estimate). ATC approves ("when able proceed direct", "advise clear of weather") or gives a heading the other way when traffic is in the way. The aircraft flies round by tangent points and rejoins at the first clear fix (`ArrivalController.DeviateVia`); the planners see the path. Departures ask for a heading. A cell over the final is logged only
 - Radio: `LVPBroadcast`, `RunwayConditionBroadcast`, `RequestDeviation`, `RequestWeatherHeading`, `DeviationApproved`, `DeviationUnable`, `WeatherHeading`, `ClearOfWeather`, `WeatherDirect`, with readbacks
 
+### Changed
+
+- Website: the home page radar scope paints like a radar (a target moves when the sweep passes it, then fades) and draws generated LKPR traffic: arrivals, departures, the Cessna's circuit on the correct side, VFR transits and overflights, with callsigns, labels, a radio line and an ATIS tag (#1791, #1794)
+- Website: the hero badge links Microsoft Flight Simulator, MSFS 2024 and the SimConnect SDK docs (#1791); the build signs its GitHub API calls, so the release pill no longer drops out (#1793)
+- Website: DreamBuiltSim previews in the studio's own style: a Hangar Journal strip read from its RSS at build time, the rig showcase with a photo, and a MyCrew hero with Vector, Vector.pro and Airport Manager; the "Where to start" cards say what each page covers (#1797)
+- Examples: `spike-airways` is now `dump-airways` and `spike-procedures` is now `dump-procedures` (#1796)
+
+### Removed
+
+- Examples: the 30 other `examples/spike-*` experiments; they are in the git history, and docs/examples.md says how to bring one back (#1796)
+
 ## [0.225.0] - 2026-12-27
 
 Gentler scoring at the easier levels. Minor: new API.
