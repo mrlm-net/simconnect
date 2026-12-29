@@ -9,6 +9,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.228.0] - 2026-12-30
+
+### Added
+
+- `vfr.RunwayKeeper`: keeps a light aircraft on the runway centreline with the rudder and holds the aileron into a crosswind, from 5 kt to lift-off and on the landing rollout ([VFR](docs/vfr.md#runway-keeper)). Pure: fed `KeeperSample`s, returns `KeeperControls` (rudder and aileron −1…1, active, released); `Send` (Windows) writes them through `pkg/systems` `Controls` (`AXIS_RUDDER_SET`, `AXIS_AILERONS_SET`). Gains and limits are estimates tuned against an offline model; not tuned live
+
 ## [0.227.0] - 2026-12-29
 
 Weather operations, step 2: holds, holding fuel and diversions ([Weather Operations](docs/traffic-weather.md#holding-for-the-weather)). Opt-in with the weather operations (nil = as before).
