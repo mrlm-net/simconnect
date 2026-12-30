@@ -362,9 +362,12 @@ type ArrivalController struct {
 	// gaStreams: the ways in of the others to its runway, for the side of
 	// its go-around circuit (SetGoAroundStreams).
 	gaStreams [][]airport.LatLon
-	tngLeft   int           // touch-and-goes still to make (ArrivalRequest.TouchAndGos)
-	tng       *TakeoffMover // a touch-and-go's take-off, while it flies it
-	sng       *stopAndGo    // a stop-and-go's stop, before its take-off
+	// gaOvershootFt: its next go-around climbs this much above its
+	// level before coming back down to it (SetGoAroundOvershootFt).
+	gaOvershootFt float64
+	tngLeft       int           // touch-and-goes still to make (ArrivalRequest.TouchAndGos)
+	tng           *TakeoffMover // a touch-and-go's take-off, while it flies it
+	sng           *stopAndGo    // a stop-and-go's stop, before its take-off
 	// corners: proc's points as planned, before its turns are rounded
 	// (proc.Waypoints is the rounded chain flown), with their names ("" for
 	// none) and the next one ahead (-1: the nearest). A delay absorbed

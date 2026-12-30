@@ -142,6 +142,16 @@ func (t *towers) crewDecides(icao string, list []traffic.RunwayUser, ours map[st
 		// Cleared, but the runway's edge lights off at night or in low
 		// visibility, as a player left them (#1765): the crew does not land.
 		unlit := blocker == "" && cleared && t.cc.runwayUnlit(icao, u.End, false)
+		// Wind shear on its final (weather_shear.go): judged once an
+		// approach, cleared and nothing in its way.
+		var shear traffic.WxShear
+		sheared := false
+		if blocker == "" && cleared && !unlit && !checked {
+			it.mu.Lock()
+			model := it.view.Model
+			it.mu.Unlock()
+			shear, sheared = t.cc.wxShearGoAround(icao, u.End, cs, model, t.cc.clock.Now())
+		}
 		why := ""
 		switch {
 		case blocker != "":
@@ -152,6 +162,8 @@ func (t *towers) crewDecides(icao string, list []traffic.RunwayUser, ours map[st
 			why = "no landing clearance"
 		case unlit:
 			why = runwayLightsOffWhy
+		case sheared:
+			why = "windshear"
 		case !checked && traffic.RandomFloat64() < crewUnstableShare:
 			why = "approach not stable"
 		}
@@ -193,7 +205,15 @@ func (t *towers) crewDecides(icao string, list []traffic.RunwayUser, ours map[st
 		if unlit {
 			t.cc.scoreLightsOff(icao, cs, u.End)
 		}
+		if sheared {
+			t.cc.wxShearRound(it, shear)
+		}
 		go func() {
+			if sheared {
+				// Climbs above its level (weather_shear.go): set first, off
+				// the loop (a wire call to a remote arrival).
+				it.arr.SetGoAroundOvershootFt(traffic.WxShearOvershootFt)
+			}
 			if err := t.cc.do(func() error { return it.act("goaround", 0) }); err != nil {
 				t.cc.log.printf("%-6s crew go-around: %v", cs, err)
 			}

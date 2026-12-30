@@ -48,6 +48,16 @@ type ATISOps struct {
 	RVR []ATISRVR `json:"rvr,omitempty"`
 	// Runway: the surface of the runways in use, in the direction of use.
 	Runway []ATISRunwayCondition `json:"runway,omitempty"`
+	// WindShear: the runways with wind shear reported (UK CAA CAP 493 S2
+	// Ch4 §6.1): "windshear reported on final runway 24".
+	WindShear []ATISShear `json:"windShear,omitempty"`
+}
+
+// ATISShear is a runway with wind shear reported, on its final or its
+// climb-out (Departure).
+type ATISShear struct {
+	Runway    string `json:"runway"`
+	Departure bool   `json:"departure,omitempty"`
 }
 
 // ATISRVR is a runway's RVR.
@@ -73,6 +83,9 @@ func (o ATISOps) key() string {
 	s := strconv.FormatBool(o.LVP)
 	for _, r := range o.Runway {
 		s += "|" + r.Runway + strconv.Itoa(r.Codes[0]) + strconv.Itoa(r.Codes[1]) + strconv.Itoa(r.Codes[2]) + r.Surface + r.Braking
+	}
+	for _, w := range o.WindShear {
+		s += "|ws" + w.Runway + strconv.FormatBool(w.Departure)
 	}
 	return s
 }
@@ -201,6 +214,13 @@ func (a ATIS) render(spoken bool) string {
 	}
 	if a.Ops.LVP {
 		add("low visibility procedures in operation")
+	}
+	for _, w := range a.Ops.WindShear {
+		where := "on final runway"
+		if w.Departure {
+			where = "on climb-out runway"
+		}
+		add("windshear reported", where, n.runway(w.Runway))
 	}
 	if w.IsCalm() {
 		add("wind calm")

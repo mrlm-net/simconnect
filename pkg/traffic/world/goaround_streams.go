@@ -22,6 +22,11 @@ func (cc *controlCenter) goAround(it *controlled) error {
 		return err
 	}
 	cc.planRejoin(it)
+	top := 0.0
+	for _, p := range it.arr.ProcedurePlan() {
+		top = max(top, p.AltFt)
+	}
+	cc.log.printf("%-6s go-around: planned up to %.0f ft", it.Tail, top)
 	return nil
 }
 

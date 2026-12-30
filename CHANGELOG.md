@@ -9,6 +9,25 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.229.0] - 2026-12-30
+
+Weather operations, step 3: wind shear and gusts ([Weather Operations](docs/traffic-weather.md#wind-shear-and-gusts)). Opt-in with the weather operations (nil = as before).
+
+### Added
+
+- Wind shear on a final: set by the host (`WeatherOps.WindShear`, there while set), generated in `random` (standard 15%, simulation 30% of the seeds; estimate), from gusts 15 kt over the mean wind in `fromSim` (estimate), or reported by a crew. A report stands for 20 min after the last one (`traffic.WxShearReportFor`; estimate: CAP 493 gives none). `World.ReportWindShear` / `POST /api/weather-ops/windshear` report one
+- Crew reports with the warning, the height, the time and the effect (UK CAA CAP 493 S2 Ch4 §5.3): "Ruzyne Tower, CSA1, windshear on final runway 24 at 1432, loss of 20 knots at 500 feet", 40 s after a wind-shear go-around (estimate). The tower relays it to each later arrival and departure of that runway once, before its landing or take-off clearance (§5.2), but not on a staffed tower or at a field without one. The ATIS says "windshear reported on final runway 24" with a new letter while a report stands (§6.1)
+- Wind-shear go-arounds: judged once per approach, fun 10%, standard 25%, simulation 40%, seeded (`traffic.WxShearGoesAround`; estimates), once per aircraft at most, "going around, windshear". The climb straight ahead is planned 1000 ft above the go-around level (`traffic.WxShearOvershootFt`, §5.1; estimate) and the rejoin is planned with it. `ArrivalController.SetGoAroundOvershootFt`
+- Runway change after 2 wind-shear go-arounds on one end within 20 min (estimates), to another open end within the wind limits with gusts and free of shear (S2 Ch1 §23A.4). It goes through the runway in use and is never over the host's choice; the runway goes back by the wind once the shear is gone. Tailwind of 3 kt or more said once with its question (S2 Ch1 §24.2): "CSA1, tailwind 4 knots, report your intentions?", and the crew answers "CSA1, we can accept runway 06" (estimate)
+- Gusts add half the gust factor, at most 10 kt, to an arrival's approach speed (`traffic.WxGustAdd`; estimate); the sequencer and the tower space it at that speed (its `FinalKts`)
+- Over a link (director split from the actuator) the overshoot reaches the arrival too: `SetGoAroundOvershootFt` is in the arrival controller interface and its remote
+- `WeatherOpsNow`: `windShearNow`, and per airport `shearOn`, `shearGoArounds`, `shearMovedTo`. `nav.ATISOps.WindShear` (`nav.ATISShear`). traffic: `GenerateShear`, `ShearEffect`, `ShearWhere`. Radio: `WindShearReport`, `WindShearWarning`, `TailwindIntentions`, `TailwindAccept`
+- A go-around logs the highest altitude planned for it ("go-around: planned up to 6000 ft")
+
+### Changed
+
+- `traffic.WxShear`: `runway`, `lossKts`, `atFt`, `text`, `at`, `type`, `departure` (it was stored only, unused)
+
 ## [0.228.0] - 2026-12-30
 
 ### Added

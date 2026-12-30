@@ -354,6 +354,7 @@ func (c *ArrivalController) goAroundLocked() error {
 	if c.inj == nil {
 		return ErrNotInjected
 	}
+	over := c.overshootFt() // this go-around's only, whichever it is
 	if c.flyingProc {
 		// A circuit arrival on its base or final before the injected
 		// approach takes over: over the runway and round again (live,
@@ -420,12 +421,15 @@ func (c *ArrivalController) goAroundLocked() error {
 	for i := range missed {
 		missed[i].Altitude = circuitFt
 	}
+	if len(missed) > 0 {
+		missed[0].Altitude = circuitFt + over
+	}
 	// Without a published missed approach: out and back onto its own
 	// STAR's downwind, sequenced again with the others there (live,
 	// CSA1958 sent round a 3.5 NM circuit inside the 5 NM downwind of
 	// LOMK8S and back in at 10 NM, cutting into the stream).
 	if len(missed) == 0 {
-		if ok, err := c.goAroundToDownwind(join, joinFt, circuitFt); ok || err != nil {
+		if ok, err := c.goAroundToDownwind(join, joinFt, circuitFt, over); ok || err != nil {
 			return err
 		}
 	}
@@ -443,7 +447,7 @@ func (c *ArrivalController) goAroundLocked() error {
 	align := at(-join/1852-ProcedureAlignNm-ext, 0)
 	joinAt := at(-join/1852, 0)
 	wps := []types.SIMCONNECT_DATA_WAYPOINT{
-		procedureWaypoint(climb, circuitFt, ProcedureApproachSpeedKts),
+		procedureWaypoint(climb, circuitFt+over, ProcedureApproachSpeedKts),
 		procedureWaypoint(crosswind, circuitFt, ProcedureApproachSpeedKts),
 		procedureWaypoint(abeam, circuitFt, ProcedureApproachSpeedKts),
 		procedureWaypoint(downwindEnd, downwindFt, ProcedureApproachSpeedKts),
@@ -479,7 +483,7 @@ func (c *ArrivalController) goAroundLocked() error {
 	// to lose 1m20s while it flew 180 already, the conflict watch then
 	// turning it away from AFR971).
 	c.procSpeed = ProcedureApproachSpeedKts
-	c.newApproach(circuitFt)
+	c.newApproach(circuitFt + over) // a re-plan on the way up keeps the overshoot
 	c.flyingProc, c.blend, c.gaGearUp = true, joinBlend{}, false
 	c.monitorEvery(types.SIMCONNECT_PERIOD_SECOND)
 	c.goArounds++
@@ -597,7 +601,7 @@ const GoAroundRejoinMinNM = 3.0
 // the way: back in the stream with the others, where the sequencer can
 // stretch its downwind again. False when its STAR has no downwind (a
 // straight-in): the go-around circuit then.
-func (c *ArrivalController) goAroundToDownwind(join, joinFt, circuitFt float64) (bool, error) {
+func (c *ArrivalController) goAroundToDownwind(join, joinFt, circuitFt, over float64) (bool, error) {
 	end := c.plan.End
 	t, hdg := end.Threshold, end.Heading
 	ahead := offsetHeading(t, hdg, 10*1852)
@@ -632,7 +636,7 @@ func (c *ArrivalController) goAroundToDownwind(join, joinFt, circuitFt float64) 
 	}
 	climb := offsetHeading(t, hdg, climbNM*1852)
 	wps := []types.SIMCONNECT_DATA_WAYPOINT{
-		procedureWaypoint(climb, circuitFt, ProcedureApproachSpeedKts),
+		procedureWaypoint(climb, circuitFt+over, ProcedureApproachSpeedKts),
 		procedureWaypoint(offsetHeading(climb, turn, off), circuitFt, ProcedureApproachSpeedKts),
 	}
 	names := []string{"UPWIND", "CROSSWIND"}
@@ -661,7 +665,7 @@ func (c *ArrivalController) goAroundToDownwind(join, joinFt, circuitFt float64) 
 	}
 	c.approach = nil
 	c.proc, c.procNext, c.circuit, c.tromboneNM = &ArrivalProcedure{Waypoints: rounded, Join: proc.Join, JoinMeters: proc.JoinMeters, MinJoinMeters: proc.MinJoinMeters}, 0, true, 0
-	c.newApproach(circuitFt)
+	c.newApproach(circuitFt + over) // a re-plan on the way up keeps the overshoot
 	c.flyingProc, c.blend, c.gaGearUp = true, joinBlend{}, false
 	c.monitorEvery(types.SIMCONNECT_PERIOD_SECOND)
 	c.goArounds++
@@ -688,6 +692,25 @@ func downwindLeg(route []airport.NavPoint, i int, hdg float64) bool {
 		return math.Abs(headingDiff(calc.BearingDegrees(a.Lat, a.Lon, b.Lat, b.Lon), hdg+180)) <= downwindLegDeg
 	}
 	return false
+}
+
+// SetGoAroundOvershootFt has the arrival's next go-around (GoAround, by an
+// injected IFR arrival) climb ft above its go-around level on the climb
+// straight ahead (its first missed approach point), down to the level
+// again from the turn: a wind-shear recovery at maximum thrust overshoots
+// a low level-off (UK CAA CAP 493 S2 Ch4 §4.2, §5.1). ProcedurePlan shows
+// it, so the rejoin is planned with it. 0: none (as before).
+func (c *ArrivalController) SetGoAroundOvershootFt(ft float64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gaOvershootFt = max(ft, 0)
+}
+
+// overshootFt is the next go-around's overshoot, taken (c.mu held).
+func (c *ArrivalController) overshootFt() float64 {
+	ft := c.gaOvershootFt
+	c.gaOvershootFt = 0
+	return ft
 }
 
 // SetGoAroundStreams gives an arrival the ways ahead of the others coming
