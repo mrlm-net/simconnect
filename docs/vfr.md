@@ -53,6 +53,17 @@ A `Runway` is a runway end as landed on: the landing threshold, heading true, le
 
 A `TouchdownDetector` on a runway takes `Sample`s in order: the time, the position, the on-ground flag (or the height above the ground with `ContactAGLFt`), the vertical speed, bank, pitch and speeds. It arms once the aircraft is airborne, so a take-off is not a landing. `Feed` returns `EventTouchdown` at the first touch and `EventFinal` once 5 s have passed on the ground. `Result()` gives the `Touchdown`: the sink rate just before the touch, the distance right of the centreline and past the threshold, whether that was on the runway, the speed, bank and pitch, and `Bounced` / `Bounces` (airborne for 0.25 s or more within 5 s of a touch).
 
+## Runway keeper
+
+`NewRunwayKeeper(runway)` keeps an aircraft rolling on a runway on its centreline, for a take-off roll up to lift-off and a landing rollout after touchdown. Feed `Update` a `KeeperSample` every frame or two (15–30 Hz; a 1 s tick is too slow): the time, position, true heading, ground speed and airspeed, the on-ground flag, the yaw rate if read (else it is taken from the heading change), and the wind. It returns `KeeperControls`: `Rudder` and `Aileron` (−1…1, right positive), `Active`, and `Released` once when it stops steering. It is active only on the ground, on the runway (threshold to far end, within the half width plus 5 m) and from 5 kt; it lets go when airborne, off the runway or slower.
+
+- Rudder: the heading wanted points back at the centreline from an aim point 2 s ahead (at least 30 m, at most 10° off the runway's heading). The rudder is the heading error, damped by the yaw rate, plus a held rudder built up near the centreline against a crosswind's weathervaning. The gains are scaled by speed (authority grows with it), and the rudder moves at most 2 of its full travel a second.
+- Aileron: into the wind, in proportion to the crosswind up to 15 kt, full at 10 kt airspeed and none by 55 kt. `NoAileron` leaves it alone.
+
+On Windows, `Send(controls, kc, state)` writes them through `pkg/systems` `Controls` (`AXIS_RUDDER_SET`, `AXIS_AILERONS_SET` by default): while active, centred once on release, nothing otherwise, so the player's controls are left alone. Pedals or a yoke that hold a value fight the writes.
+
+Every gain, speed and limit is an estimate. They were tuned against a simple offline model of a rolling light single, not in the simulator; live tuning for the C172 is open.
+
 ## Autopilot and GPS
 
 `NewAutopilot(controls)` (Windows only, as `pkg/systems`) takes a `pkg/systems` `Controls` (anything with `SetValue` and `Set`), so each aircraft's profile decides the events: `HEADING_BUG_SET`, `AP_ALT_VAR_SET_ENGLISH`, `AP_HDG_HOLD_ON`, `AP_ALT_HOLD_ON` and `AUTOPILOT_ON` by default. Each tick, `Update(guidance, position, state, now)` moves the heading bug toward the course with an intercept: 30° at 0.5 NM off course or more, less nearer, none on course. It corrects for the wind drift it sees, moves the bug at most 3° a second from the aircraft's heading, and sends it only when it moved a whole degree. It selects the waypoint's altitude (to 100 ft), then engages the master, heading hold and altitude hold if they are off. Not verified live: that the stock Cessna 172's altitude hold climbs or descends to a newly selected altitude.
