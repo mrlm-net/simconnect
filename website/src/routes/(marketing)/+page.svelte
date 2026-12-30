@@ -405,7 +405,7 @@ mgr.Start()`;
 					Let AI assistants query live simulator data and the full SimConnect SDK reference through the Model Context Protocol. Works with Claude Code, Claude Desktop, and any MCP-compatible client.
 				</p>
 				<div class="mt-5 flex flex-wrap gap-2">
-					{#each ['1 800+ SimVars', 'Live data', 'Events', 'AI traffic', 'MSFS 2020 & 2024', '78 MCP tools'] as tag (tag)}
+					{#each ['1 800+ SimVars', 'Live data', 'Events', 'AI traffic', 'MSFS 2020 & 2024', '78 MCP tools'] as tag (tag)}
 						<span class="pill">{tag}</span>
 					{/each}
 				</div>
