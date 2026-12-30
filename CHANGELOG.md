@@ -9,6 +9,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- A SimConnect call that the loaded `SimConnect.dll` does not have no longer panics. Older simulators' DLLs lack the newer calls: FSX and Prepar3D lack the Flow and Input Event APIs, and MSFS 2020 lacks the 2024-only calls. Such a call now returns `E_NOTIMPL`, so the public method returns its usual `failed with HRESULT: 0x80004001` error, and stderr says once which procedure is missing. `internal/simconnect.ErrUnsupported` marks the cause. The trace's `SimConnect_GetLastSentPacketID` lookup is skipped on a DLL without it
+
 ## [0.235.0] - 2026-12-31
 
 Violations ([Violations](docs/traffic-violations.md)): AI errors for controllers to catch and the player's own violations for scoring, opt-in (with none set the traffic is as before; sources UK CAA CAP 493 and CAP 413, shares, margins and severities estimates). Plus the live flight phase, user-aircraft taxi steering with planned braking, and light-aircraft standards for flight assessment.
