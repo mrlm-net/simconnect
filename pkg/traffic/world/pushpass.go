@@ -218,9 +218,10 @@ func (it *controlled) holdPushForPassing(req string) bool {
 	}
 	down := o != nil && o.onGroundNow()
 	var pos airport.LatLon
+	model := ""
 	if down {
 		o.mu.Lock()
-		pos = o.view.Position
+		pos, model = o.view.Position, o.view.Model
 		o.mu.Unlock()
 	}
 	// An arrival held for: when it is by what the push sweeps, or along
@@ -265,8 +266,14 @@ func (it *controlled) holdPushForPassing(req string) bool {
 	it.mu.Unlock()
 	if first {
 		it.cc.log.printf("%-6s ground: pushback held — %s taxiing through the push", it.Tail, o.Tail)
-		it.say(traffic.Transmission{Position: traffic.PosGround, Callsign: it.Tail, Intent: traffic.IntentStandby,
-			Text: it.Tail + ", standby, traffic passing behind"})
+		if down && it.cc.flowActive() {
+			// With flow operations, CAP 413 §4.11's words: "negative. Expect
+			// one minute delay due B747 taxiing behind" (flowops.go).
+			it.say(traffic.PushbackHeldFor(it.Tail, pushDelayMin(by, byOK), typeOfTitle(model)))
+		} else {
+			it.say(traffic.Transmission{Position: traffic.PosGround, Callsign: it.Tail, Intent: traffic.IntentStandby,
+				Text: it.Tail + ", standby, traffic passing behind"})
+		}
 	}
 	it.cc.pending.later(now.Add(pushPassRetry), func() { it.askGround(req) })
 	return true

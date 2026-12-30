@@ -303,6 +303,9 @@ func phraseFAA(cs string, in Intent, p map[string]string) (string, bool) {
 		if p[ParamSquawk] != "" {
 			s += ", squawk " + p[ParamSquawk]
 		}
+		if p[ParamSlot] != "" {
+			s += ", slot time " + p[ParamSlot]
+		}
 		return s, true
 	case IntentTaxi:
 		if p[ParamStand] != "" {
@@ -726,6 +729,9 @@ func departureClearance(p map[string]string) string {
 	if p[ParamSquawk] != "" {
 		s += ", squawk " + p[ParamSquawk]
 	}
+	if p[ParamSlot] != "" {
+		s += ", slot time " + p[ParamSlot] // flow.go, the words estimate
+	}
 	return s
 }
 
@@ -874,14 +880,21 @@ type DepartureClearance struct {
 	Runway      string
 	Level       string // the initial climb, LevelSaid: "5000 feet"
 	Squawk      string // "4521"
+	// Slot: the flight's CTOT as said (SlotSaid, "1435"), "" none: "slot
+	// time 1435" after the squawk (flow.go). The CTOT is part of the
+	// clearance (ATFCM Users Manual 8.2.2.1 a); the words are an estimate.
+	Slot string
 }
 
 // ClearedDeparture is the departure clearance: "CSA123, cleared to
 // Frankfurt, BALTU 7D departure, runway 24, climb via SID to 5000 feet,
 // squawk 4521".
 func ClearedDeparture(cs string, c DepartureClearance) Transmission {
-	return Say(Transmission{Position: PosDelivery, Callsign: cs, Intent: IntentDepartureClearance, Params: map[string]string{
-		ParamDest: c.Destination, ParamSID: c.SID, ParamRunway: c.Runway, ParamLevel: c.Level, ParamSquawk: c.Squawk}})
+	p := map[string]string{ParamDest: c.Destination, ParamSID: c.SID, ParamRunway: c.Runway, ParamLevel: c.Level, ParamSquawk: c.Squawk}
+	if c.Slot != "" {
+		p[ParamSlot] = c.Slot // none: the parameters as before
+	}
+	return Say(Transmission{Position: PosDelivery, Callsign: cs, Intent: IntentDepartureClearance, Params: p})
 }
 
 // ClearedArrival clears an arrival's STAR (SaidProcedure) to runway,

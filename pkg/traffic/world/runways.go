@@ -428,6 +428,10 @@ func (t *towers) tick(now time.Time) {
 			c.Takeoff = t.takeoffFilter(g, c.Takeoff, &c, ours)
 			c.LineUp = t.lineUpFilter(g, c.LineUp, &c, ours)
 		}
+		// Inside its slot's window (flowops.go): none sooner.
+		c.Takeoff, c.LineUp = t.slotFilter(c.Takeoff, &c, ours), t.slotFilter(c.LineUp, &c, ours)
+		t.slotFilterBehind(c.LineUpBehind, &c, ours)
+		t.slotFilterBehind(c.LineUpBehindDeparting, &c, ours)
 		t.lineUpBehind(rc, k.icao, k.rwy, list, ours)
 		t.crewDecides(k.icao, list, ours)
 		t.crewRejects(ours)

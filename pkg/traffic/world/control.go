@@ -1841,6 +1841,9 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 				it.say(it.initial(traffic.RequestClearance(station, r.Tail, it.view.Stand, info, dest)))
 				dc := traffic.DepartureClearance{Destination: dest, SID: it.procSaid,
 					Runway: r.Runway, Level: it.climbSaid, Squawk: it.view.Squawk}
+				// Its slot, if regulated (flowops.go): the CTOT in the clearance
+				// (CAP 493 S1 Ch4 §14.1).
+				dc.Slot = cc.flowRegister(it)
 				clr := traffic.ClearedDeparture(r.Tail, dc)
 				// Delivery staffed: the clearance waits for the player
 				// (action "clearance"), as every other one does (#1156).
@@ -5128,6 +5131,9 @@ func (cc *controlCenter) forget(it *controlled) {
 	v := cc.vehATC
 	cc.mu.Unlock()
 	cc.leaveHolds(it)
+	if it.dep != nil {
+		cc.flowForget(it.Tail) // its slot free again, gone before take-off (flowops.go)
+	}
 	// Its vehicles' calls go with it: an object ID used again is a new
 	// vehicle, asking anew (#64).
 	if v != nil {
@@ -5262,6 +5268,9 @@ func (it *controlled) logChanges(prev ControlView, ev TaxiOrArrival) {
 			extra += " of " + v.HoldingShortOf
 		}
 		it.cc.log.printf("%s: %s → %s%s  (%.0f kt, hdg %.0f)", who, prev.State, v.State, extra, v.GroundSpeed, v.Heading)
+		if it.dep != nil {
+			it.cc.flowState(v.Tail, v.State) // off its stand, its take-off against its slot (flowops.go)
+		}
 	}
 	if action := clearanceOf(v.Kind, prev.State, v.State); action != "" {
 		if it.spoken[action] {

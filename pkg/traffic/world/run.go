@@ -1438,6 +1438,7 @@ func (w *World) Register(mux *http.ServeMux) {
 	registerModelProviders(mux, w) // models by provider (providers.go)
 	registerJetways(mux, w)        // jetways for our traffic (jetways.go)
 	registerWeatherOps(mux, w)     // weather operations: LVP, runway surface, cells (weatherops.go)
+	registerFlowOps(mux, w)        // flow operations: slots and start-up delays (flowops.go)
 	registerCorridor(mux, st)
 
 	mux.HandleFunc("GET /api/geojson", func(w http.ResponseWriter, r *http.Request) {
