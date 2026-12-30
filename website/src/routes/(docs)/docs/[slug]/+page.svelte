@@ -19,7 +19,7 @@
 
 <SeoHead
 	{siteConfig}
-	title="{data.doc.title} - SimConnect Go SDK"
+	title="{data.doc.title} – SimConnect Go SDK"
 	description={data.doc.description}
 	path="/docs/{data.doc.slug}"
 	type="article"

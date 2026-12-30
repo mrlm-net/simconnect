@@ -232,7 +232,7 @@ mgr.Start()`;
 	<div class="relative mx-auto grid max-w-6xl items-center gap-10 lg:grid-cols-[1.05fr_1fr] [&>*]:min-w-0">
 		<div class="pb-6 lg:pb-16">
 			<div class="mb-6 flex flex-wrap gap-2">
-				<span class="hpill"><span class="live"></span>Go SDK for <a href="https://www.flightsimulator.com/" target="_blank" rel="noopener noreferrer" class="sim-link">Microsoft Flight Simulator</a> 2020 &amp; <a href="https://www.flightsimulator.com/microsoft-flight-simulator-2024/" target="_blank" rel="noopener noreferrer" class="sim-link">2024</a> · <a href="https://docs.flightsimulator.com/html/Programming_Tools/SimConnect/SimConnect_SDK.htm" target="_blank" rel="noopener noreferrer" class="sim-link">SimConnect</a></span>
+				<span class="hpill"><span class="live"></span>Go SDK for <a href="https://www.flightsimulator.com/" target="_blank" rel="noopener noreferrer" class="sim-link">Microsoft Flight Simulator</a> 2020&nbsp;&amp;&nbsp;<a href="https://www.flightsimulator.com/microsoft-flight-simulator-2024/" target="_blank" rel="noopener noreferrer" class="sim-link">2024</a> · <a href="https://docs.flightsimulator.com/html/Programming_Tools/SimConnect/SimConnect_SDK.htm" target="_blank" rel="noopener noreferrer" class="sim-link">SimConnect</a></span>
 			</div>
 			<h1 class="mb-5 text-4xl leading-[1.05] font-semibold tracking-tight sm:text-6xl">
 				Build sim games<br />that feel <span class="glow-word">alive</span>.
@@ -482,7 +482,7 @@ mgr.Start()`;
 			<p class="eyebrow mb-3">Business Source License 1.1</p>
 			<h2 class="mb-3 text-xl font-semibold tracking-tight" style="color: var(--text);">Commercial use</h2>
 			<p class="mb-6 text-sm leading-relaxed" style="color: var(--text-2);">
-				Free for personal, hobby, community, education and non-profit use. A paid add-on or product, a paid service, or use inside a business needs a commercial licence: open an issue or write to hello@dreambuiltsim.com and we'll sort it out.
+				Free for personal, hobby, community, education and non-profit use. A paid add-on or product, a paid service, or use inside a business needs a commercial licence: open an issue or write to hello@dreambuiltsim.com and we’ll sort it out.
 			</p>
 			<div class="mt-auto flex flex-wrap gap-3">
 				<a href="{siteConfig.repoUrl}/issues" target="_blank" rel="noopener noreferrer" class="btn">Open an issue {@render external()}</a>
