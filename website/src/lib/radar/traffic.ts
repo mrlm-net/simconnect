@@ -279,6 +279,25 @@ export function weather(r: Rand): Weather {
 	};
 }
 
+// Temperature, dew point and sky follow from the drawn weather, so adding them does
+// not draw more numbers and move the traffic that follows.
+export function atisBroadcast(w: Weather, now: Date) {
+	const temp = ((w.qnh * 7 + w.windDir) % 15) + 2;
+	const dew = temp - 2 - (w.windKt % 5);
+	const sky = w.qnh >= 1013 ? 'CAVOK' : 'visibility 10 kilometres or more, scattered 3500 feet';
+	// LKPR reports every half hour, at :00 and :30
+	const hh = String(now.getUTCHours()).padStart(2, '0');
+	const mm = now.getUTCMinutes() < 30 ? '00' : '30';
+	return {
+		time: `${hh}${mm}`,
+		text:
+			`Ruzyně information ${w.atis}, time ${hh}${mm}. Runway in use 24. ` +
+			`Wind ${String(w.windDir).padStart(3, '0')} degrees ${w.windKt} knots, ${sky}, ` +
+			`temperature ${temp}, dew point ${dew}, QNH ${w.qnh}. ` +
+			`Acknowledge information ${w.atis} on first contact.`
+	};
+}
+
 export const windText = (w: Weather) => `${String(w.windDir).padStart(3, '0')}${String(w.windKt).padStart(2, '0')}KT`;
 
 // --- Paths ---------------------------------------------------------------------
@@ -428,8 +447,8 @@ export function createTraffic(seed: number) {
 			const t0 = land - toTd;
 			fleet.push({ id: nextId++, kind: 'arr', callsign: a.cs, type: a.type, path: ap, appear: t0, t0, gone: t0 + ap.time });
 			radio.push(
-				{ t: land - 100, who: a.cs, text: `Praha Tower, ${a.say}, established ILS 24` },
-				{ t: land - 92, who: 'TWR', text: `${a.say}, Praha Tower, ${wind}, runway 24, cleared to land` },
+				{ t: land - 100, who: a.cs, text: `Ruzyně Tower, ${a.say}, established ILS 24` },
+				{ t: land - 92, who: 'TWR', text: `${a.say}, Ruzyně Tower, ${wind}, runway 24, cleared to land` },
 				{ t: land - 86, who: a.cs, text: `Cleared to land runway 24, ${a.say}` },
 				{ t: land + 30, who: 'TWR', text: `${a.say}, vacate left, contact Ground` }
 			);
@@ -505,7 +524,7 @@ export function createTraffic(seed: number) {
 			const from = toward((hdg + 180) % 360);
 			const to = toward(hdg);
 			radio.push(
-				{ t: t0 + 40, who: cs, text: `Praha Tower, ${cs.slice(0, 2)}-${cs.slice(2)}, ${type.split('/')[0]}, ${from} to ${to}, ${alt} feet, request zone transit` },
+				{ t: t0 + 40, who: cs, text: `Ruzyně Tower, ${cs.slice(0, 2)}-${cs.slice(2)}, ${type.split('/')[0]}, ${from} to ${to}, ${alt} feet, request zone transit` },
 				{ t: t0 + 48, who: 'TWR', text: `${say}, transit approved, not above ${alt} feet, QNH ${wx.qnh}, report leaving the zone` }
 			);
 			nextVfr += int(r, 140, 260);
