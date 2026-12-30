@@ -237,9 +237,9 @@ mgr.Start()`;
 			<h1 class="mb-5 text-4xl leading-[1.05] font-semibold tracking-tight sm:text-6xl">
 				Build sim games<br />that feel <span class="glow-word">alive</span>.
 			</h1>
-			<p class="mb-8 max-w-xl text-base leading-relaxed sm:text-lg" style="color: #b7c3d1;">
+			<p class="mb-8 max-w-xl text-base leading-relaxed sm:text-lg" style="color: var(--h-muted);">
 				ATC games, VFR challenges, living airports and cockpit rigs, on a
-				<span style="color: #e8eef5;">typed, zero-dependency</span> Go SDK over SimConnect.dll.
+				<span style="color: var(--h-fg);">typed, zero-dependency</span> Go SDK over SimConnect.dll.
 				Traffic with its own ATC, scoring, a camera director: the simulator side is done.
 			</p>
 			<div class="mb-8 flex flex-wrap gap-3">
@@ -256,7 +256,7 @@ mgr.Start()`;
 				{#if data.milestone}
 					<a href="{siteConfig.repoUrl}/milestone/{data.milestone.number}" target="_blank" rel="noopener noreferrer" class="hpill">upcoming <span class="mono">{data.milestone.title}</span></a>
 				{/if}
-				<a href="{siteConfig.maker.url}" target="_blank" rel="noopener noreferrer" class="hpill">made by <strong style="color: #e8eef5;">{siteConfig.maker.name}</strong></a>
+				<a href="{siteConfig.maker.url}" target="_blank" rel="noopener noreferrer" class="hpill">made by <strong style="color: var(--h-fg);">{siteConfig.maker.name}</strong></a>
 			</div>
 		</div>
 
@@ -507,47 +507,136 @@ mgr.Start()`;
 </section>
 
 <style>
-	/* --- Hero: always dark, whatever the theme ------------------------------ */
+	/* --- Hero: night ops in dark, a lit ops room in light; the scope stays a dark screen */
 	.hero {
-		color: #e8eef5;
+		--h-fg: #e8eef5;
+		--h-title: #f2f6fa;
+		--h-muted: #b7c3d1;
+		--h-grid: rgba(120, 160, 190, 0.07);
+		--h-glow: linear-gradient(100deg, #5ee0c1 0%, #9db6cc 60%, #e8eef5 100%);
+		--h-glow-shadow: 0 0 40px rgba(94, 224, 193, 0.25);
+		--h-pill-border: #243444;
+		--h-pill-border-hover: #3d5568;
+		--h-pill-bg: rgba(18, 26, 34, 0.7);
+		--h-btn-border: #2a3b4b;
+		--h-btn-border-hover: #46627a;
+		--h-btn-bg: rgba(18, 26, 34, 0.8);
+		--h-btn-bg-hover: #142029;
+		--h-primary: #5ee0c1;
+		--h-primary-hover: #7ff0d3;
+		--h-primary-shadow: 0 0 24px rgba(94, 224, 193, 0.35);
+		--h-rule: #16232e;
+		--h-ticker-bg: rgba(6, 10, 14, 0.9);
+		--h-ticker-fg: #9fb3c2;
+		--h-who-bg: #11262b;
+		--h-who-fg: #5ee0c1;
+		--h-cmd-border: #243444;
+		--h-cmd-bg: rgba(10, 16, 22, 0.85);
+		--h-cmd-btn: #7d8fa0;
+		--h-prompt: #5ee0c1;
+		color: var(--h-fg);
 		background:
 			radial-gradient(ellipse 60% 70% at 78% 35%, rgba(94, 224, 193, 0.12) 0%, transparent 65%),
 			radial-gradient(ellipse 50% 60% at 10% 0%, rgba(74, 104, 132, 0.35) 0%, transparent 70%),
 			#070b10;
 	}
+	:global(:root[data-theme='light']) .hero {
+		--h-fg: #15191e;
+		--h-title: #10151b;
+		--h-muted: #444c57;
+		--h-grid: rgba(43, 52, 64, 0.07);
+		--h-glow: linear-gradient(100deg, #0d8a70 0%, #2f6f8f 70%, #3c5168 100%);
+		--h-glow-shadow: none;
+		--h-pill-border: #d3d8df;
+		--h-pill-border-hover: #9aa5b2;
+		--h-pill-bg: rgba(255, 255, 255, 0.85);
+		--h-btn-border: #c4cbd4;
+		--h-btn-border-hover: #8d98a6;
+		--h-btn-bg: #ffffff;
+		--h-btn-bg-hover: #f5f6f8;
+		--h-primary: #3fd2ae;
+		--h-primary-hover: #5ee0c1;
+		--h-primary-shadow: 0 6px 18px rgba(13, 138, 112, 0.22);
+		--h-rule: #dadee4;
+		--h-ticker-bg: #ffffff;
+		--h-ticker-fg: #444c57;
+		--h-who-bg: #dcf2eb;
+		--h-who-fg: #0b6b57;
+		--h-cmd-border: #d3d8df;
+		--h-cmd-bg: #ffffff;
+		--h-cmd-btn: #616a76;
+		--h-prompt: #0d8a70;
+		background:
+			radial-gradient(ellipse 55% 65% at 78% 38%, rgba(94, 224, 193, 0.16) 0%, transparent 65%),
+			radial-gradient(ellipse 50% 60% at 8% 0%, rgba(91, 122, 150, 0.14) 0%, transparent 70%),
+			linear-gradient(180deg, #f7f8fa 0%, #eef0f3 100%);
+	}
+	@media (prefers-color-scheme: light) {
+		:global(:root:not([data-theme='dark'])) .hero {
+			--h-fg: #15191e;
+			--h-title: #10151b;
+			--h-muted: #444c57;
+			--h-grid: rgba(43, 52, 64, 0.07);
+			--h-glow: linear-gradient(100deg, #0d8a70 0%, #2f6f8f 70%, #3c5168 100%);
+			--h-glow-shadow: none;
+			--h-pill-border: #d3d8df;
+			--h-pill-border-hover: #9aa5b2;
+			--h-pill-bg: rgba(255, 255, 255, 0.85);
+			--h-btn-border: #c4cbd4;
+			--h-btn-border-hover: #8d98a6;
+			--h-btn-bg: #ffffff;
+			--h-btn-bg-hover: #f5f6f8;
+			--h-primary: #3fd2ae;
+			--h-primary-hover: #5ee0c1;
+			--h-primary-shadow: 0 6px 18px rgba(13, 138, 112, 0.22);
+			--h-rule: #dadee4;
+			--h-ticker-bg: #ffffff;
+			--h-ticker-fg: #444c57;
+			--h-who-bg: #dcf2eb;
+			--h-who-fg: #0b6b57;
+			--h-cmd-border: #d3d8df;
+			--h-cmd-bg: #ffffff;
+			--h-cmd-btn: #616a76;
+			--h-prompt: #0d8a70;
+			background:
+				radial-gradient(ellipse 55% 65% at 78% 38%, rgba(94, 224, 193, 0.16) 0%, transparent 65%),
+				radial-gradient(ellipse 50% 60% at 8% 0%, rgba(91, 122, 150, 0.14) 0%, transparent 70%),
+				linear-gradient(180deg, #f7f8fa 0%, #eef0f3 100%);
+		}
+	}
 	.grid-bg {
 		position: absolute;
 		inset: 0;
 		background-image:
-			linear-gradient(rgba(120, 160, 190, 0.07) 1px, transparent 1px),
-			linear-gradient(90deg, rgba(120, 160, 190, 0.07) 1px, transparent 1px);
+			linear-gradient(var(--h-grid) 1px, transparent 1px),
+			linear-gradient(90deg, var(--h-grid) 1px, transparent 1px);
 		background-size: 44px 44px;
 		mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, #000 40%, transparent 100%);
 	}
 	.hero h1 {
-		color: #f2f6fa;
+		color: var(--h-title);
 	}
 	.glow-word {
-		background: linear-gradient(100deg, #5ee0c1 0%, #9db6cc 60%, #e8eef5 100%);
+		background: var(--h-glow);
 		-webkit-background-clip: text;
 		background-clip: text;
 		color: transparent;
-		text-shadow: 0 0 40px rgba(94, 224, 193, 0.25);
+		text-shadow: var(--h-glow-shadow);
 	}
 	.hpill {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.45rem;
 		padding: 0.25rem 0.7rem;
-		border: 1px solid #243444;
+		border: 1px solid var(--h-pill-border);
 		border-radius: 999px;
-		background: rgba(18, 26, 34, 0.7);
-		color: #b7c3d1;
+		background: var(--h-pill-bg);
+		color: var(--h-muted);
 		font-size: 0.78rem;
 	}
 	a.hpill:hover {
-		border-color: #3d5568;
-		color: #e8eef5;
+		border-color: var(--h-pill-border-hover);
+		color: var(--h-fg);
 	}
 	.live {
 		width: 7px;
@@ -575,9 +664,9 @@ mgr.Start()`;
 		min-height: 42px;
 		padding: 0.5rem 1.15rem;
 		border-radius: 6px;
-		border: 1px solid #2a3b4b;
-		background: rgba(18, 26, 34, 0.8);
-		color: #e8eef5;
+		border: 1px solid var(--h-btn-border);
+		background: var(--h-btn-bg);
+		color: var(--h-fg);
 		font-size: 0.9rem;
 		font-weight: 500;
 		transition:
@@ -586,18 +675,18 @@ mgr.Start()`;
 			transform 120ms;
 	}
 	.hbtn:hover {
-		border-color: #46627a;
-		background: #142029;
+		border-color: var(--h-btn-border-hover);
+		background: var(--h-btn-bg-hover);
 	}
 	.hbtn-primary {
-		border-color: #5ee0c1;
-		background: #5ee0c1;
+		border-color: var(--h-primary);
+		background: var(--h-primary);
 		color: #06221b;
-		box-shadow: 0 0 24px rgba(94, 224, 193, 0.35);
+		box-shadow: var(--h-primary-shadow);
 	}
 	.hbtn-primary:hover {
-		background: #7ff0d3;
-		border-color: #7ff0d3;
+		background: var(--h-primary-hover);
+		border-color: var(--h-primary-hover);
 		transform: translateY(-1px);
 	}
 
@@ -608,15 +697,15 @@ mgr.Start()`;
 		text-underline-offset: 2px;
 	}
 	.sim-link:hover {
-		color: #e8eef5;
+		color: var(--h-fg);
 		text-decoration-color: #5ee0c1;
 	}
 
 	/* --- The frequency ticker ---------------------------------------------------- */
 	.ticker {
 		overflow: hidden;
-		border-top: 1px solid #16232e;
-		background: rgba(6, 10, 14, 0.9);
+		border-top: 1px solid var(--h-rule);
+		background: var(--h-ticker-bg);
 		mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
 	}
 	.ticker-track {
@@ -641,14 +730,14 @@ mgr.Start()`;
 		white-space: nowrap;
 		font-family: var(--font-mono);
 		font-size: 0.78rem;
-		color: #9fb3c2;
+		color: var(--h-ticker-fg);
 	}
 	.ticker-list .who {
 		margin-right: 0.6rem;
 		padding: 0.05rem 0.35rem;
 		border-radius: 3px;
-		background: #11262b;
-		color: #5ee0c1;
+		background: var(--h-who-bg);
+		color: var(--h-who-fg);
 		font-size: 0.68rem;
 		letter-spacing: 0.06em;
 	}
@@ -768,22 +857,22 @@ mgr.Start()`;
 		color: var(--ok);
 	}
 	.cmd-dark {
-		border-color: #243444;
-		background: rgba(10, 16, 22, 0.85);
+		border-color: var(--h-cmd-border);
+		background: var(--h-cmd-bg);
 		box-shadow: none;
 	}
 	.cmd-dark code {
-		color: #e8eef5;
+		color: var(--h-fg);
 	}
 	.cmd-dark .prompt {
-		color: #5ee0c1;
+		color: var(--h-prompt);
 	}
 	.cmd-dark button {
-		color: #7d8fa0;
+		color: var(--h-cmd-btn);
 	}
 	.cmd-dark button:hover {
-		color: #e8eef5;
-		background: #142029;
+		color: var(--h-fg);
+		background: var(--h-btn-bg-hover);
 	}
 	.code {
 		margin: 0;

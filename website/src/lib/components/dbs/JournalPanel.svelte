@@ -12,7 +12,7 @@
 <section class="px-6 pt-10" aria-labelledby="journal-heading">
 	<div class="dbs journal mx-auto max-w-6xl">
 		<div class="min-w-0 flex-1">
-			<h2 id="journal-heading" class="dbs-label mb-2" style="color: #a8a8ae;">DreamBuiltSim · Hangar Journal{#if latest}&nbsp;· {day(latest.date)}{/if}</h2>
+			<h2 id="journal-heading" class="dbs-label mb-2">DreamBuiltSim · Hangar Journal{#if latest}&nbsp;· {day(latest.date)}{/if}</h2>
 			{#if latest}
 				<a href={latest.link} target="_blank" rel="noopener noreferrer" class="dbs-title title">{latest.title}</a>
 				<p class="desc">{latest.description}</p>
@@ -20,7 +20,7 @@
 				<p class="desc">Notes from the studio that builds on this SDK: the rig, the patches it waits out, the tools behind the cockpit.</p>
 			{/if}
 		</div>
-		<a href={url} target="_blank" rel="noopener noreferrer" class="dbs-btn more" style="color: #f2f1ec;">Journal <span aria-hidden="true">↗</span></a>
+		<a href={url} target="_blank" rel="noopener noreferrer" class="dbs-btn more">Journal <span aria-hidden="true">↗</span></a>
 	</div>
 </section>
 
@@ -39,6 +39,35 @@
 		font-size: 1.35rem;
 		color: #fff;
 	}
+	/* Light theme: DreamBuiltSim's cream and ink, like the rig card */
+	:global(:root[data-theme='light']) .journal {
+		background: var(--dbs-cream);
+		color: var(--dbs-fg);
+		border-color: var(--dbs-rule);
+	}
+	:global(:root[data-theme='light']) .title,
+	:global(:root[data-theme='light']) .more {
+		color: var(--dbs-ink);
+	}
+	:global(:root[data-theme='light']) .more:hover {
+		background: var(--dbs-ink);
+		color: #fff;
+	}
+	@media (prefers-color-scheme: light) {
+		:global(:root:not([data-theme='dark'])) .journal {
+			background: var(--dbs-cream);
+			color: var(--dbs-fg);
+			border-color: var(--dbs-rule);
+		}
+		:global(:root:not([data-theme='dark'])) .title,
+		:global(:root:not([data-theme='dark'])) .more {
+			color: var(--dbs-ink);
+		}
+		:global(:root:not([data-theme='dark'])) .more:hover {
+			background: var(--dbs-ink);
+			color: #fff;
+		}
+	}
 	.title:hover {
 		text-decoration: underline;
 		text-underline-offset: 4px;
@@ -56,6 +85,11 @@
 	.more {
 		flex: none;
 		height: 40px;
+		color: #f2f1ec;
+	}
+	.more:hover {
+		background: #f2f1ec;
+		color: #070707;
 	}
 	@media (max-width: 640px) {
 		.journal {
