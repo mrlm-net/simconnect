@@ -61,13 +61,13 @@ jobs:
           test -n "$ok"
 
   worldtest:
-    name: Whole flights (shard ${{ matrix.shard }}/3)
+    name: Whole flights (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -81,12 +81,13 @@ jobs:
         # Windows with this. A test of another airport skips. A pass means
         # flights were flown: fails on any failure, or if too few ran.
         # Split in shards run side by side (#1701: one run took 38.5 of its
-        # 40 minutes): the eligible tests, sorted, dealt round-robin, the first
+        # 40 minutes; four since a shard neared its 30-minute test timeout):
+        # the eligible tests, sorted, dealt round-robin, the first
         # to shard 1, the second to shard 2 and so on. The same split on every
         # run, each test in one shard only.
         env:
           SKIP: '^TestMorningPeakHasArrivals$|^TestArrivalNoClearanceGoesAround$|^TestArrivalNoClearanceDiverts$|^TestNoClearanceDiversionFlies$|^TestDepartureRunwayHasSID$|^TestFaceOutStandPullsIn$|^TestLineUpTakeoffLandingWords$|^TestMainEntranceFirst$|^TestPlayerRescue$|^TestPlayerRescueSmooth$|^TestReadyForTaxiContact$|^TestSayingUntil$|^TestSceneLinesToTheTimetable$|^TestSceneMute$|^TestScheduleTuningLead$|^TestSpotsAnyAirport$|^TestStaffedAssist$|^TestStaffedDepartureLevelsOff$|^TestStaffedSafetyNet$|^TestTaxiClearanceNotRepeated$|^TestTowerCallsUnchanged$|^TestUptoByName$|^TestVacateSaidOnce$|^TestWakeCautionVFR$|^TestSayCustomCrewOnOwnFrequency$|^TestScenarioPushAlreadyCleared$|^TestRefusedPushNotSaidAgain$|^TestGameFlightsAreScheduled$|^TestSlowLeaderFastFollower$|^TestTaxiCrossesRunwayNotInUse$|^TestGoAroundRejoinKeepsSpacing$|^TestArrivalBacktracksTNCM$|^TestDepartureRunwayByClassLKTB$|^TestEnrouteToldStaffed$|^TestEnrouteToldUnstaffed$|^TestGameArrivalWithoutSTAR$|^TestScheduleEnrouteArrivalWithoutSTAR$|^TestScheduleEnrouteArrivalsFitStands$|^TestGameVFRField$|^TestVFRCircuitSpeed$|^TestLineUpOnwardTNCM10$|^TestFuelFleetForSchedule$|^TestGroundSpeedMatchesMotion$|^TestWayInStreamReleasesIntoGap$|^TestOpposedStandHoldStream$|^TestOpposedStandHoldDenseStream$'
-          SHARDS: 3
+          SHARDS: 4
           SHARD: ${{ matrix.shard }}
         run: |
           mkdir -p data/LKPR

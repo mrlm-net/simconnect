@@ -610,6 +610,8 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 				}
 				// LVP, the runway's surface and the cells (weatherops.go).
 				safe("weather ops", func() { cc.wxTick(now, sched.airports()) })
+				// Runway inspections, debris and birds (groundops.go).
+				safe("ground ops", func() { cc.groundTick(now, sched.airports()) })
 				safe("pending", func() { cc.pending.run(now) })  // clearances and actions in radio order (#462)
 				safe("agenda", func() { cc.agenda.run(now) })    // the controllers' calls, most urgent first
 				safe("runways", func() { cc.checkRunways(now) }) // a new runway in use re-plans the traffic (#456)
@@ -1439,6 +1441,7 @@ func (w *World) Register(mux *http.ServeMux) {
 	registerJetways(mux, w)        // jetways for our traffic (jetways.go)
 	registerWeatherOps(mux, w)     // weather operations: LVP, runway surface, cells (weatherops.go)
 	registerFlowOps(mux, w)        // flow operations: slots and start-up delays (flowops.go)
+	registerGroundOps(mux, w)      // ground disruptions: inspections, debris, birds (groundops.go)
 	registerCorridor(mux, st)
 
 	mux.HandleFunc("GET /api/geojson", func(w http.ResponseWriter, r *http.Request) {

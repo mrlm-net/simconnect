@@ -90,7 +90,7 @@ func (c *TaxiController) changeRoute(runway, entry string, departure []airport.N
 		return fmt.Errorf("%w: %q at %s", airport.ErrUnknownRunway, runway, g.Layout.ICAO)
 	}
 	switch c.state {
-	case TaxiLiningUp, TaxiLinedUp, TaxiDeparting, TaxiComplete, TaxiFailed, TaxiCancelled:
+	case TaxiLiningUp, TaxiLinedUp, TaxiDeparting, TaxiComplete, TaxiFailed, TaxiCancelled, TaxiReleased:
 		return ErrTooLate
 	}
 	if !end.ForTakeoff() {
@@ -228,6 +228,27 @@ func (c *TaxiController) routeFromHere() error {
 // routeHere is routeFromHere's route for an aircraft at pose, without the
 // controller: pure, so it can be planned off the connection's goroutine.
 func routeHere(g *airport.Graph, prof MotionProfile, pose GroundPose, runway, entry string, opts airport.RouteOptions) (*airport.Route, error) {
+	from, to, err := edgeHere(g, prof, pose)
+	if err != nil {
+		return nil, err
+	}
+	r, err := g.RouteToRunwayFrom(to, from, runway, entry, opts)
+	if err != nil {
+		return nil, err
+	}
+	full, err := g.RouteFromNodes(append([]airport.NodeID{from}, r.Nodes...))
+	if err != nil {
+		return nil, err
+	}
+	full.Runway, full.RunwayEnd, full.Entry, full.HoldShort, full.Tight = r.Runway, r.RunwayEnd, r.Entry, r.HoldShort, r.Tight
+	full.Occupied = r.Occupied
+	return full, nil
+}
+
+// edgeHere is the taxiway edge (from → to) an aircraft at pose is on: the
+// nearest within routeHereMeters of its nose gear running within
+// routeHereDeg of its heading, the nose along it.
+func edgeHere(g *airport.Graph, prof MotionProfile, pose GroundPose) (from, to airport.NodeID, err error) {
 	nose := NoseGear(pose.Position, pose.Heading, prof)
 	from, to, best := airport.NodeID(-1), airport.NodeID(-1), math.Inf(1)
 	for a := range g.Adj {
@@ -255,19 +276,9 @@ func routeHere(g *airport.Graph, prof MotionProfile, pose GroundPose, runway, en
 		}
 	}
 	if from < 0 || best > routeHereMeters {
-		return nil, fmt.Errorf("%w: not on a taxiway to re-plan from", airport.ErrNoRoute)
+		return -1, -1, fmt.Errorf("%w: not on a taxiway to re-plan from", airport.ErrNoRoute)
 	}
-	r, err := g.RouteToRunwayFrom(to, from, runway, entry, opts)
-	if err != nil {
-		return nil, err
-	}
-	full, err := g.RouteFromNodes(append([]airport.NodeID{from}, r.Nodes...))
-	if err != nil {
-		return nil, err
-	}
-	full.Runway, full.RunwayEnd, full.Entry, full.HoldShort, full.Tight = r.Runway, r.RunwayEnd, r.Entry, r.HoldShort, r.Tight
-	full.Occupied = r.Occupied
-	return full, nil
+	return from, to, nil
 }
 
 // A route re-planned from where the aircraft is starts on a taxiway edge

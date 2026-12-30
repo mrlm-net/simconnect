@@ -135,6 +135,14 @@ func (c *ArrivalController) takeover(m arrivalMonitor, pos airport.LatLon, onRun
 	if !onRunway {
 		from = c.track.segmentAt(c.track.pos+prof.WheelbaseMeters-prof.RefAheadMeters) + 1
 	}
+	if c.plan.Ground {
+		// Back to a stand (PlanReturn): its route starts at the edge's node
+		// behind the nose; on from the next one ahead of it.
+		from = 1
+		if from < len(route)-2 && localDist(nose, route[from]) < groundReturnSkipM {
+			from++
+		}
+	}
 	stopNose := NoseGear(c.plan.Stop, c.standHeading, prof)
 	last, axisM := standJoin(route, from, nose, stopNose, c.standHeading)
 	axis := offsetHeading(stopNose, c.standHeading, -axisM)
@@ -167,7 +175,9 @@ func (c *ArrivalController) takeover(m arrivalMonitor, pos airport.LatLon, onRun
 		if i == c.plan.ClearAt() {
 			clear = d // the first node off the runway surface for good
 		}
-		if hs := c.req.Graph.Nodes[c.plan.Route.Nodes[i]].HoldShort; hs != nil && hs.Runway != c.plan.Runway.Index {
+		// Back to a stand: every runway on the way a crossing, its own too
+		// (it has not landed on it).
+		if hs := c.req.Graph.Nodes[c.plan.Route.Nodes[i]].HoldShort; hs != nil && (hs.Runway != c.plan.Runway.Index || c.plan.Ground) {
 			holds = append(holds, holdOnPath{runway: hs.Runway, index: i, node: c.plan.Route.Nodes[i], dist: d})
 		}
 		pts = append(pts, route[i])
@@ -275,6 +285,9 @@ func (c *ArrivalController) takeover(m arrivalMonitor, pos airport.LatLon, onRun
 	// aircraft is already past it.
 	v := m.GroundKts * ktsToMS
 	hold = math.Max(hold, v*v/(2*moverProf.Decel)+2)
+	if c.plan.Ground {
+		hold = 0 // standing: it waits where it is
+	}
 	c.vacateDist = hold
 	c.standJoin = math.Max(0, pathLen(pts)-join)
 	if c.rollThrough {
@@ -295,6 +308,13 @@ func (c *ArrivalController) takeover(m arrivalMonitor, pos airport.LatLon, onRun
 	c.inj.SetModel(c.objectID, c.req.Model)
 	c.note("injector takeover", nil)
 	c.initDrive()
+	if c.plan.Ground {
+		// Its lights as its departure had them: nothing changes at the switch.
+		c.lights, c.ignoreRunway = c.req.Ground.Lights, -1
+		c.lastStep = c.now()
+		c.step()
+		return nil
+	}
 	c.ignoreRunway = c.plan.Runway.Index // runway lights come from the phase until vacated
 	c.lights = m.currentLights()
 	if onRunway {

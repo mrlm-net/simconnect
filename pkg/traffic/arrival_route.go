@@ -563,6 +563,10 @@ type ArrivalPlan struct {
 	// rolls to the far end at taxi speed and leaves by Exit, a turnoff
 	// there leading back (endTurnoff, #1674), with no backtrack.
 	EndTurnoff bool
+	// Ground: no landing, an aircraft back to a stand from where it
+	// stands on a taxiway (PlanReturn): Route starts on its edge, Exit is
+	// Route's first node, Waypoints none.
+	Ground bool
 }
 
 // ClearAt is the Route point where the aircraft is off the landing
