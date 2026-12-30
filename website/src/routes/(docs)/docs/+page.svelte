@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { smart } from '$lib/typography';
 	import { base } from '$app/paths';
 	import SeoHead from '$lib/components/seo/SeoHead.svelte';
 	import { siteConfig } from '$lib/config/site.js';
@@ -76,7 +77,7 @@
 
 <SeoHead
 	{siteConfig}
-	title="Documentation - SimConnect Go SDK"
+	title="Documentation – SimConnect Go SDK"
 	description="SimConnect Go SDK documentation: game-building guides, the client, the manager, navigation, aircraft, traffic and tools"
 	path="/docs"
 />
@@ -110,7 +111,7 @@
 							</h3>
 							{#if doc.description}
 								<p class="text-sm" style="color: var(--color-text-secondary);">
-									{doc.description}
+									{smart(doc.description)}
 								</p>
 							{/if}
 						</a>

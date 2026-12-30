@@ -155,6 +155,23 @@ body {
 	font-size: 15px;
 	line-height: 1.6;
 	-webkit-font-smoothing: antialiased;
+	font-kerning: normal;
+	text-rendering: optimizeLegibility;
+}
+
+/* Even heading lines and no one-word last lines in running text */
+h1,
+h2,
+h3,
+h4 {
+	text-wrap: balance;
+}
+p,
+li,
+dd,
+figcaption,
+blockquote {
+	text-wrap: pretty;
 }
 
 ::selection {

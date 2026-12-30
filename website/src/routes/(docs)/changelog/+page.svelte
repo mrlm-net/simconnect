@@ -56,7 +56,7 @@
 
 <SeoHead
 	{siteConfig}
-	title="Changelog - SimConnect Go SDK"
+	title="Changelog – SimConnect Go SDK"
 	description="Release history for the SimConnect Go SDK."
 	path="/changelog"
 />
