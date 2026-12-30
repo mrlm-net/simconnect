@@ -500,6 +500,10 @@ func (r *remoteArr) SetGoAroundStreams(routes [][]airport.LatLon) {
 	r.c.dropped(r.c.call(r.t, "SetGoAroundStreams", []any{routes}))
 }
 
+func (r *remoteArr) SetGoAroundOvershootFt(ft float64) {
+	r.c.dropped(r.c.call(r.t, "SetGoAroundOvershootFt", []any{ft}))
+}
+
 func (r *remoteArr) Handle(msg engine.Message) bool { return false } // the actuator handles its messages
 
 func (r *remoteArr) HoldAltitude(altFt float64) error {

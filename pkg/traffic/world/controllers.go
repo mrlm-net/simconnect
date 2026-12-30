@@ -107,6 +107,7 @@ type arrivalCtl interface {
 	Expedite(on bool)
 	GoAround() error
 	SetGoAroundStreams(routes [][]airport.LatLon)
+	SetGoAroundOvershootFt(ft float64)
 	Handle(msg engine.Message) bool
 	HoldAltitude(altFt float64) error
 	HoldFix(minFromThresholdNM float64) (traffic.Hold, bool)

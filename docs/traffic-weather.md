@@ -7,7 +7,7 @@ section: "traffic"
 
 # Weather Operations
 
-The World's traffic can work the weather the way a real unit does: low visibility procedures (LVP) are prepared and declared, the runway's surface is reported as runway condition codes (RWYCC), crews ask to deviate round storm cells, and arrivals that cannot land hold for the weather, run short of holding fuel and divert. All of this is **opt-in**. With no weather operations set (`nil`, the default) the traffic behaves exactly as before: low visibility is the old rule (visibility below 550 m or a ceiling below 200 ft, [Weather on final](traffic-separation.md#weather-on-final)), the surface comes from the precipitation, there are no cells, and nothing holds for the weather.
+The World's traffic can work the weather the way a real unit does: low visibility procedures (LVP) are prepared and declared, the runway's surface is reported as runway condition codes (RWYCC), crews ask to deviate round storm cells, arrivals that cannot land hold for the weather, run short of holding fuel and divert, and wind shear is reported, relayed and gone around from. All of this is **opt-in**. With no weather operations set (`nil`, the default) the traffic behaves exactly as before: low visibility is the old rule (visibility below 550 m or a ceiling below 200 ft, [Weather on final](traffic-separation.md#weather-on-final)), the surface comes from the precipitation, there are no cells, nothing holds for the weather, and there is no wind shear.
 
 ```go
 import (
@@ -38,7 +38,7 @@ Numbers marked *estimate* below have no source; the others give the section they
 | `CeilingFt` | ceiling by airport |
 | `LVP` | `auto` (default, from RVR and ceiling), `on`, `off` |
 | `RunwayState` | `traffic.RunwayState` by runway end: the three codes in the direction of use, descriptors, braking |
-| `WindShear` | stored for the next step; not used yet |
+| `WindShear` | wind shear on a final by runway end (`"24"` or `"LKPR 24"`), there while set: [wind shear](#wind-shear-and-gusts) |
 | `ArrivalRate` | stored for the next step; not used yet |
 | `Capabilities` | the lowest approach category by call sign, model, type or `*` (`I`, `II`, `IIIA`, `IIIB`, `IIIC`): [holding for the weather](#holding-for-the-weather) |
 | `HoldingFuelMin` | holding fuel in minutes by call sign, model, type or `*`: [holding fuel](#holding-fuel-and-diversions) |
@@ -48,7 +48,7 @@ Every item set takes precedence over the mode's value on its own. A host can use
 
 ### HTTP
 
-`GET /api/weather-ops` returns the `WeatherOpsView`. `PUT /api/weather-ops` sets it from a `WeatherOps` JSON body. A body of `null` or `{"mode": "off"}` turns it off. An unknown mode, level, LVP mode or approach category, a code outside 0–6, a cell without a radius, a negative RVR or holding fuel, or a `divertIn` without `from` is refused with 400, and nothing changes. `POST /api/weather-ops/divert-in` starts [diversions in](#diversions-in).
+`GET /api/weather-ops` returns the `WeatherOpsView`. `PUT /api/weather-ops` sets it from a `WeatherOps` JSON body. A body of `null` or `{"mode": "off"}` turns it off. An unknown mode, level, LVP mode or approach category, a code outside 0–6, a cell without a radius, a negative RVR or holding fuel, a `windShear` without a runway, or a `divertIn` without `from` is refused with 400, and nothing changes. `POST /api/weather-ops/divert-in` starts [diversions in](#diversions-in). `POST /api/weather-ops/windshear` makes a [wind-shear report](#wind-shear-and-gusts).
 
 ```json
 {"mode": "scripted", "rvr": {"LKPR 24": 350}, "runwayState": {"24": {"rwycc": [5, 5, 3], "descriptor": ["", "", "slush"]}},
@@ -196,6 +196,20 @@ It can also be started at any time with `World.DivertIn(to, from, count, window)
 - Each flight appears on the STAR of the runway in use that is nearest the airport it comes from. Its first call is "Ruzyne Radar, KLM 480, flight level 100, diverting to LKPR due weather at LKKV". It is then sequenced and lands as any other arrival. The aerodrome operator being told is logged (§19.1).
 - The airports diverted from are never an alternate.
 
+## Wind shear and gusts
+
+Wind shear on a final is there when one of these is true. The host set it with `WindShear` (`traffic.WxShear` {`runway` `"24"` or `"LKPR 24"`, `lossKts`, `atFt`}), and it stays while set. The generator made it in `random` (fun never, standard 15%, simulation 30% of the seeds; a loss of 10–25 kt at 200–800 ft, on the finals in use; estimates). The simulator's gusts are 15 kt or more above the mean wind in `fromSim` (estimate). Or a crew reported it in the last 20 minutes (`traffic.WxShearReportFor`; CAP 493 gives no time, so this is an estimate). Low-level wind shear lies between the surface and about 1,500 ft (UK CAA CAP 493 S2 Ch4 §1.2).
+
+- **Reports** (§5.3) give the warning, the height, the time and the effect: "Ruzyne Tower, CSA1, windshear on final runway 24 at 1432, loss of 20 knots at 500 feet". A crew that goes around for wind shear reports it 40 s after its go-around call (estimate; §3.2: the workload first). The host can report one with `World.ReportWindShear(icao, traffic.WxShear)` or `POST /api/weather-ops/windshear {"icao", "runway", "lossKts", "atFt", "type", "departure"}`. That call is refused with weather operations off. A shear set in `WindShear` is reported once when set, and again while it is set whenever no report stands.
+- **Relay** (§5.2): the tower tells every later arrival and departure of that runway once, just before its landing or take-off clearance: "EZY12, windshear warning, A320 reported windshear on final runway 24 at 1432, loss of 20 knots at 500 feet". The reporting crew is not told its own. Nothing is said on a staffed tower (the player says it) or at a field without a tower.
+- **ATIS** (§6.1): "windshear reported on final runway 24" (or "on climb-out runway 24") while a report stands, with a new letter when it comes and when it goes.
+- **Go-arounds**: an arrival cleared to land on a final with wind shear goes around for it with a chance judged once per approach: fun 10%, standard 25%, simulation 40% (`traffic.WxShearGoAroundShare`; estimates). The roll is seeded by `Seed`, the call sign and the approach (`traffic.WxShearGoesAround`), and an aircraft does this once at most. It says "CSA1, going around, windshear". A crew may climb above the missed approach altitude (§4.2, §5.1), so its climb straight ahead is planned 1000 ft above the go-around level (`traffic.WxShearOvershootFt`; estimate), back down to that level from the turn. The rejoin is planned with the higher climb, so the others are levelled above it and the conflict watch stays silent. `ArrivalController.SetGoAroundOvershootFt` sets this for the next go-around only, over a director/actuator link too.
+- **Runway**: 2 wind-shear go-arounds on one landing end within 20 minutes (`traffic.WxShearChangeAfter`, `WxShearChangeWithin`; estimates) move the runway in use to another end, if one is open, within the airport's wind limits with gusts included, and free of shear. Wind shear is a factor in choosing the runway (CAP 493 S2 Ch1 §23A.4). The change goes through the runway in use, as `World.UseRunway` does. Back by the wind once the end it left has had no shear and no report standing. It never overrides a runway the host chose, and the runway selection limits stay as they are. With no end that suits, the runway stays and this is logged once.
+- **Tailwind** (S2 Ch1 §24.2): an aircraft with a tailwind component of 3 kt or more on its runway, gusts included (`traffic.WxTailwindSaidKts`; estimate), is told once. Arrivals hear it at the approach check-in, or at the tower's if their runway changed on the way. Departures hear it at the tower check-in. The words are "CSA1, tailwind 4 knots, report your intentions?". The crew answers "CSA1, we can accept runway 06" (estimate: CAP 493 gives no answer).
+- **Gusts**: an arrival's approach speed gets half the gust factor (gust minus mean wind), whole knots, at most 10 kt (`traffic.WxGustAdd`; estimate), added when it appears. This is logged as "gusts 12/30 kt: approach speed +9 kt". The sequencer and the tower space it at that speed (its final speed with the additive), and one not yet appeared at now's.
+
+None of this happens with weather operations off.
+
 ## Weather operations now
 
 `WeatherOpsNow()` (`GET /api/weather-ops`) adds:
@@ -206,6 +220,10 @@ It can also be started at any time with `World.DivertIn(to, from, count, window)
 | `divertIns` | The diversions coming in: `callsign`, `from`, `to`, `type`, `due`, `spawned`, `error` |
 | `airports.<ICAO>.unlandable` | What keeps every arrival from landing on the runway in use: `surface`, `wind`, `cell`, or empty |
 | `airports.<ICAO>.cellOver` | By landing end, the cell over the field or its final |
+| `windShearNow` | The wind-shear reports standing: `icao`, `runway`, `lossKts`, `atFt`, `text`, `at`, `type`, `departure`, `until` |
+| `airports.<ICAO>.shearOn` | By landing end, the wind shear there now: set, generated, from the gusts, or reported |
+| `airports.<ICAO>.shearGoArounds` | The wind-shear go-arounds there |
+| `airports.<ICAO>.shearMovedTo` | The end the arrivals were moved to for it, or empty |
 
 ## Radio
 
@@ -230,5 +248,10 @@ It can also be started at any time with `World.DivertIn(to, from, count, window)
 | `WeatherApproach(pos, cs)` | "CSA1, request approach" |
 | `ApproachTime(cs, eat)` | "CSA1, expected approach time 1432" |
 | `DivertingInSaid(to, from)` | "diverting to LKPR due weather at LKKV", on the first call |
+| `WindShearReport(pos, station, cs, shear)` | "Ruzyne Tower, CSA1, windshear on final runway 24 at 1432, loss of 20 knots at 500 feet" |
+| `WindShearWarning(pos, cs, shear)` | "EZY12, windshear warning, A320 reported windshear on final runway 24 at 1432, loss of 20 knots at 500 feet" |
+| `TailwindIntentions(pos, cs, kts)` | "CSA1, tailwind 4 knots, report your intentions?"; with 0 "CSA1, caution tailwind, report your intentions?" |
+| `TailwindAccept(pos, cs, runway)` | "CSA1, we can accept runway 06" |
+| `GoingAroundFor(cs, "windshear")` | "CSA1, going around, windshear" |
 
-The ATIS takes the weather operations through `nav.ATISWithOps(func() nav.ATISOps)`. A change of LVP or of a runway's condition makes a new letter; a change of the RVR alone does not.
+The ATIS takes the weather operations through `nav.ATISWithOps(func() nav.ATISOps)`. A change of LVP, of a runway's condition or of the wind shear reported makes a new letter; a change of the RVR alone does not.

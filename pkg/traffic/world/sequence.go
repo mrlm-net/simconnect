@@ -958,6 +958,7 @@ func (q *sequences) tick(now time.Time) {
 	// sequence until released (CAP 493 S3 Ch1 §17.4: then "their place in
 	// the normal landing sequence"), looked after on their own below.
 	wxHeld := q.cc.wxops().heldSet()
+	gustNow := q.cc.wxGustAdd() // gusts on the finals now (weather_shear.go)
 	var wxItems []*controlled
 	add := func(icao, rwy, cs, model string, p airport.LatLon, kts float64, route []airport.LatLon, flying, fixed, extendable bool) {
 		t, ok := threshold(icao, rwy)
@@ -974,7 +975,7 @@ func (q *sequences) tick(now time.Time) {
 		fed[cs] = true
 		prof := traffic.ProfileFor(model)
 		feed[key{icao, rwy}] = append(feed[key{icao, rwy}], traffic.ApproachAircraft{Callsign: cs, Wake: traffic.WakeFor(model),
-			DistanceToGoNM: dtg, GroundKts: kts, FinalKts: prof.Approach.ApproachKts, TopKts: prof.Approach.TransitionMaxKts, Fixed: fixed, Extendable: extendable, Fixes: fixesOf[cs], RunwayOccupancy: occOf[cs]})
+			DistanceToGoNM: dtg, GroundKts: kts, FinalKts: prof.Approach.ApproachKts + q.cc.wxGustFor(cs, gustNow), TopKts: prof.Approach.TransitionMaxKts, Fixed: fixed, Extendable: extendable, Fixes: fixesOf[cs], RunwayOccupancy: occOf[cs]})
 	}
 	// Controlled arrivals, airborne.
 	q.cc.mu.Lock()

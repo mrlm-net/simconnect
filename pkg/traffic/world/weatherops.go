@@ -3,6 +3,7 @@ package world
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -50,10 +51,12 @@ type WeatherOps struct {
 	// RunwayState by runway end ("24" or "LKPR 24"), its thirds in the
 	// direction of use from that end; the other end's is it reversed.
 	RunwayState map[string]traffic.RunwayState `json:"runwayState,omitempty"`
-	// WindShear and ArrivalRate are kept for the next steps (go-arounds,
-	// the ATIS's wind shear, arrival slots), not used yet.
-	WindShear   []traffic.WxShear `json:"windShear,omitempty"`
-	ArrivalRate int               `json:"arrivalRate,omitempty"` // arrivals an hour
+	// WindShear: wind shear on a final ("24", or "LKPR 24" for one
+	// airport), there while set: reported once when set, crews on that
+	// final going around for it now and then (weather_shear.go).
+	WindShear []traffic.WxShear `json:"windShear,omitempty"`
+	// ArrivalRate is kept for the next steps (arrival slots), not used yet.
+	ArrivalRate int `json:"arrivalRate,omitempty"` // arrivals an hour
 	// Capabilities: the lowest approach each aircraft may fly ("I", "II",
 	// "IIIA", "IIIB", "IIIC"; "III" is IIIB), by call sign, model title, ICAO
 	// type designator, or "*" for every other: below its minimum RVR
@@ -120,6 +123,12 @@ func (o *WeatherOps) normalized() (*WeatherOps, error) {
 		c.RunwayState = m
 	}
 	c.WindShear = slices.Clone(c.WindShear)
+	for i, s := range c.WindShear {
+		if _, _, ok := shearEnd(s.Runway, ""); !ok {
+			return nil, fmt.Errorf("weather ops: windshear %d: a runway (\"24\" or \"LKPR 24\")", i)
+		}
+		c.WindShear[i].Runway = up(s.Runway)
+	}
 	if c.Capabilities != nil {
 		m := map[string]traffic.ApproachCat{}
 		for k, v := range c.Capabilities {
@@ -178,7 +187,17 @@ type wxOps struct {
 	divPlanned bool
 	// apiFrom: airports World.DivertIn made unlandable.
 	apiFrom map[string]bool
+	// shear: by airport, its wind shear (weather_shear.go); nowAt: the
+	// time of the last look or report, what the ATIS reads it at.
+	shear map[string]*wxShearAt
+	nowAt time.Time
+	// gust: by call sign, the gust additive an arrival flies its
+	// approach with (weather_shear.go).
+	gust map[string]float64
 }
+
+// now is the time of the last look or report (x.mu held).
+func (x *wxOps) now() time.Time { return x.nowAt }
 
 // wxAirport is an airport's weather operations now.
 type wxAirport struct {
@@ -261,6 +280,21 @@ func (w *World) SetWeatherOps(o *WeatherOps) error {
 	if c == nil || x.holds == nil {
 		x.holds, x.releasedAt = map[string]*wxHold{}, map[string]time.Time{}
 	}
+	// Wind shear (weather_shear.go): its reports kept through a new config;
+	// turned off, gone, and a runway moved for it the wind's again.
+	var unmove [][2]string // airport, the end moved to
+	if c == nil {
+		for icao, s := range x.shear {
+			if s.moved != "" {
+				unmove = append(unmove, [2]string{icao, s.moved})
+			}
+		}
+		x.shear, x.gust = nil, nil
+	} else {
+		for _, s := range x.shear {
+			s.genDone, s.gen = false, nil // generated again: the seed or level may be new
+		}
+	}
 	switch {
 	case c == nil:
 		x.divIn, x.divPlanned, x.apiFrom = nil, false, nil
@@ -274,6 +308,13 @@ func (w *World) SetWeatherOps(o *WeatherOps) error {
 		x.cells = slices.Clone(c.Cells)
 	}
 	x.mu.Unlock()
+	sort.Slice(unmove, func(i, j int) bool { return unmove[i][0] < unmove[j][0] })
+	for _, m := range unmove {
+		if w.st.core.usedRunway(m[0]) == m[1] { // not the host's since
+			w.st.core.setUsedRunway(m[0], "")
+			w.st.core.log.printf("weather ops %s: off, the runway in use by the wind again", m[0])
+		}
+	}
 	for icao, rs := range reopen {
 		for _, r := range rs {
 			w.st.core.setClosed(icao, r, false)
@@ -323,6 +364,8 @@ type WeatherOpsView struct {
 	// with their holding fuel; DivertIns: the diversions coming in.
 	Holds     []WxHoldView     `json:"holds"`
 	DivertIns []WxDivertInView `json:"divertIns"`
+	// WindShearNow: the wind-shear reports standing now.
+	WindShearNow []WxShearView `json:"windShearNow"`
 }
 
 // WxAirportView is an airport's weather operations now.
@@ -337,6 +380,12 @@ type WxAirportView struct {
 	// end, the cell over the field or its final.
 	Unlandable traffic.WxHoldReason `json:"unlandable,omitempty"`
 	CellOver   map[string]string    `json:"cellOver,omitempty"`
+	// ShearOn: by landing end, the wind shear there now (set, generated,
+	// the gusts', or reported); ShearGoArounds: the go-arounds for it;
+	// ShearMovedTo: the end the arrivals were moved to for it.
+	ShearOn        map[string]traffic.WxShear `json:"shearOn,omitempty"`
+	ShearGoArounds int                        `json:"shearGoArounds,omitempty"`
+	ShearMovedTo   string                     `json:"shearMovedTo,omitempty"`
 }
 
 // WeatherOpsNow is the view of GET /api/weather-ops.
@@ -358,10 +407,21 @@ func (w *World) WeatherOpsNow() WeatherOpsView {
 		if len(a.inUse) > 0 {
 			end = a.inUse[0]
 		}
-		v.Airports[icao] = WxAirportView{LVP: a.lvp.Phase, RVR: a.rvr, CeilingFt: a.ceiling, RunwayState: a.state, Closed: slices.Clone(x.closed[icao]),
+		av := WxAirportView{LVP: a.lvp.Phase, RVR: a.rvr, CeilingFt: a.ceiling, RunwayState: a.state, Closed: slices.Clone(x.closed[icao]),
 			Unlandable: a.airportReason(end), CellOver: a.cellOver}
+		if s := x.shear[icao]; s != nil {
+			if len(s.cond) > 0 {
+				av.ShearOn = maps.Clone(s.cond)
+			}
+			for _, list := range s.gas {
+				av.ShearGoArounds += len(list)
+			}
+			av.ShearMovedTo = s.moved
+		}
+		v.Airports[icao] = av
 	}
 	v.Holds, v.DivertIns = x.holdViews(), x.divertInViews()
+	v.WindShearNow = x.shearViews(w.Now())
 	return v
 }
 
@@ -384,6 +444,7 @@ func registerWeatherOps(mux *http.ServeMux, w *World) {
 		writeJSON(rw, w.WeatherOpsNow())
 	})
 	registerWeatherDivertIn(mux, w)
+	registerWeatherShear(mux, w)
 }
 
 // allCells is every cell now. x.mu held.
@@ -516,8 +577,12 @@ func (x *wxOps) atisOps(icao string) nav.ATISOps {
 	}
 	x.mu.Lock()
 	defer x.mu.Unlock()
+	if x.cfg == nil {
+		return o
+	}
+	o.WindShear = x.shearATIS(icao, x.now()) // before any traffic there too
 	a := x.air[strings.ToUpper(icao)]
-	if x.cfg == nil || a == nil {
+	if a == nil {
 		return o
 	}
 	o.LVP = a.lvp.Phase == traffic.LVPInForce
@@ -588,7 +653,7 @@ func (cc *controlCenter) wxTick(now time.Time, airports []string) {
 			}
 		}
 	}
-	x.movedAt, x.scan = now, true
+	x.movedAt, x.scan, x.nowAt = now, true, now
 	x.mu.Unlock()
 
 	var wx *nav.Weather
@@ -797,6 +862,7 @@ func (cc *controlCenter) wxAirport(now time.Time, cfg WeatherOps, icao string, g
 	if newInfo && cc.atisRefresh != nil {
 		cc.atisRefresh(now, icao)
 	}
+	cc.shearLook(now, cfg, icao, g, wx, inUse)
 }
 
 // wxFinalNM: a cell this near the field (beyond its radius and the

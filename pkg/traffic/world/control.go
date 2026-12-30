@@ -1761,6 +1761,17 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 		nose, side := cc.standPlace(g, r.Stand, model)
 		startAt := traffic.Now()
 		windKts, gustKts := cc.wind()
+		// Gusts add to its approach speed with weather operations
+		// (weather_shear.go).
+		add := cc.wxGustAdd()
+		if add > 0 {
+			ac.Approach.ApproachKts += add
+			ac.Approach.StartKts += add
+			cc.log.printf("%-6s gusts %.0f/%.0f kt: approach speed +%.0f kt", r.Tail, windKts, gustKts, add)
+		}
+		if cc.wxops().active() {
+			cc.wxGustSet(r.Tail, add) // the spacing at it too; 0 drops an old one
+		}
 		ctl, ach, err := cc.sim.StartArrival(defBase, reqBase, traffic.ArrivalRequest{Graph: g, Runway: r.Runway, Parking: r.Stand, NoseOffset: nose, StandSide: side, Model: model, Livery: livery, Tail: r.Tail, ObjectID: r.adopt, Exit: exit, SpawnNm: r.SpawnNm, Circuit: circuit, TouchAndGos: r.TouchAndGos, StopAndGo: r.StopAndGo, CircuitEntry: entryPoint, CircuitJoin: join,
 			Options:          airport.RouteOptions{Via: r.Via, Taxiways: r.Taxiways},
 			HoldForClearance: r.Gates, HoldAtCrossings: true, InjectApproach: !r.AILanding, Profile: prof, FollowMe: cc.followMe(r, g, reqBase, prof),
@@ -1913,6 +1924,7 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 				it.firstContact(clr)
 			}
 			it.askWeather(traffic.PosApproach)
+			it.wxTailwind(traffic.PosApproach, r.Runway)
 			it.view.Procedure += " → " + expect
 		}
 	}
@@ -6126,6 +6138,7 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 		})
 	case ev.dep != nil && pos == traffic.PosTower:
 		it.askWeather(traffic.PosTower)
+		it.wxTailwind(traffic.PosTower, it.view.Runway)
 		// The tower answers the check-in: line-up or take-off when it gives
 		// it then, else report ready, or hold short behind those to depart
 		// first (CAP 413 4.19, 4.20; live, TVS1359 heard nothing for 2m50s).
@@ -6148,6 +6161,7 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 			it.say(traffic.DepartureOrder(it.Tail, rwy, ahead))
 		})
 	case ev.arr != nil && pos == traffic.PosTower:
+		it.wxTailwind(traffic.PosTower, it.view.Runway)
 		// The tower answers the check-in at once: cleared to land when it
 		// can be, else "continue approach" (12.3.4.15; live, AUA762 heard
 		// nothing for 1m45s with a departure on the runway). After the
@@ -6285,6 +6299,11 @@ func (it *controlled) say(t traffic.Transmission) {
 		it.sayMu.Lock()
 		it.taxiSaid = t.Text
 		it.sayMu.Unlock()
+	}
+	// The wind shear on its runway first, once (weather_shear.go).
+	if w, ok := it.wxShearSaid(t); ok {
+		w.Frequency = t.Frequency
+		it.cc.radio.Transmit(it.ICAO, w)
 	}
 	it.cc.radio.Transmit(it.ICAO, t)
 }

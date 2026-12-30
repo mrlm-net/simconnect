@@ -372,12 +372,19 @@ func RunwayStateFrom(s RunwaySurface) (RunwayState, bool) {
 	return RunwayState{}, false
 }
 
-// WxShear is wind shear reported on a runway's approach or departure path:
-// kept for the next step (crews going around, reports on the ATIS), not
-// used yet.
+// WxShear is wind shear on a runway's final or climb-out (weather_shear.go):
+// as set (WeatherOps.WindShear: there until taken out) or reported by a
+// crew, with the report's items (UK CAA CAP 493 S2 Ch4 §5.3): the warning,
+// the height, the time and the effect.
 type WxShear struct {
 	Runway  string  `json:"runway"`
 	LossKts float64 `json:"lossKts,omitempty"` // airspeed lost (negative: gained)
 	AtFt    float64 `json:"atFt,omitempty"`    // height above the runway
 	Text    string  `json:"text,omitempty"`    // as reported
+	// At: when it was met (a report; zero: as set). Type: the reporting
+	// aircraft's type as said ("A320"; "" none). Departure: on the
+	// climb-out, else on the final.
+	At        time.Time `json:"at,omitzero"`
+	Type      string    `json:"type,omitempty"`
+	Departure bool      `json:"departure,omitempty"`
 }
