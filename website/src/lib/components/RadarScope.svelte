@@ -6,6 +6,7 @@
 		rwy,
 		toPx,
 		windText,
+		atisBroadcast,
 		PX_PER_NM,
 		RINGS_NM,
 		type Target,
@@ -33,6 +34,36 @@
 		return { d: `M200 200 L${p(a0)} A192 192 0 0 0 ${p(a1)} Z`, o: 0.3 * (1 - i / 28) ** 1.8 };
 	});
 	let call = $state<Transmission | undefined>(sim.lastCall(SNAPSHOT_T));
+
+	// The ATIS tag opens the airport card. Frequencies and runways are the real ones
+	// (AIP Czech Republic, VFR Manual WEF 24 DEC 26); weather and traffic are drawn.
+	const AIP_URL = 'https://aim.rlp.cz/vfrmanual/actual/lkpr_text_en.html';
+	const FREQS = [
+		['ATIS', '122.160'],
+		['Delivery', '120.060'],
+		['Ground', '121.910'],
+		['Tower', '134.560'],
+		['Ruzyně Radar', '118.310 · 119.010'],
+		['Praha Radar', '120.530 · 127.580']
+	];
+	const RUNWAYS = [
+		['06/24', '3715 × 45 m', '060° / 240°'],
+		['12/30', '3250 × 45 m', '122° / 302°']
+	];
+	let infoOpen = $state(false);
+	let issued = $state(new Date());
+	let tagEl = $state<HTMLButtonElement>();
+	let closeEl = $state<HTMLButtonElement>();
+	const atis = $derived(atisBroadcast(wx, issued));
+	function openInfo() {
+		issued = new Date();
+		infoOpen = true;
+		queueMicrotask(() => closeEl?.focus());
+	}
+	function closeInfo() {
+		infoOpen = false;
+		tagEl?.focus();
+	}
 
 	const px = (a: number, c: number) => toPx(rwy(a, c));
 	const thr24 = px(-1, 0);
@@ -230,9 +261,51 @@
 			<span class="who" class:twr={call.who === 'TWR'}>{call.who}</span>&ldquo;{call.text}&rdquo;
 		</div>
 	{/if}
-	<div class="scope-tag mono" aria-hidden="true">
+	<button
+		type="button"
+		class="scope-tag mono"
+		bind:this={tagEl}
+		aria-expanded={infoOpen}
+		aria-controls="lkpr-info"
+		title="LKPR airport information"
+		onclick={() => (infoOpen ? closeInfo() : openInfo())}
+	>
 		LKPR · ATIS {wx.atis} · {windText(wx)} Q{wx.qnh} · RWY 24 · TWR
-	</div>
+	</button>
+
+	{#if infoOpen}
+		<div
+			id="lkpr-info"
+			class="info mono"
+			role="dialog"
+			aria-label="LKPR airport information"
+			tabindex="-1"
+			onkeydown={(e) => e.key === 'Escape' && closeInfo()}
+		>
+			<div class="info-head">
+				<span>LKPR / PRG · Václav Havel Airport Prague</span>
+				<button type="button" class="info-close" bind:this={closeEl} onclick={closeInfo} aria-label="Close">×</button>
+			</div>
+			<p class="info-atis"><span class="who">ATIS {atis.time}Z</span>{atis.text}</p>
+			<dl class="info-grid">
+				<dt>ARP</dt><dd>50°06′03″N 014°15′36″E</dd>
+				<dt>Elev</dt><dd>1234 ft / 376 m</dd>
+				{#each RUNWAYS as [id, dim, hdg] (id)}
+					<dt>RWY {id}</dt><dd>{dim} · {hdg}</dd>
+				{/each}
+			</dl>
+			<dl class="info-grid freqs">
+				{#each FREQS as [name, mhz] (name)}
+					<dt>{name}</dt><dd>{mhz}</dd>
+				{/each}
+			</dl>
+			<p class="info-src">
+				Runways and frequencies:
+				<a href={AIP_URL} target="_blank" rel="noopener noreferrer">AIP Czech Republic, VFR Manual</a>.
+				Weather and traffic are simulated. Not for real-world navigation.
+			</p>
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -319,6 +392,87 @@
 	.scope-tag {
 		right: 4%;
 		bottom: calc(2.5rem + 2%);
+		cursor: help;
+		transition: color 0.15s, border-color 0.15s;
+	}
+	.scope-tag:hover,
+	.scope-tag[aria-expanded='true'] {
+		color: #5ee0c1;
+		border-color: #2f6b5e;
+	}
+	.scope-tag:focus-visible,
+	.info-close:focus-visible,
+	.info a:focus-visible {
+		outline: 2px solid #5ee0c1;
+		outline-offset: 2px;
+	}
+	.info {
+		position: absolute;
+		inset: 0 0 calc(2.5rem + 2% + 2.4rem) 0;
+		z-index: 3;
+		overflow-y: auto;
+		padding: 0.9rem 1rem;
+		border: 1px solid #1f3b4b;
+		border-radius: 6px;
+		background: rgba(6, 11, 16, 0.94);
+		color: #9fc3b8;
+		font-size: 0.72rem;
+		line-height: 1.5;
+	}
+	.info-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		color: #5ee0c1;
+		letter-spacing: 0.04em;
+	}
+	.info-close {
+		min-width: 2rem;
+		min-height: 2rem;
+		border: 1px solid #1f3b4b;
+		border-radius: 4px;
+		background: transparent;
+		color: #9fc3b8;
+		font-size: 1rem;
+		cursor: pointer;
+	}
+	.info-atis {
+		margin: 0.7rem 0;
+		color: #d7efe8;
+	}
+	.info-atis .who,
+	.info dt {
+		color: #6f9a8e;
+	}
+	.info-atis .who {
+		margin-right: 0.5rem;
+	}
+	.info-grid {
+		display: grid;
+		grid-template-columns: 8.5rem minmax(0, 1fr);
+		gap: 0.15rem 1rem;
+		margin: 0 0 0.7rem;
+		padding-top: 0.6rem;
+		border-top: 1px solid #16303d;
+	}
+	.info dd {
+		margin: 0;
+		color: #d7efe8;
+	}
+	.info-src {
+		margin: 0;
+		color: #6f8ea0;
+		font-size: 0.66rem;
+	}
+	.info-src a {
+		color: #9fc3b8;
+		text-decoration: underline;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.scope-tag {
+			transition: none;
+		}
 	}
 	.radio {
 		left: 0;
@@ -342,6 +496,9 @@
 	@media (min-width: 1024px) {
 		.scope-tag {
 			bottom: calc(4rem + 2%);
+		}
+		.info {
+			bottom: calc(4rem + 2% + 2.4rem);
 		}
 	}
 </style>
