@@ -223,7 +223,13 @@ func (it *controlled) answer(req string) {
 	// still named the first, its forecast long past).
 	it.mu.Lock()
 	it.clearArrivalHeld()
+	onStandNow := it.view.State == traffic.TaxiAwaitingPushback.String()
 	it.mu.Unlock()
+	// Its slot first (flowops.go): held on the stand till its start-up
+	// time, or its missed slot revised or cancelled.
+	if (req == "pushback" || req == "start_up" && onStandNow) && it.holdForSlot(req) {
+		return
+	}
 	// Traffic taxiing through what the push will sweep: held on the stand
 	// till it is by (pushpass.go).
 	if req == "pushback" && it.holdPushForPassing(req) {

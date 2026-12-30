@@ -9,6 +9,23 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.230.0] - 2026-12-30
+
+Flow operations: departure slots (CTOT) and start-up delays ([Flow Operations](docs/traffic-flow.md)). Opt-in (nil = as before).
+
+### Added
+
+- `World.SetFlowOps(*FlowOps)` / `PUT /api/flow-ops`: modes `off`, `scripted`, `random` (by level fun/standard/simulation, seeded). Every item overrides the mode: `Regulations` (airport, destinations, rate an hour, from/until, reason), `Flights` (a CTOT of the host's, `exempt`, the missed-slot answer), `TaxiMin` (by runway, airport or `*`), `Missed` (`srm`/`slc`). `World.SetRegulation` / `PUT /api/flow-ops/regulations` add or replace one, `World.CancelRegulation` / `DELETE /api/flow-ops/regulations/{id}` lift one
+- Regulations as slot lists: `ratePerHour` slots an hour, first come first served by take-off estimate (EUROCONTROL ATFCM Users Manual 8.1.1, 8.1.2). Random slots: fun 10%, standard 20%, simulation 30% of departures, delays 5–15 / 10–30 / 15–45 min (estimates), with an NM regulation reason (Annex D), shown and never said
+- The CTOT in the departure clearance ("…, squawk 4521, slot time 1435", ATFCM 8.2.2.1 a; words estimate), read back
+- Start-up worked back from the CTOT: COBT = CTOT less the taxi time (ATFCM 8.4.3), the taxi time each flight's push or start, taxi route drive and 2 min line-up (`traffic.FlowLineUpTime`; estimate). Ground holds the crew on its stand till then, "CSA1, expect start up at time 35" (CAP 413 §4.10), and at its time the crew calls again and is approved. At a field with no ATC in the data the crew keeps its slot itself, nothing said
+- The departure window CTOT −5/+10 (ATFCM 7.3, 8.2.2.1 d): the tower lines up and clears for take-off no sooner (waiting "slot CTOT 1435"); one 10 min extension past it (8.4.3), then a new CTOT (estimate)
+- Missed slots (start-up asked after COBT +10, ATFCM 8.2.2.1 e): an SRM, "CSA1, slot revised, new slot time 1512, expect start up at time 58", or an SLC, "CSA1, slot cancelled" (words estimate; 25% SLC in `random`, estimate). A slot changed by a regulation set, changed or lifted is told when the crew next calls
+- With flow operations in force a push held for traffic taxiing behind is said in CAP 413 §4.11's words: "CSA1, negative. Expect one minute delay due B738 taxiing behind"
+- `FlowOpsNow` / `GET /api/flow-ops`: per departure EOBT, ETOT, taxi time, CTOT, COBT, regulation, reason, source, state, revisions, misses, extension, start-up, off-block and take-off times, and the take-off against the window. A log line per slot and per take-off
+- traffic: `FlowMode`, `SlotWindow`, `SlotCompliance`, `COBT`, `SlotMissed`, `SlotInterval`, `NextSlot`, `FlowRoll`, `FlowRevisedDelay`, `FlowCancels`, the `FlowReason*` names; radio `ExpectStartUp`, `SlotRevised`, `SlotCancelled`, `PushbackHeldFor`; `DepartureClearance.Slot`
+
+
 ## [0.229.0] - 2026-12-30
 
 Weather operations, step 3: wind shear and gusts ([Weather Operations](docs/traffic-weather.md#wind-shear-and-gusts)). Opt-in with the weather operations (nil = as before).

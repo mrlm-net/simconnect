@@ -86,6 +86,9 @@ type core struct {
 	// wx: the weather operations (weatherops.go), made once.
 	wx     *wxOps
 	wxOnce sync.Once
+	// flow: the flow operations (flowops.go), made once.
+	flow     *flowOps
+	flowOnce sync.Once
 	// vehicleSw: the ground vehicles by kind on or off (vehicles.go).
 	vehicleSw    *vehicleSwitches
 	vehiclesOnce sync.Once
