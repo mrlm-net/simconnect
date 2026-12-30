@@ -1378,6 +1378,12 @@ type SpawnRequest struct {
 	// divertFrom: an arrival diverting to us from that airport for its
 	// weather (WeatherOps.DivertIn): said on its first call.
 	divertFrom string
+	// ground: an arrival back to a stand from where it stands, handed on
+	// by its departure (groundreturn.go; adopt its object); atc, atcFreq:
+	// the position working it then, kept.
+	ground  *traffic.GroundHandover
+	atc     traffic.Position
+	atcFreq string
 }
 
 // Turnaround dwell when none is given, and its spread.
@@ -1777,7 +1783,7 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 			HoldForClearance: r.Gates, HoldAtCrossings: true, InjectApproach: !r.AILanding, Profile: prof, FollowMe: cc.followMe(r, g, reqBase, prof),
 			Stairs: arrStairs, Deboard: arrBuses,
 			Procedure: procRoute, MissedApproach: cc.missedFor(g, r.Runway), Aircraft: &ac, Airport: &lim,
-			CrosswindKts: cc.crosswind(g, r.Runway), WindKts: windKts, GustKts: gustKts})
+			CrosswindKts: cc.crosswind(g, r.Runway), WindKts: windKts, GustKts: gustKts, Ground: r.ground})
 		startTook = traffic.Since(startAt)
 		if err != nil {
 			return nil, err
@@ -1801,6 +1807,11 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 	}
 	it.view = ControlView{ID: n, ICAO: g.Layout.ICAO, Squawk: r.Squawk, Manual: r.Gates, Kind: r.Kind, Rules: flightRules(r), Tail: r.Tail, Model: r.Model, Runway: r.Runway, Stand: g.Layout.Parking[r.Stand].Label(), State: "spawning", LimitNode: -1}
 	it.view.NoSID = r.Kind == "departure" && cc.noSID(g.Layout.ICAO, r.Runway)
+	if r.ground != nil && r.atc != "" {
+		// Back to a stand: with the position that worked its departure.
+		it.atc, it.delivered = r.atc, true
+		it.view.ATC, it.view.Frequency = string(r.atc), r.atcFreq
+	}
 	it.keepSpot()
 	cc.log.printf("%-6s %s: spawned %q at %s, runway %s%s (gates %v, injected approach %v)", r.Tail, r.Kind, r.Model, it.view.Stand, r.Runway, entryNote(r.Entry), r.Gates, r.Kind == "arrival" && !r.AILanding)
 	it.setRoute()
@@ -2758,6 +2769,9 @@ func (it *controlled) act(action string, node airport.NodeID) error {
 	case d != nil && action == "hold":
 		return d.HoldPosition()
 	case d != nil && action == "abort":
+		it.mu.Lock()
+		rolling, end := it.view.State == traffic.TaxiDeparting.String(), it.view.Runway
+		it.mu.Unlock()
 		if err := d.AbortTakeoff(); err != nil {
 			return err
 		}
@@ -2765,6 +2779,11 @@ func (it *controlled) act(action string, node airport.NodeID) error {
 		// anew, not "given already".
 		if it.cc.forgetTower != nil {
 			it.cc.forgetTower(it.Tail)
+		}
+		// Rejected on its roll: the runway inspected (groundops.go), with
+		// ground disruptions on.
+		if rolling {
+			it.cc.groundRejected(it.ICAO, end, it.Tail)
 		}
 		return nil
 	case it.arr != nil && action == "approach":
@@ -5714,7 +5733,7 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 	// Removed (a scene ending, the user, a failure): nobody hands it over —
 	// an arrival cancelled on the final is not "runway vacated".
 	if ev.arr != nil && (ev.arr.State == traffic.ArrivalCancelled || ev.arr.State == traffic.ArrivalFailed) ||
-		ev.dep != nil && (ev.dep.State == traffic.TaxiCancelled || ev.dep.State == traffic.TaxiFailed) {
+		ev.dep != nil && (ev.dep.State == traffic.TaxiCancelled || ev.dep.State == traffic.TaxiFailed || ev.dep.State == traffic.TaxiReleased) {
 		return
 	}
 	// Rolling for a staffed departure: it climbs to the level of its
@@ -6313,6 +6332,11 @@ func (it *controlled) say(t traffic.Transmission) {
 	if w, ok := it.wxShearSaid(t); ok {
 		w.Frequency = t.Frequency
 		it.cc.radio.Transmit(it.ICAO, w)
+	}
+	// Birds by its runway first, once a flock (groundops.go).
+	if b, ok := it.groundBirdsSaid(t); ok {
+		b.Frequency = t.Frequency
+		it.cc.radio.Transmit(it.ICAO, b)
 	}
 	it.cc.radio.Transmit(it.ICAO, t)
 }

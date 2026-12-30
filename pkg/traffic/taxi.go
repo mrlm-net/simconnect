@@ -40,9 +40,10 @@ const (
 	TaxiComplete                          // airborne; the controller no longer tracks the aircraft
 	TaxiCancelled                         // Cancel was called
 	TaxiFailed                            // an error ended the taxi
+	TaxiReleased                          // Release: handed on where it stands (back to a stand); the controller no longer moves it
 )
 
-var taxiStateNames = [...]string{"idle", "spawning", "awaiting pushback", "pushback", "awaiting taxi", "taxiing", "holding short", "lining up", "lined up", "departing", "complete", "cancelled", "failed"}
+var taxiStateNames = [...]string{"idle", "spawning", "awaiting pushback", "pushback", "awaiting taxi", "taxiing", "holding short", "lining up", "lined up", "departing", "complete", "cancelled", "failed", "released"}
 
 func (s TaxiState) String() string {
 	if int(s) < len(taxiStateNames) {

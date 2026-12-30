@@ -1,6 +1,6 @@
 ---
 title: "Weather Operations"
-description: "Opt-in real-life weather operations for the traffic: low visibility procedures, runway condition codes, storm cells the crews deviate round, holding for the weather with holding fuel and diversions, from the simulator's weather, a script or a seeded generator."
+description: "Opt-in real-life weather operations for the traffic: low visibility procedures, runway condition codes, storm cells the crews deviate round, holding for the weather with holding fuel and diversions, from the simulator's weather, a script or a seeded generator; and ground disruptions: runway inspections, debris, birds and returns to stand."
 order: 11
 section: "traffic"
 ---
@@ -25,6 +25,8 @@ Numbers marked *estimate* below have no source; the others give the section they
 - UK CAA CAP 493 (Manual of Air Traffic Services Part 1), edition 12
 - GCAA CAAP 44 (Low Visibility Operations)
 - Airbus Safety First #22, "Adverse Weather Operations: Weather Radar"
+- UK CAA CAP 413 (Radiotelephony Manual), edition 24, for the [ground disruptions](#ground-disruptions)' words
+- EUROCONTROL ATFCM Users Manual, edition Wave 2.6, §9.2, for a [return to stand](#return-to-stand) ending its departure
 
 ## Config
 
@@ -210,6 +212,95 @@ Wind shear on a final is there when one of these is true. The host set it with `
 
 None of this happens with weather operations off.
 
+## Ground disruptions
+
+Besides the weather, a runway stops for a while when it has to be inspected or when birds are on it, and a departure taxiing out may have to go back to a stand. These disruptions have a config of their own, `GroundOps`, and are just as **opt-in**. With none set (`nil`, or `mode` `off`) nothing below happens: a rejected take-off is not inspected, no vehicle talks and no runway is held.
+
+```go
+err := w.SetGroundOps(&world.GroundOps{Mode: traffic.GroundScripted})
+ops := w.GroundOps()     // the config as set; nil when off
+now := w.GroundOpsNow()  // the config, what is under way, what is still to come
+err = w.ReportGround(traffic.GroundEvent{Kind: traffic.GroundBirds, ICAO: "LKPR", Side: "north"})
+```
+
+| Field | What it does |
+|-------|--------------|
+| `Mode` | `off` (default: none), `scripted` (the events below, the API and the rejected take-offs), `random` (scripted, plus debris, birds and returns to stand generated at each airport) |
+| `Level` | `fun`, `standard` (default), `simulation`: the numbers in the table below |
+| `Seed` | the generated events and the inspections' draws: the same seed, the same events |
+| `AfterReject` | inspect the runway after a take-off rejected on its roll; default on |
+| `InspectionMin`, `DebrisExtraMin` | minutes on the runway, and more when debris is found; 0 the level's |
+| `DebrisShare` | the share of inspections after a reject that find debris; unset the level's |
+| `DebrisPerHour`, `BirdsPerHour`, `ReturnsPerHour` | `random`: events generated at each airport an hour; unset the level's |
+| `BirdsMin`, `DispersalMin` | how long a flock's caution stands, and how long the runway is held for the dispersal (0 none); unset the level's |
+| `Events` | the host's own `traffic.GroundEvent`s: `kind` (`inspection`, `debris` or `fod`, `birds`, `return`), `icao`, `runway` (`"24"` or `"06/24"`; empty the runway in use), `atMin` (minutes after the config is set), `side` (birds: `"north"`; empty, one drawn), `debris` (an inspection that finds debris), `tail` (return: the departure; empty, one drawn) |
+
+`GET /api/ground-ops` returns the `GroundOpsView`, `PUT /api/ground-ops` sets it from a `GroundOps` body (`null` or `{"mode": "off"}` turns it off), and `POST /api/ground-ops/event` starts one now (`World.ReportGround`). An unknown mode, level or kind, a negative number, a `debrisShare` above 1 or an event without an airport is refused with 400 and nothing changes. An event is refused with the ground disruptions off. Turned off, every runway held for them is released. A runway the host held already (`HoldRunway`) is never released by them.
+
+The runway is **held** the way `HoldRunway` holds it ([The runway in use](traffic-world.md#the-runway-in-use)). There is no line-up, take-off or landing on it, ours on a final within 4 NM go around, crossings go on, and it stays the runway in use. An airport without a tower has none of these disruptions. Nothing is said on the radio while the vehicles' radio is off or a player staffs the tower, but the timings are the same.
+
+### Runway inspection
+
+UK CAA CAP 493 S2 Ch1 §30.2: after any incident or suspected incident on a runway with a tyre failure, an aircraft structural failure or a turbine engine's malfunction, "the runway is to be inspected before any other aircraft are allowed to use it". A rejected take-off's cause is not modelled, so every take-off rejected on its roll is taken as one (the project's reading). This covers the crews' own rejects and those the tower or the host orders. A take-off cancelled before its roll is not.
+
+1. The runway is held from the reject (or the debris report). A departure cleared for take-off and not yet rolling has its clearance cancelled: "CSA1, hold position, cancel take-off, I say again, cancel take-off".
+2. Once none of ours has been on the runway for 45 s (`traffic.GroundInspectAfter`; estimate: the vehicle's drive to the holding point), the inspection vehicle calls the tower (CAP 413 §4.133): "Checker 1, holding point A request enter runway 24 for surface inspection". The tower answers "Checker 1, via holding point A enter runway 24, report vacated", read back "Via holding point A enter runway 24, wilco, Checker 1". The holding point is the named entry nearest the threshold of the end in use (the data names entry taxiways, not holding points). With none named, the words leave it out.
+3. Debris found adds `DebrisExtraMin`: "Checker 1, debris on runway 24, removing", and the tower says "Checker 1, roger" (the words are an *estimate*: CAP 413 has none).
+4. After the inspection: "Checker 1, runway 24 vacated", and the tower says "Checker 1" (CAP 413 §4.134). The hold ends, and the departures and arrivals are cleared again in turn.
+
+The vehicle is on the radio and in `GroundOpsNow()`, not drawn in the simulator. Two inspections at one airport are Checker 1 and Checker 2. The call signs are CAP 413's examples.
+
+### Debris
+
+Debris (FOD) reported on a runway is said "Ops 1, debris on runway 24" (*estimate*) and answered "Ops 1, roger". The runway is held and inspected, and the inspection finds it. Ours rolling on it below 80 kt are told "CSA1, stop immediately, CSA1, stop immediately" (CAP 413 §4.40; CAP 493 S2 Ch1 §16.2) and reject. One rolling at 80 kt or more goes on: above about 80 kt a take-off clearance "should normally only be cancelled if there is a serious risk of collision … or if substantial debris is observed or reported on the runway in a location likely to result in damage to the aircraft" (CAP 493 S2 Ch1 §16.4, `traffic.GroundTakeoffCancelKts`). A report says nothing of the debris's size, so it is not taken as substantial (the project's reading).
+
+### Birds
+
+A flock by a runway is reported by a driver (CAP 413 §4.140): "Ops 1, large flock of birds on grass north of runway 24", and the tower says "Ops 1, roger". The side is set, or drawn to the runway's left or right. Bird formations near the runway are essential aerodrome information (CAP 493 S2 Ch1, "Essential Aerodrome Information" item (8)). Each departure and arrival of that runway is told once, just before its take-off or landing clearance (CAP 413 §4.69's example): "CSA1, caution large flock of birds north of runway 24". The caution is not read back. Nothing is said on a staffed tower or to an aircraft the user clears. The dispersal holds the runway for `DispersalMin` from the report (*estimate*). A caution given while the dispersal is on adds ", bird dispersal in progress" (*estimate* wording; item (8) asks for "the extent of any bird dispersal action being carried out").
+
+### Return to stand
+
+A departure of ours taxiing out asks to go back to a stand: "CSA1, request return to stand, technical problem" (the words are an *estimate*: no source read has them; the reason is not modelled). Only a departure pushed back and waiting to taxi, or taxiing (not holding short), worked by a position no player staffs and not cleared by the user, may. With `tail` empty one of those is drawn (`traffic.GroundReturnPick`, seeded).
+
+1. Its way back is planned first (`traffic.PlanReturn`): from the taxiway edge it is on, onward, to its own stand if that is free, else the nearest free stand that fits with a way to it. A way that turns back on itself (a turn on the spot), or crosses the runway it was to leave from (on towards its holding point, the way back would enter it), is not one. With none, nothing is said and the departure goes on (logged).
+2. The position working it answers "CSA1, hold position" (taxiing) and the aircraft stops.
+3. Standing, its departure's controller lets it go where it stands (`TaxiController.Release`, state `released`), and an arrival's takes it on there (`traffic.ArrivalRequest.Ground`): the same aircraft, call sign and squawk, still under the injector. Nothing moves at the switch.
+4. After the usual dwell ground clears it as an arrival off the runway is cleared: "CSA1, taxi to stand B12 via A, F". Runways on the way back are crossings, its own too. It parks and stands there.
+
+Its departure ends there. What the departure sequence and the conflict watch remember of it is dropped, as an airport's departure planning drops a flight that "after having started taxi … returned back to stand" (EUROCONTROL ATFCM Users Manual §9.2, C-DPI reason RETURNTOSTAND). Another departure takes its place in the sequence. A return not handed on 3 minutes after the hold (still rolling, its tug still with it) is given up: "CSA1, continue taxi", and its departure goes on. Turned off, a return not handed on yet is dropped the same way. A scheduled flight's manager is not told (its flight shows taxiing until the schedule takes it out). Not with a remote actuator: only the local simulator can hand an aircraft on.
+
+### Numbers by level
+
+All are *estimates*: no source read gives how long an inspection takes or how often debris, birds and returns to stand are met.
+
+| | fun | standard | simulation |
+|---|---|---|---|
+| Inspection | 3 min | 5 min | 8 min |
+| Debris found: more | 2 min | 4 min | 6 min |
+| Inspections after a reject finding debris | 0 | 20% | 35% |
+| Debris reports an hour (`random`) | 0 | 0.1 | 0.25 |
+| Flocks an hour (`random`) | 0.2 | 0.3 | 0.5 |
+| Returns to stand an hour (`random`) | 0 | 0.05 | 0.1 |
+| A flock's caution stands | 15 min | 20 min | 30 min |
+| Dispersal: runway held | none | 1 min | 2 min |
+
+In `random` each airport's events are planned an hour at a time from when the config was set, one draw a minute (`traffic.GenerateGround`; the returns `traffic.GenerateReturns`, a stream of their own). An hour planned late, for an airport that has only just got traffic of ours, leaves out the events already past.
+
+### Ground disruptions now
+
+`GroundOpsNow()` (`GET /api/ground-ops`) holds the config and:
+
+| Field | What it holds |
+|-------|---------------|
+| `inspections` | Under way: `icao`, `runway`, `end`, `vehicle`, `reason`, `phase` (`waiting`, `asked`, `on runway`, `vacating`), `debrisFound`, `since`, `entered`, `until` |
+| `birds` | The flocks: `icao`, `runway`, `end`, `side`, `since`, `until`, `dispersalUntil` |
+| `pending` | The events still to come, with `at` |
+| `recent` | The last 10 inspections ended, `vacated` when |
+| `returns` | Returns to stand under way: `icao`, `tail`, `reason`, `phase` (`asked`, `holding`), `since` |
+| `recentReturns` | The last 10 ended: `phase` `returned` (with its `stand`) or `given up`, `done` when |
+
+Not yet: the approach does not delay arrivals for a held runway (those reaching 4 NM go around), the ATIS does not mention birds, and there are no tows.
+
 ## Weather operations now
 
 `WeatherOpsNow()` (`GET /api/weather-ops`) adds:
@@ -253,5 +344,14 @@ None of this happens with weather operations off.
 | `TailwindIntentions(pos, cs, kts)` | "CSA1, tailwind 4 knots, report your intentions?"; with 0 "CSA1, caution tailwind, report your intentions?" |
 | `TailwindAccept(pos, cs, runway)` | "CSA1, we can accept runway 06" |
 | `GoingAroundFor(cs, "windshear")` | "CSA1, going around, windshear" |
+| `InspectionRequest(vehicle, hold, runway)` | "Checker 1, holding point A request enter runway 24 for surface inspection" (CAP 413 §4.133) |
+| `InspectionEnter(vehicle, hold, runway)` / `InspectionEnterReadback(…)` | "Checker 1, via holding point A enter runway 24, report vacated"; "Via holding point A enter runway 24, wilco, Checker 1" (§4.133) |
+| `DebrisFound(vehicle, runway)` | "Checker 1, debris on runway 24, removing" (*estimate*) |
+| `DebrisReport(vehicle, runway)` | "Ops 1, debris on runway 24" (*estimate*) |
+| `VehicleRunwayVacated(vehicle, runway)` | "Checker 1, runway 24 vacated" (§4.134) |
+| `VehicleAck(vehicle, bare)` | "Ops 1, roger" (§4.139); bare "Checker 1" (§4.134) |
+| `BirdReport(vehicle, side, runway)` | "Ops 1, large flock of birds on grass north of runway 24" (§4.140) |
+| `BirdCaution(pos, cs, side, runway, dispersal)` | "CSA1, caution large flock of birds north of runway 24" (§4.69); dispersal adds ", bird dispersal in progress" (*estimate*) |
+| `RequestReturnToStand(pos, cs)` | "CSA1, request return to stand, technical problem" (*estimate*) |
 
 The ATIS takes the weather operations through `nav.ATISWithOps(func() nav.ATISOps)`. A change of LVP, of a runway's condition or of the wind shear reported makes a new letter; a change of the RVR alone does not.

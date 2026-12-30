@@ -169,6 +169,12 @@ type ArrivalRequest struct {
 	// uses the global defaults. Its TaxiMaxKts and ApronMaxKts cap the
 	// injected taxi-in speed where the motion profile is faster.
 	Airport *airport.Limits
+	// Ground (with ArrivalWithInjector): an aircraft of ours standing on
+	// the ground, handed on by its departure's controller
+	// (TaxiController.Release), taxis to Parking from where it stands
+	// (PlanReturn): no landing, nothing spawned, Runway only named; it
+	// waits for ClearToTaxi (or its dwell) first. nil: an arrival.
+	Ground *GroundHandover
 }
 
 // ArrivalEvent reports a state change or progress of an arrival.
@@ -547,6 +553,9 @@ func (c *ArrivalController) Start(req ArrivalRequest) error {
 	}
 	req.resolveAircraft()
 	req.Options = withSpan(req.Options, req.Profile)
+	if req.Ground != nil {
+		return c.startGround(req) // back to a stand from where it stands (arrival_ground.go)
+	}
 	if _, end, ok := req.Graph.Layout.RunwayEnd(req.Runway); ok && !end.ForLanding() {
 		return fmt.Errorf("%w: no landings on runway %s (%s)", airport.ErrRunwayEndUse, end.Name, end.Use)
 	}
@@ -603,34 +612,8 @@ func (c *ArrivalController) Start(req ArrivalRequest) error {
 	if client == nil {
 		return ErrNotConnected
 	}
-	c.fleet.redefine(client, c.defBase+arrDefWaypoints, c.defBase+arrDefMonitor, c.defBase+arrDefGear, c.defBase+arrDefLights, c.defBase+arrDefTick, c.defBase+arrDefAttitude)
-	if err := client.AddToDataDefinition(c.defBase+arrDefWaypoints, "AI Waypoint List", "number", types.SIMCONNECT_DATATYPE_WAYPOINT, 0, 0); err != nil {
+	if err := c.defineData(client); err != nil {
 		return err
-	}
-	if err := client.AddToDataDefinition(c.defBase+arrDefTick, "SIMULATION TIME", "seconds", types.SIMCONNECT_DATATYPE_FLOAT64, 0, 0); err != nil {
-		return err
-	}
-	for i, v := range []struct{ name, unit string }{
-		{"PLANE LATITUDE", "degrees"}, {"PLANE LONGITUDE", "degrees"}, {"PLANE ALT ABOVE GROUND", "feet"},
-		{"PLANE HEADING DEGREES TRUE", "degrees"}, {"GROUND VELOCITY", "knots"}, {"SIM ON GROUND", "bool"},
-		{"VERTICAL SPEED", "feet per minute"},
-		{"LIGHT LANDING", "bool"}, {"LIGHT TAXI", "bool"}, {"LIGHT STROBE", "bool"}, {"LIGHT BEACON", "bool"}, {"LIGHT NAV", "bool"},
-		{"LIGHT LOGO", "bool"}, {"LIGHT WING", "bool"}, {"PLANE ALTITUDE", "feet"}, {"SIMULATION TIME", "seconds"},
-	} {
-		if err := client.AddToDataDefinition(c.defBase+arrDefMonitor, v.name, v.unit, types.SIMCONNECT_DATATYPE_FLOAT64, 0, uint32(i)); err != nil {
-			return err
-		}
-	}
-	if err := defineAttitude(client, c.defBase+arrDefAttitude); err != nil {
-		return err
-	}
-	if err := client.AddToDataDefinition(c.defBase+arrDefGear, "GEAR HANDLE POSITION", "bool", types.SIMCONNECT_DATATYPE_FLOAT64, 0, 0); err != nil {
-		return err
-	}
-	for i, l := range []string{"LIGHT LANDING", "LIGHT TAXI", "LIGHT STROBE", "LIGHT BEACON", "LIGHT NAV"} {
-		if err := client.AddToDataDefinition(c.defBase+arrDefLights, l, "bool", types.SIMCONNECT_DATATYPE_FLOAT64, 0, uint32(i)); err != nil {
-			return err
-		}
 	}
 	c.sent = map[uint32]string{}
 	c.standHeading = req.Graph.Layout.Parking[req.Parking].Heading
@@ -662,6 +645,40 @@ func (c *ArrivalController) Start(req ArrivalRequest) error {
 	c.exitAlong = c.track.cum[len(plan.Exit.Path)-1]
 	c.vacateAlong = c.track.cum[plan.VacateIndex] - plan.VacateBackMeters
 	c.setState(ArrivalSpawning, nil)
+	return nil
+}
+
+// defineData sets up the arrival's data definitions.
+func (c *ArrivalController) defineData(client engine.Client) error {
+	c.fleet.redefine(client, c.defBase+arrDefWaypoints, c.defBase+arrDefMonitor, c.defBase+arrDefGear, c.defBase+arrDefLights, c.defBase+arrDefTick, c.defBase+arrDefAttitude)
+	if err := client.AddToDataDefinition(c.defBase+arrDefWaypoints, "AI Waypoint List", "number", types.SIMCONNECT_DATATYPE_WAYPOINT, 0, 0); err != nil {
+		return err
+	}
+	if err := client.AddToDataDefinition(c.defBase+arrDefTick, "SIMULATION TIME", "seconds", types.SIMCONNECT_DATATYPE_FLOAT64, 0, 0); err != nil {
+		return err
+	}
+	for i, v := range []struct{ name, unit string }{
+		{"PLANE LATITUDE", "degrees"}, {"PLANE LONGITUDE", "degrees"}, {"PLANE ALT ABOVE GROUND", "feet"},
+		{"PLANE HEADING DEGREES TRUE", "degrees"}, {"GROUND VELOCITY", "knots"}, {"SIM ON GROUND", "bool"},
+		{"VERTICAL SPEED", "feet per minute"},
+		{"LIGHT LANDING", "bool"}, {"LIGHT TAXI", "bool"}, {"LIGHT STROBE", "bool"}, {"LIGHT BEACON", "bool"}, {"LIGHT NAV", "bool"},
+		{"LIGHT LOGO", "bool"}, {"LIGHT WING", "bool"}, {"PLANE ALTITUDE", "feet"}, {"SIMULATION TIME", "seconds"},
+	} {
+		if err := client.AddToDataDefinition(c.defBase+arrDefMonitor, v.name, v.unit, types.SIMCONNECT_DATATYPE_FLOAT64, 0, uint32(i)); err != nil {
+			return err
+		}
+	}
+	if err := defineAttitude(client, c.defBase+arrDefAttitude); err != nil {
+		return err
+	}
+	if err := client.AddToDataDefinition(c.defBase+arrDefGear, "GEAR HANDLE POSITION", "bool", types.SIMCONNECT_DATATYPE_FLOAT64, 0, 0); err != nil {
+		return err
+	}
+	for i, l := range []string{"LIGHT LANDING", "LIGHT TAXI", "LIGHT STROBE", "LIGHT BEACON", "LIGHT NAV"} {
+		if err := client.AddToDataDefinition(c.defBase+arrDefLights, l, "bool", types.SIMCONNECT_DATATYPE_FLOAT64, 0, uint32(i)); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

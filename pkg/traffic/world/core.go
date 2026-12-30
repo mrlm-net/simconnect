@@ -89,6 +89,9 @@ type core struct {
 	// flow: the flow operations (flowops.go), made once.
 	flow     *flowOps
 	flowOnce sync.Once
+	// gnd: the ground disruptions (groundops.go), made once.
+	gnd     *gndOps
+	gndOnce sync.Once
 	// vehicleSw: the ground vehicles by kind on or off (vehicles.go).
 	vehicleSw    *vehicleSwitches
 	vehiclesOnce sync.Once
