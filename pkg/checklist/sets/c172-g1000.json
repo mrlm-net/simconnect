@@ -1,0 +1,88 @@
+{
+  "name": "Cessna 172S G1000",
+  "base": true,
+  "match": { "titleContains": ["C172SP G1000", "Skyhawk G1000", "172 G1000", "172S G1000"] },
+  "note": "The Cessna 172S Nav III (G1000) normal procedures as the Information Manual lists them (original issue 25 February 2005, revision 3 12 October 2006, 172SPHAUS-03, https://kerrville.cap.gov/media/cms/C172SP_IM_2005_navIII_B45C89F810DC8.pdf): Section 4, Before Starting Engine (p. 4-12), Starting Engine (With Battery) (pp. 4-12, 4-13: the items from the master switch on, the start itself left to the pilot), Before Takeoff (pp. 4-16 to 4-18), Enroute Climb (p. 4-19), Before Landing (p. 4-22), After Landing and Securing Airplane (p. 4-23). Items without a SimVar to show them are confirmed by the crew. Checked against the stock C172 G1000's profile values (pkg/systems c172-g1000.json); the mixture's RICH as 90 % or more and IDLE CUTOFF as 5 % or less, the fuel selector's BOTH as FUEL TANK SELECTOR 1, are this project's readings, to check live. Actions only for lights and the parking brake; flaps, trim, throttle, mixture and the autopilot are verify only.",
+  "lists": [
+    { "name": "before-start", "title": "Before starting engine", "stages": ["before-start"], "items": [
+      { "challenge": "PREFLIGHT INSPECTION", "response": "COMPLETE" },
+      { "challenge": "PASSENGER BRIEFING", "response": "COMPLETE" },
+      { "challenge": "SEATS AND SEAT BELTS", "response": "ADJUST AND LOCK" },
+      { "challenge": "BRAKES", "response": "TEST AND SET", "check": { "value": "parkingBrake", "is": true }, "action": "parkingBrake" },
+      { "challenge": "CIRCUIT BREAKERS", "response": "CHECK IN" },
+      { "challenge": "ELECTRICAL EQUIPMENT", "response": "OFF" },
+      { "challenge": "AVIONICS SWITCH (BUS 1 AND BUS 2)", "response": "OFF", "check": { "value": "avionics2", "is": false }, "note": "must be off during the engine start; BUS 2 read" },
+      { "challenge": "FUEL SELECTOR VALVE", "response": "BOTH", "check": { "value": "fuelSelector", "min": 1, "max": 1 } },
+      { "challenge": "FUEL SHUTOFF VALVE", "response": "ON (PUSH FULL IN)" }
+    ]},
+    { "name": "after-start", "title": "Starting engine (with battery)", "stages": ["after-start"], "items": [
+      { "challenge": "MASTER SWITCH (ALT AND BAT)", "response": "ON", "check": { "value": "battery", "is": true } },
+      { "challenge": "BEACON LIGHT SWITCH", "response": "ON", "check": { "value": "lightBeacon", "is": true }, "action": "lightBeacon" },
+      { "challenge": "MIXTURE CONTROL", "response": "RICH", "check": { "value": "mixture1", "min": 90 }, "note": "advanced smoothly to rich when the engine starts" },
+      { "challenge": "OIL PRESSURE", "response": "CHECK" },
+      { "challenge": "AMPS (M BATT AND BATT S)", "response": "CHECK CHARGE" },
+      { "challenge": "LOW VOLTS ANNUNCIATOR", "response": "CHECK" },
+      { "challenge": "NAV LIGHTS SWITCH", "response": "ON AS REQUIRED" },
+      { "challenge": "AVIONICS SWITCH (BUS 1 AND BUS 2)", "response": "ON", "check": { "value": "avionics2", "is": true }, "note": "BUS 2 read: the autopilot's" }
+    ]},
+    { "name": "before-takeoff", "title": "Before takeoff", "stages": ["before-takeoff"], "items": [
+      { "challenge": "PARKING BRAKE", "response": "SET", "check": { "value": "parkingBrake", "is": true }, "action": "parkingBrake" },
+      { "challenge": "SEAT BACKS", "response": "MOST UPRIGHT POSITION" },
+      { "challenge": "SEATS AND SEAT BELTS", "response": "CHECK SECURE" },
+      { "challenge": "CABIN DOORS", "response": "CLOSED AND LOCKED", "check": { "value": "doorsClosed", "is": true } },
+      { "challenge": "FLIGHT CONTROLS", "response": "FREE AND CORRECT" },
+      { "challenge": "FLIGHT INSTRUMENTS (PFD)", "response": "CHECK" },
+      { "challenge": "ALTIMETERS", "response": "SET" },
+      { "challenge": "G1000 ALT SEL", "response": "SET" },
+      { "challenge": "STANDBY FLIGHT INSTRUMENTS", "response": "CHECK" },
+      { "challenge": "FUEL QUANTITY", "response": "CHECK", "check": { "value": "fuelGal", "min": 0.1 }, "note": "fuel on board read; the amount for the flight is the pilot's" },
+      { "challenge": "MIXTURE CONTROL", "response": "RICH", "check": { "value": "mixture1", "min": 90 } },
+      { "challenge": "FUEL SELECTOR VALVE", "response": "SET BOTH", "check": { "value": "fuelSelector", "min": 1, "max": 1 } },
+      { "challenge": "ELEVATOR TRIM CONTROL", "response": "SET FOR TAKEOFF" },
+      { "challenge": "THROTTLE CONTROL", "response": "1800 RPM: MAGNETOS, VAC, ENGINE INDICATORS, AMMETERS AND VOLTMETERS CHECK" },
+      { "challenge": "ANNUNCIATORS", "response": "CHECK" },
+      { "challenge": "THROTTLE CONTROL IDLE", "response": "CHECK, THEN 1000 RPM OR LESS" },
+      { "challenge": "THROTTLE CONTROL FRICTION LOCK", "response": "ADJUST" },
+      { "challenge": "COM FREQUENCY(S)", "response": "SET" },
+      { "challenge": "NAV FREQUENCY(S)", "response": "SET" },
+      { "challenge": "FMS/GPS FLIGHT PLAN", "response": "AS DESIRED" },
+      { "challenge": "XPDR", "response": "SET", "check": { "value": "xpdrState", "min": 1 }, "note": "not off" },
+      { "challenge": "CDI SOFTKEY", "response": "SELECT NAV SOURCE" },
+      { "challenge": "AUTOPILOT", "response": "OFF", "check": { "value": "apMaster", "is": false } },
+      { "challenge": "CABIN PWR 12V SWITCH", "response": "OFF" },
+      { "challenge": "WING FLAPS", "response": "UP - 10 (10 PREFERRED)", "check": { "value": "flapsIndex", "max": 1 } },
+      { "challenge": "CABIN WINDOWS", "response": "CLOSED AND LOCKED" },
+      { "challenge": "STROBE LIGHTS SWITCH", "response": "ON", "check": { "value": "lightStrobe", "is": true }, "action": "lightStrobe" },
+      { "challenge": "BRAKES", "response": "RELEASE", "check": { "value": "parkingBrake", "is": false }, "action": "parkingBrake", "on": false }
+    ]},
+    { "name": "climb", "title": "Enroute climb", "phases": ["climb"], "items": [
+      { "challenge": "AIRSPEED", "response": "70 - 85 KIAS" },
+      { "challenge": "THROTTLE CONTROL", "response": "FULL (PUSH FULL IN)" },
+      { "challenge": "MIXTURE CONTROL", "response": "RICH", "check": { "value": "mixture1", "min": 90 }, "note": "above 3000 feet pressure altitude, lean for maximum RPM" }
+    ]},
+    { "name": "before-landing", "title": "Before landing", "phases": ["approach"], "stages": ["before-landing"], "items": [
+      { "challenge": "SEAT BACKS", "response": "MOST UPRIGHT POSITION" },
+      { "challenge": "SEATS AND SEAT BELTS", "response": "SECURED AND LOCKED" },
+      { "challenge": "FUEL SELECTOR VALVE", "response": "BOTH", "check": { "value": "fuelSelector", "min": 1, "max": 1 } },
+      { "challenge": "MIXTURE CONTROL", "response": "RICH", "check": { "value": "mixture1", "min": 90 } },
+      { "challenge": "LANDING AND TAXI LIGHT SWITCHES", "response": "ON", "check": { "value": "lightLanding", "is": true }, "action": "lightLanding" },
+      { "challenge": "AUTOPILOT", "response": "OFF", "check": { "value": "apMaster", "is": false } },
+      { "challenge": "CABIN PWR 12V SWITCH", "response": "OFF" }
+    ]},
+    { "name": "after-landing", "title": "After landing", "stages": ["after-landing"], "items": [
+      { "challenge": "WING FLAPS", "response": "UP", "check": { "value": "flapsIndex", "max": 0 } }
+    ]},
+    { "name": "parking", "title": "Securing airplane", "stages": ["parking", "shutdown"], "items": [
+      { "challenge": "PARKING BRAKE", "response": "SET", "check": { "value": "parkingBrake", "is": true }, "action": "parkingBrake" },
+      { "challenge": "THROTTLE CONTROL", "response": "IDLE (PULL FULL OUT)" },
+      { "challenge": "ELECTRICAL EQUIPMENT", "response": "OFF" },
+      { "challenge": "AVIONICS SWITCH (BUS 1 AND BUS 2)", "response": "OFF", "check": { "value": "avionics2", "is": false } },
+      { "challenge": "MIXTURE CONTROL", "response": "IDLE CUTOFF (PULL FULL OUT)", "check": { "value": "mixture1", "max": 5 } },
+      { "challenge": "MAGNETOS SWITCH", "response": "OFF" },
+      { "challenge": "MASTER SWITCH (ALT AND BAT)", "response": "OFF", "check": { "value": "battery", "is": false } },
+      { "challenge": "STBY BATT SWITCH", "response": "OFF" },
+      { "challenge": "CONTROL LOCK", "response": "INSTALL" },
+      { "challenge": "FUEL SELECTOR VALVE", "response": "LEFT OR RIGHT", "check": { "value": "fuelSelector", "min": 2, "max": 3 }, "note": "to prevent crossfeeding between tanks" }
+    ]}
+  ]
+}

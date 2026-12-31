@@ -9,6 +9,27 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.234.0] - 2026-12-31
+
+The stock C172 G1000 for the copilot ([Pilot Flying](docs/pilot.md#light-aircraft), [Systems](docs/systems.md#the-stock-c172-g1000), [Checklists](docs/checklist.md#sets-and-overrides)). Opt-in: airliners fly as before; nothing tried live yet.
+
+### Added
+
+- systems: the `Cessna 172S G1000` profile (`c172-g1000.json`), matched by title (`C172SP G1000`, `Skyhawk G1000`, `172 G1000`, `172S G1000`; to check live): class `ga`, flap detents up/10/20/full, values `avionics2`, `avionicsBus2` (ELECTRICAL BUS VOLTAGE:7 ≥ 1 V), `volts` and `powered` over the default as ELECTRICAL BUS VOLTAGE:1 (ELECTRICAL MAIN BUS VOLTAGE reads 0 V on a powered C172; the main bus index to confirm live), `apPowered` (CIRCUIT AUTOPILOT ON), `mixture1`, `fuelSelector`, `fuelPump`
+- systems: `Controls.PowerUp(now)` and `Profile.PowerUp` (`PowerStep`: event, data, `if`, `unless`, `once`). The default powers the battery and the avionics master; the C172 adds `AVIONICS_MASTER_2_SET 1` and, while an avionics bus stays dark with its switch on, `ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE` (6, 1 for avionics bus 1, `avionicsBus1` ELECTRICAL BUS VOLTAGE:6; 7, 1 for bus 2) once through `TransmitClientEventEx1` (`ControlClientEx1`, `ErrNoEx1`)
+- systems: `AutopilotState.PowerKnown`, `Powered`, `Usable()`; `FuelQty` (`fuelGal`, FUEL TOTAL QUANTITY) in the default profile
+- systems: `Profile.VSpeeds` / `State.VSpeeds`: the C172's from the Cessna Model 172S Nav III Information Manual, revision 3 (172SPHAUS-03): VR 55, VX 62, VY 74, normal climb 75–85, approach flaps up 65–75 and full 60–70, best glide 68, VFE 110 (10°) and 85 (10° to full), VNO 129, VNE 163 KIAS (sections 2, 3, 4)
+- pilot: take-over prep for every class: the elevator, ailerons and rudder centred first; no take-over with no fuel on board or an unpowered autopilot (`Output.Refused`, `RefusedError`, `ErrRefused`, `ReasonNoFuel`, `ReasonAPUnpowered`, `Ready`)
+- pilot: light aircraft flying (`systems.ClassGA`, `Config.Class` overrides): a hand-flown take-off (full throttle, `vfr.RunwayKeeper` on the roll, VR, VY), the autopilot in heading and altitude hold with vertical speed for the climb, cruise, descent and approach, and the controls handed back on the approach at `Config.HandbackAGLFt` (1000 ft; `Output.HandbackReason` `ReasonGALanding`). `Input.MagVar`, `WindDirTrue`, `WindKt`, `Runway.WidthM`; `Config.GAClimbFPM`, `GADescentFPM`, `GAClimbThrottle`, `GACruiseThrottle`, `GADescentThrottle` (estimates)
+- pilot: orders (`Engine.Order`, `Order`, `Intent`: heading with a turn's way, altitude or FL with climb or descend, level off, autopilot on and off, as the crew speech grammar's intent strings; `ErrBadOrder`, `ReasonAPOff`)
+- checklist: the `Cessna 172S G1000` set from the Information Manual's normal procedures: before start, after start, before take-off, climb, before landing, after landing, securing
+
+### Changed
+
+- pilot: every aircraft of class `ga` (a profile's, or a piston or light turboprop by the sim's engine type and weight) is flown the light aircraft way, no longer with the airliner's TOGA, autothrust and level change; `Config.Class` `airliner` keeps the old way
+
+- The C172 profile points the instrument feed's bus volts (`inst.busVolts`) at `ELECTRICAL BUS VOLTAGE:1` (`ELECTRICAL MAIN BUS VOLTAGE` reads 0 V on the C172).
+
 ## [0.233.0] - 2026-12-31
 
 ### Added

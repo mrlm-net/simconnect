@@ -51,6 +51,10 @@ type Controls struct {
 	events  map[string]uint32 // event name → mapped client event ID
 	defs    map[string]uint32 // variable → data definition ID
 	next    uint32
+	// powerUp: the profile's power-up steps (PowerUp); onceSent the Once
+	// steps sent since Use or Reset, by index.
+	powerUp  []PowerStep
+	onceSent map[int]bool
 }
 
 // NewControls returns Controls on client, its IDs from base
@@ -80,6 +84,7 @@ func (c *Controls) Reset(client ControlClient) {
 		c.client = client
 	}
 	c.events, c.defs, c.next = map[string]uint32{}, map[string]uint32{}, 0
+	c.onceSent = nil
 }
 
 // ControlIDs is how many client event and data definition IDs Controls
@@ -104,6 +109,7 @@ func (c *Controls) Use(p Profile) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.actions, c.efb = p.Actions, p.EFB
+	c.powerUp, c.onceSent = p.PowerUp, nil
 }
 
 // Can reports whether the aircraft's profile gives a way to operate name.
@@ -187,24 +193,32 @@ func (c *Controls) Request(name string) error {
 const pressHold = 300 * time.Millisecond
 
 func (c *Controls) event(name string, data uint32) error {
+	id, client, err := c.mapped(name)
+	if err != nil {
+		return err
+	}
+	return client.TransmitClientEvent(types.SIMCONNECT_OBJECT_ID_USER, id, data,
+		types.SIMCONNECT_GROUP_PRIORITY_HIGHEST, types.SIMCONNECT_EVENT_FLAG_GROUPID_IS_PRIORITY)
+}
+
+// mapped is event name's client event ID, mapped on first use, and the
+// client.
+func (c *Controls) mapped(name string) (uint32, ControlClient, error) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	id, ok := c.events[name]
 	client := c.client
 	if !ok {
 		var err error
 		if id, err = c.nextID(); err != nil {
-			c.mu.Unlock()
-			return fmt.Errorf("systems: mapping %s: %w", name, err)
+			return 0, client, fmt.Errorf("systems: mapping %s: %w", name, err)
 		}
 		if err := client.MapClientEventToSimEvent(id, name); err != nil {
-			c.mu.Unlock()
-			return fmt.Errorf("systems: mapping %s: %w", name, err)
+			return 0, client, fmt.Errorf("systems: mapping %s: %w", name, err)
 		}
 		c.events[name] = id
 	}
-	c.mu.Unlock()
-	return client.TransmitClientEvent(types.SIMCONNECT_OBJECT_ID_USER, id, data,
-		types.SIMCONNECT_GROUP_PRIORITY_HIGHEST, types.SIMCONNECT_EVENT_FLAG_GROUPID_IS_PRIORITY)
+	return id, client, nil
 }
 
 // efbWrite writes boolean data ref name through the aircraft's tablet API

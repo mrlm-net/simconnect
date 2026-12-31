@@ -176,13 +176,21 @@ type AutopilotState struct {
 	HeadingHold, AltitudeHold, VSHold, FLC, SpeedHold, MachHold bool
 	Nav, Loc, Approach, Glideslope                              bool
 	ApproachArmed, GSArmed, AltitudeArmed                       bool
+	// PowerKnown: the profile reads the autopilot's power (APPowered);
+	// Powered: it has power. Not known, it is taken as powered (Usable).
+	PowerKnown, Powered bool
 }
+
+// Usable reports whether the autopilot can be trusted to fly: powered, or
+// its power not read (every profile without APPowered).
+func (a AutopilotState) Usable() bool { return !a.PowerKnown || a.Powered }
 
 // autopilotOf reads the autopilot's values of s.
 func autopilotOf(p Profile, s State) AutopilotState {
 	on := func(k string) bool { return s.Values[k] != 0 }
 	_, has := p.Values[APMaster]
-	return AutopilotState{Has: has,
+	_, powerKnown := p.Values[APPowered]
+	return AutopilotState{Has: has, PowerKnown: powerKnown, Powered: on(APPowered),
 		Master: on(APMaster), FD: on(FD), ATHR: on(ATHR), ATHRActive: on(ATHRActive),
 		HeadingSel: s.Values[APHeadingSel], AltitudeSel: s.Values[APAltitudeSel], VSSel: s.Values[APVSSel],
 		SpeedSel: s.Values[APSpeedSel], MachSel: s.Values[APMachSel],

@@ -26,6 +26,9 @@ type Runway struct {
 	Heading   float64 // true
 	ElevFt    float64
 	LengthM   float64
+	// WidthM: the runway's width, for a light aircraft's take-off roll
+	// (vfr.RunwayKeeper's on-the-runway test); 0 taken as 30 m.
+	WidthM float64
 }
 
 func (r Runway) valid() bool { return r.Threshold.Lat != 0 || r.Threshold.Lon != 0 }

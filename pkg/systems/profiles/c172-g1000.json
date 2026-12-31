@@ -1,0 +1,45 @@
+{
+  "name": "Cessna 172S G1000",
+  "class": "ga",
+  "checklistFamily": "Cessna 172S G1000",
+  "match": { "titleContains": ["C172SP G1000", "Skyhawk G1000", "172 G1000", "172S G1000"] },
+  "measured": "Buses measured live on the stock C172 G1000, 2026-12-31: ELECTRICAL MAIN BUS VOLTAGE reads 0 V on a powered C172; ELECTRICAL BUS VOLTAGE:1, :6 and :7 all read 28 V with it running; BUS VOLTAGE:n is rejected (exception 7). Avionics bus 1 is electrical bus 6, avionics bus 2 bus 7, both linked to bus 1 (ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE 6,1 and 7,1). Bus 1 as the main bus (volts, powered) is assumed. Not measured live: the titles matched (assumed), the autopilot circuit, the fuel selector and the mixture readings. Power-up: AVIONICS_MASTER_SET alone leaves avionics bus 2 dark, so the autopilot does not engage: AVIONICS_MASTER_2_SET 1 too, and, while an avionics bus stays dark with its switch on, its ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE (6, 1 or 7, 1) once (it toggles). Speeds from the Cessna Model 172S Nav III Information Manual (see vSpeeds.source).",
+  "flapDetents": ["up", "10", "20", "full"],
+  "values": {
+    "avionics2": { "vars": ["AVIONICS MASTER SWITCH:2"], "unit": "bool", "note": "assumed: avionics switch BUS 2" },
+    "volts": { "vars": ["ELECTRICAL BUS VOLTAGE:1"], "unit": "volts", "note": "measured live 2026-12-31: ELECTRICAL MAIN BUS VOLTAGE reads 0 V on a powered C172, ELECTRICAL BUS VOLTAGE:n the real bus volts; the main bus as index 1 is to confirm live" },
+    "powered": { "vars": ["ELECTRICAL BUS VOLTAGE:1"], "unit": "volts", "atLeast": 10, "note": "main bus at 10 V or more, as the default; index 1 to confirm live" },
+    "avionicsBus1": { "vars": ["ELECTRICAL BUS VOLTAGE:6"], "unit": "volts", "atLeast": 1, "note": "avionics bus 1 is electrical bus 6 (live 2026-12-31); powered at 1 V or more" },
+    "avionicsBus2": { "vars": ["ELECTRICAL BUS VOLTAGE:7"], "unit": "volts", "atLeast": 1, "note": "avionics bus 2 is electrical bus 7; powered at 1 V or more (ELECTRICAL BUS VOLTAGE:n reads live, 2026-12-31; BUS VOLTAGE:n is rejected, exception 7)" },
+    "apPowered": { "vars": ["CIRCUIT AUTOPILOT ON"], "unit": "bool", "note": "assumed: the autopilot circuit (on avionics bus 2); to check live" },
+    "mixture1": { "vars": ["GENERAL ENG MIXTURE LEVER POSITION:1"], "unit": "percent", "note": "standard: 100 full rich, 0 idle cut-off" },
+    "fuelSelector": { "vars": ["FUEL TANK SELECTOR:1"], "unit": "enum", "note": "standard enum: 1 all (BOTH), 2 left, 3 right; BOTH as 1 assumed, to check live" },
+    "fuelPump": { "vars": ["GENERAL ENG FUEL PUMP SWITCH:1"], "unit": "bool", "note": "standard" },
+    "inst.busVolts": { "vars": ["ELECTRICAL BUS VOLTAGE:1"], "unit": "volts", "note": "the instrument feed's bus volts: ELECTRICAL MAIN BUS VOLTAGE reads 0 V here (live 2026-12-31)" }
+  },
+  "powerUp": [
+    { "event": "MASTER_BATTERY_SET", "data": [1], "unless": ["battery"] },
+    { "event": "AVIONICS_MASTER_SET", "data": [1], "unless": ["avionics"] },
+    { "event": "ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE", "data": [6, 1], "if": ["powered", "avionics"], "unless": ["avionicsBus1"], "once": true,
+      "note": "avionics bus 1 (electrical bus 6) still dark with its switch on: connected to electrical bus 1; a toggle, so only in that state and once" },
+    { "event": "AVIONICS_MASTER_2_SET", "data": [1], "unless": ["avionics2"], "note": "avionics BUS 2: the autopilot's" },
+    { "event": "ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE", "data": [7, 1], "if": ["powered", "avionics2"], "unless": ["avionicsBus2"], "once": true,
+      "note": "avionics bus 2 (electrical bus 7) still dark with its switch on: connected to electrical bus 1; a toggle, so only in that state and once" }
+  ],
+  "vSpeeds": {
+    "source": "Cessna Model 172S Nav III Information Manual, original issue 25 February 2005, revision 3 12 October 2006 (172SPHAUS-03), https://kerrville.cap.gov/media/cms/C172SP_IM_2005_navIII_B45C89F810DC8.pdf: Section 2 Figure 2-1 Airspeed Limitations (p. 2-4), Section 3 Airspeeds for Emergency Operation (p. 3-5), Section 4 Airspeeds for Normal Operation (p. 4-5) and Normal Takeoff (p. 4-19, lift nosewheel at 55 KIAS); KIAS at 2550 lb",
+    "vr": 55,
+    "vx": 62,
+    "vy": 74,
+    "cruiseClimbMin": 75,
+    "cruiseClimbMax": 85,
+    "approachFlapsUpMin": 65,
+    "approachFlapsUpMax": 75,
+    "approachFlapsFullMin": 60,
+    "approachFlapsFullMax": 70,
+    "bestGlide": 68,
+    "vno": 129,
+    "vne": 163,
+    "vfe": { "10": 110, "20": 85, "full": 85 }
+  }
+}
