@@ -79,6 +79,9 @@ func (it *controlled) grantRunway() {
 			}
 		}
 	}
+	if k := it.cc.core; k != nil {
+		k.realism().answered(it.Tail, rwy, free) // a longer runway asked for (realismops.go)
+	}
 	if !free {
 		it.say(traffic.UnableRunway(it.Tail, own))
 		it.cc.log.printf("%-6s crew: runway %s asked, unable (%s in use)", it.Tail, rwy, own)

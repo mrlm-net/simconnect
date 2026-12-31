@@ -92,6 +92,9 @@ type core struct {
 	// gnd: the ground disruptions (groundops.go), made once.
 	gnd     *gndOps
 	gndOnce sync.Once
+	// realismX: the realism extras (realismops.go), made once.
+	realismX    *realismOps
+	realismOnce sync.Once
 	// vehicleSw: the ground vehicles by kind on or off (vehicles.go).
 	vehicleSw    *vehicleSwitches
 	vehiclesOnce sync.Once
@@ -188,6 +191,7 @@ func (k *core) setProcedures(icao string, p airport.Procedures) {
 		k.served = map[string]func(string) bool{}
 	}
 	k.served[strings.ToUpper(icao)] = servedEnds(p)
+	k.realism().noteProcedures(icao, p) // glide path guidance for noise arrivals
 }
 
 // servedAt is the runway ends icao's procedures serve (nil: any).

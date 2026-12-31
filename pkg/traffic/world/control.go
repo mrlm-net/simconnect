@@ -1003,6 +1003,10 @@ func newControlCenter(client engine.Client, k *core) *controlCenter {
 				f(t) // the front end: its voice, camera, open maps
 			}
 		}})
+	// The realism extras (realismops.go): the night by the traffic's clock,
+	// blocked transmissions on the radio (none while off).
+	k.realism().clock.Store(cc.clock)
+	cc.realismRadio()
 	return cc
 }
 

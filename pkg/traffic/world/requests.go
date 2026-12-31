@@ -145,6 +145,13 @@ func (it *controlled) onRequest(req string) {
 		}
 		it.say(traffic.RequestStartUp("", it.Tail, "", ""))
 	case "taxi":
+		// A crew asking for a longer runway (realismops.go): answered as
+		// any runway asked for (grantRunway).
+		if r, why := it.longerRunway(); r != "" {
+			it.askedRunway = r
+			it.say(traffic.RequestLongerRunway(it.Tail, r, why))
+			break
+		}
 		// Some crews ask for another runway (#621).
 		if r := it.crewRunway(); r != "" {
 			it.askedRunway = r

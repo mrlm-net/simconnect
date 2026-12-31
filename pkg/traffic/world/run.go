@@ -1442,6 +1442,7 @@ func (w *World) Register(mux *http.ServeMux) {
 	registerWeatherOps(mux, w)     // weather operations: LVP, runway surface, cells (weatherops.go)
 	registerFlowOps(mux, w)        // flow operations: slots and start-up delays (flowops.go)
 	registerGroundOps(mux, w)      // ground disruptions: inspections, debris, birds (groundops.go)
+	registerRealismOps(mux, w)     // realism extras: noise runways, blocked transmissions, longer runways (realismops.go)
 	registerCorridor(mux, st)
 
 	mux.HandleFunc("GET /api/geojson", func(w http.ResponseWriter, r *http.Request) {
