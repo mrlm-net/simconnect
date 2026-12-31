@@ -69,6 +69,26 @@ const (
 	Seatbelts = "seatbelts"
 	NoSmoking = "noSmoking"
 	ExtPower  = "extPower"
+	// FuelQty: the fuel on board, gallons (FUEL TOTAL QUANTITY, the
+	// default's): 0 is empty, and an engine start waits forever.
+	FuelQty = "fuelGal"
+)
+
+// Light aircraft values (the stock C172 G1000's profile; not in the
+// default): avionics bus 1's volts (electrical bus 6 in the stock C172
+// G1000), the second avionics switch and its bus' volts (avionics bus 2,
+// electrical bus 7), the autopilot's circuit powered
+// (AutopilotState.Powered), engine 1's mixture lever (percent, 100 full
+// rich), the fuel selector (FUEL TANK SELECTOR:1) and the electric fuel
+// pump.
+const (
+	AvionicsBus1 = "avionicsBus1"
+	Avionics2    = "avionics2"
+	AvionicsBus2 = "avionicsBus2"
+	APPowered    = "apPowered"
+	Mixture      = "mixture1"
+	FuelSelector = "fuelSelector"
+	FuelPump     = "fuelPump"
 )
 
 // The captain's audio control panel: each channel's volume knob 0…1 and
@@ -210,6 +230,13 @@ type Profile struct {
 	TakeoffComputer string `json:"takeoffComputer,omitempty"`
 	ReducedThrust   string `json:"reducedThrust,omitempty"`
 	ChecklistFamily string `json:"checklistFamily,omitempty"`
+	// PowerUp is how the aircraft is powered up (Controls.PowerUp): key
+	// events in order, each only in the state it says. The default: the
+	// battery and the avionics master; a model's replaces it whole.
+	PowerUp []PowerStep `json:"powerUp,omitempty"`
+	// VSpeeds are the type's operating speeds from its handbook (State.VSpeeds);
+	// nil none.
+	VSpeeds *VSpeeds `json:"vSpeeds,omitempty"`
 }
 
 // UnmarshalJSON reads a profile whose "doors" are names or {name, exit}
@@ -348,6 +375,12 @@ func Merge(base, over Profile) Profile {
 	}
 	if over.TakeoffSpeeds != nil {
 		out.TakeoffSpeeds = over.TakeoffSpeeds
+	}
+	if len(over.PowerUp) > 0 {
+		out.PowerUp = over.PowerUp
+	}
+	if over.VSpeeds != nil {
+		out.VSpeeds = over.VSpeeds
 	}
 	if len(over.Doors) > 0 {
 		out.Doors, out.Exits, out.DoorEFB = over.Doors, over.Exits, over.DoorEFB

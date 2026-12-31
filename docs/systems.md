@@ -44,6 +44,7 @@ After a reconnect, call `Reset`. When another aircraft loads, call `Use` with it
 | `weightKg`, `flapsIndex` | (for the speed table) | TOTAL WEIGHT (kilograms), FLAPS HANDLE INDEX |
 | `v1Kt`, `vrKt`, `v2Kt`, `mdaFt` | V1Kt, VRKt, V2Kt, MDAFt | none: a model whose FMS gives them (its L:vars) |
 | `daFt`, `dhFt` | DAFt, DHFt | DECISION ALTITUDE MSL, DECISION HEIGHT |
+| `fuelGal` | (Values; pkg/pilot.Ready) | FUEL TOTAL QUANTITY (gallons) |
 
 `State.Values` holds every resolved value by name, including any that a profile adds.
 
@@ -234,3 +235,54 @@ A relative encoder (for example the Fenix's `E_FCU_SPEED`, a counter turned a cl
 ### Reversers and brakes
 
 `Set(Reversers, on)` puts the thrust reversers out or stows them on all engines (`SET_REVERSE_THRUST_ON` / `_OFF`). The throttles then set the reverse thrust. `SetValue(ReverseThrust, v)` sets it 0…100 (reverse idle to full; the default writes the throttles); the pilot uses it, never the throttles, while the reversers are out, so an aircraft whose lever is both (the Fenix: 1 reverse idle, 0 full) maps it on its own (`"set"` with `"scale": -0.01, "offset": 1`). Pressing a `set` action writes its `on` value. The value reads as any engine's `GENERAL ENG REVERSE THRUST ENGAGED`. `SetValue(BrakeLeft, v)` and `SetValue(BrakeRight, v)` set the wheel brakes 0…100 (`AXIS_LEFT/RIGHT_BRAKE_SET`, −16383 for none to +16383 for full: `scale` 327.66 and `offset` −16383). An action's `offset` is added after its `scale`. A `set` action takes them too: `SetValue` writes the value times `scale` plus `offset`, and `also` lists further variables it writes the same value to. For example, the Fenix's thrust levers are one L:var each (0 max reverse, 1 reverse idle, 2 idle, 3 CL, 4 FLX/MCT, 5 TOGA): `{"set": "L:A_FC_THROTTLE_LEFT_INPUT", "also": ["L:A_FC_THROTTLE_RIGHT_INPUT"], "scale": 0.03, "offset": 2}` maps throttle 0…100 to idle…TOGA.
+
+## Power-up
+
+`Controls.PowerUp(now)` powers the aircraft up by its profile's `powerUp`: key events in order, each sent only in the state it says, and returns the events sent. Call it with a fresh state (a `Reader`'s) until it sends nothing: a step that waits for another's effect goes on a later call. `ErrNoControl`: the profile has none.
+
+```json
+"powerUp": [
+  { "event": "AVIONICS_MASTER_2_SET", "data": [1], "unless": ["avionics2"] },
+  { "event": "ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE", "data": [7, 1], "if": ["powered", "avionics2"], "unless": ["avionicsBus2"], "once": true }
+]
+```
+
+- `if`: every value named reads on; `unless`: none does.
+- `data`: one datum goes as `TransmitClientEvent`, two to five as `TransmitClientEventEx1` (the client needs `ControlClientEx1`, as pkg/engine's and pkg/manager's have; else `ErrNoEx1`).
+- `once`: sent at most once from `Use` or `Reset` on, for a toggle that a state read late would toggle back.
+
+The default: `MASTER_BATTERY_SET 1` unless `battery`, then `AVIONICS_MASTER_SET 1` unless `avionics`. A model's `powerUp` replaces it whole. The stock C172 G1000's guards both avionics buses the same way: avionics bus 1 (electrical bus 6) toggled to bus 1 with (6, 1) while `avionics` is on and `avionicsBus1` dark, avionics bus 2 (bus 7) with (7, 1) while `avionics2` is on and `avionicsBus2` dark.
+
+## The stock C172 G1000
+
+`c172-g1000.json` ("Cessna 172S G1000") matches the stock C172 with the G1000 by its title (`C172SP G1000`, `Skyhawk G1000`, `172 G1000`, `172S G1000`; the titles are to check live). A C172 without "G1000" in its title keeps the default. It gives `class` `ga`, `checklistFamily` "Cessna 172S G1000" and the flap detents `up`, `10`, `20`, `full` (FLAPS HANDLE INDEX 0–3; the lever's stops at 10°, 20° and 30°, Information Manual section 7).
+
+| Value | Read |
+|---|---|
+| `avionics2` | AVIONICS MASTER SWITCH:2 (avionics switch BUS 2; assumed) |
+| `volts` | ELECTRICAL BUS VOLTAGE:1 (over the default: ELECTRICAL MAIN BUS VOLTAGE reads 0 V on a powered C172, live 2026-12-31; the main bus as index 1 is to confirm live) |
+| `powered` | ELECTRICAL BUS VOLTAGE:1 ≥ 10 V (as `volts`) |
+| `avionicsBus1` | ELECTRICAL BUS VOLTAGE:6 ≥ 1 V (avionics bus 1 is electrical bus 6, live 2026-12-31) |
+| `avionicsBus2` | ELECTRICAL BUS VOLTAGE:7 ≥ 1 V (avionics bus 2 is electrical bus 7; BUS VOLTAGE:n is rejected, exception 7) |
+| `apPowered` | CIRCUIT AUTOPILOT ON (assumed) |
+| `mixture1` | GENERAL ENG MIXTURE LEVER POSITION:1 (percent) |
+| `fuelSelector` | FUEL TANK SELECTOR:1 (1 all, BOTH assumed; 2 left, 3 right) |
+| `fuelPump` | GENERAL ENG FUEL PUMP SWITCH:1 |
+
+**Power-up.** `AVIONICS_MASTER_SET` alone leaves avionics bus 2 dark, and the autopilot (`AP_MASTER`) then does nothing. The C172's power-up is the battery, the avionics master, `AVIONICS_MASTER_2_SET 1`, and, while avionics switch 2 is on with the main bus powered and bus 7 under 1 V, `ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE` (7, 1) once: it toggles, so only in that state.
+
+**Autopilot power.** A profile that reads `apPowered` sets `State.AP.PowerKnown` and `Powered`; `AP.Usable()` is false only when the power is read and off. pkg/pilot does not trust an autopilot that is not usable.
+
+**Handbook speeds.** A profile's `vSpeeds` are its type's operating speeds (`State.VSpeeds`, KIAS): `vr`, `vx`, `vy`, `cruiseClimbMin`/`Max`, `approachFlapsUpMin`/`Max`, `approachFlapsFullMin`/`Max`, `bestGlide`, `vno`, `vne`, and `vfe` by detent as said. The C172's are from the Cessna Model 172S Nav III Information Manual (original issue 25 February 2005, revision 3 12 October 2006, 172SPHAUS-03; [kerrville.cap.gov copy](https://kerrville.cap.gov/media/cms/C172SP_IM_2005_navIII_B45C89F810DC8.pdf)) at 2550 lb:
+
+| Speed | KIAS | Where |
+|---|---|---|
+| VR (lift nosewheel) | 55 | Section 4, Normal Takeoff (p. 4-19) |
+| VX, VY (sea level) | 62, 74 | Section 4, Airspeeds for Normal Operation (p. 4-5) |
+| Normal climb, flaps up, sea level | 75–85 | same |
+| Normal approach, flaps up / flaps full | 65–75 / 60–70 | same |
+| Best glide (maximum glide) | 68 | Section 3, Airspeeds for Emergency Operation (p. 3-5) |
+| VFE flaps 10° / 10° to full | 110 / 85 | Section 2, Figure 2-1 Airspeed Limitations (p. 2-4) |
+| VNO, VNE | 129, 163 | same |
+
+None of the C172 profile is measured live yet.

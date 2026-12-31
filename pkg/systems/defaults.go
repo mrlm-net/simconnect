@@ -32,12 +32,15 @@ func Default() Profile {
 		FlapsIndex:   one("FLAPS HANDLE INDEX", "number"),
 		// Design speeds and the maximum weight, for computed take-off
 		// speeds (all filled live on the Fenix A319, 2026-10-07).
-		DesignVS0:   one("DESIGN SPEED VS0", "knots"),
-		DesignVS1:   one("DESIGN SPEED VS1", "knots"),
-		DesignVR:    one("DESIGN SPEED MIN ROTATION", "knots"),
-		DesignV2:    one("DESIGN TAKEOFF SPEED", "knots"),
-		MaxWeight:   one("MAX GROSS WEIGHT", "kilograms"),
-		EngineType:  one("ENGINE TYPE", "enum"), // the class by default (class.go)
+		DesignVS0:  one("DESIGN SPEED VS0", "knots"),
+		DesignVS1:  one("DESIGN SPEED VS1", "knots"),
+		DesignVR:   one("DESIGN SPEED MIN ROTATION", "knots"),
+		DesignV2:   one("DESIGN TAKEOFF SPEED", "knots"),
+		MaxWeight:  one("MAX GROSS WEIGHT", "kilograms"),
+		EngineType: one("ENGINE TYPE", "enum"), // the class by default (class.go)
+		// The fuel on board: the copilot does not take over with none
+		// (pkg/pilot.Ready).
+		FuelQty:     one("FUEL TOTAL QUANTITY", "gallons"),
 		COM1Active:  one("COM ACTIVE FREQUENCY:1", "MHz"),
 		COM1Standby: one("COM STANDBY FREQUENCY:1", "MHz"),
 		COM2Active:  one("COM ACTIVE FREQUENCY:2", "MHz"),
@@ -90,7 +93,14 @@ func Default() Profile {
 	}
 	defaultAutopilot(v, a)
 	defaultRollout(v, a)
-	return Profile{Name: "default", Values: v, Actions: a, Doors: []string{"Door 1", "Door 2", "Door 3", "Door 4"}}
+	// Power-up (Controls.PowerUp): the battery, then the avionics master,
+	// each only while off (MSFS 2024 SDK key events MASTER_BATTERY_SET,
+	// AVIONICS_MASTER_SET; not measured live on every stock aircraft).
+	powerUp := []PowerStep{
+		{Event: "MASTER_BATTERY_SET", Data: []uint32{1}, Unless: []string{Battery}},
+		{Event: "AVIONICS_MASTER_SET", Data: []uint32{1}, Unless: []string{Avionics}},
+	}
+	return Profile{Name: "default", Values: v, Actions: a, Doors: []string{"Door 1", "Door 2", "Door 3", "Door 4"}, PowerUp: powerUp}
 }
 
 func fmtIndexed(name string, n int) string { return name + ":" + string(rune('0'+n)) }

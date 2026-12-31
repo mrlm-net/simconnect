@@ -53,3 +53,28 @@ With `Config.HandFly` the copilot flies the take-off and the landing too, throug
 - **Go-around** (not cleared to land at minimums, or `Clearance.GoAround` or `Engine.GoAround()` on the approach or the landing): it disconnects the autopilot, sets TOGA, says "Go around, flaps" (one flap step asked of the player), pitches up for the approach speed + 10 on the runway track, asks "Positive climb, gear up", and at the engage height engages the autopilot to the cleared altitude.
 
 The loops were tuned on a simple model, so their gains and signs need a live check. The model landing touches down at about −260 ft/min, 740 m past the threshold, on the centreline. The elevator axis sign is assumed: pushed forward is positive (`systems.Elevator`).
+
+## Taking over
+
+When the engine takes the controls (the take-off roll by hand, or a take-over in the air) its first actions centre the elevator, ailerons and rudder (`SetValue` 0: `AXIS_ELEVATOR_SET`, `AXIS_AILERONS_SET`, `AXIS_RUDDER_SET` by default), for every class. It refuses to take them with no fuel on board (`FUEL TOTAL QUANTITY` read as 0: an engine start would wait forever), and in the air with an autopilot that has no power where the profile reads it (`systems.AutopilotState.Usable`). A refusal is `Output.Refused`, a `*pilot.RefusedError` with its `Reason` (`ReasonNoFuel`, `ReasonAPUnpowered`; `errors.Is(err, pilot.ErrRefused)`); nothing is sent, and the next `Update` tries again. `pilot.Ready(state)` is the same check for the app to ask first, before it starts the engines. A profile that reads neither value never refuses.
+
+## Light aircraft
+
+The class (`systems.State.Class`: the profile's, else the sim's engine type and weight) picks how the engine flies; `Config.Class` overrides it. A light aircraft (`systems.ClassGA`, the stock C172 G1000 first) has no TOGA, FLEX, thrust detents, autothrust or MCDU. The airliner path above is unchanged.
+
+- **Take-off** (with `Config.HandFly`, cleared, `Input.Runway` given; `Runway.WidthM`, else 30 m). It says "Takeoff" and sets full throttle (the handbook's "Throttle Control - FULL"). On the ground `vfr.RunwayKeeper` holds the centreline with the rudder and the aileron into the wind (`Input.WindDirTrue`, `Input.WindKt`; calm without). The elevator stays neutral until VR, then the nose comes up at 3°/s toward 8°; in the air the pitch is flown for VY, the wings on the runway heading. VR and VY are the profile's handbook speeds (`systems.State.VSpeeds`: C172S 55 and 74 KIAS), else the aircraft's VR and VR + 20.
+- **On the autopilot** at the engage height (1000 ft above the ground): "Autopilot on", the flaps up asked for, then heading hold on the heading held since the take-over (or the cleared or ordered one) and the altitude selected (the cleared, else the plan's cruise). A new altitude is flown in vertical speed (500 ft/min up or down, easing to the level: twice the feet to go a minute, at least 200; at most 200 up below VY − 5) and altitude hold within 100 ft. The throttle: full in the climb, 75 % in the cruise, 40 % in the descent (less near VNO). The heading bug is magnetic: give `Input.MagVar`.
+- **The approach** once cleared (`Clearance.Approach`) or within 10 NM along the plan: down to 200 ft below the hand-back height, the speed flown by the throttle at the handbook's normal approach, flaps up (70 KIAS mid range), the first flap step asked for below its VFE (the profile's, by detent). A go-around there ("Going around") climbs again.
+- **Hand-back.** The first release lands no light aircraft: on the approach at `Config.HandbackAGLFt` (1000 ft above the ground) it says "Autopilot off", "Your controls", disconnects the autopilot and hands back with `Output.HandbackReason` `ReasonGALanding`. Taken off by hand with the autopilot unpowered, it hands back at the engage height instead (`ReasonAPUnpowered`, "No autopilot").
+
+The rotation and climb pitches, the climb and descent rates, the cruise and descent throttles, the 10 NM and the 200 ft are estimates (`Config.GAClimbFPM`, `GADescentFPM`, `GAClimbThrottle`, `GACruiseThrottle`, `GADescentThrottle`). None of it is flown live yet.
+
+## Orders
+
+`Engine.Order(pilot.Order{...})` gives the pilot flying an order, the way a speech grammar hears it: `Intent` (`OrderHeading`, `OrderAltitude`, `OrderLevelOff`, `OrderAPOn`, `OrderAPOff`; the crew grammar's strings `heading`, `altitude`, `level_off`, `autopilot_on`, `autopilot_off`, so `pilot.Intent(result.Intent)` converts), `Heading` (magnetic) with `Turn` (`TurnLeft`, `TurnRight`, "" the shorter way), `AltitudeFt` or `FL`, and `Vertical` (`VerticalClimb`, `VerticalDescend`). A bad order (no heading or altitude, an unknown turn, a climb to below the altitude now) is `ErrBadOrder`. Applied at the next `Update`:
+
+- a heading and an altitude go over ATC's clearance until ATC's changes; a turn the long way round leads the bug 90° ahead in its direction until the heading is within 150° (the autopilot turns the shorter way to a bug);
+- level off holds the altitude of that moment;
+- autopilot off disconnects it and hands back (`ReasonAPOff`); autopilot on takes the controls again (as `TakeControl`).
+
+In a light aircraft they fly through the autopilot's heading, altitude and vertical speed; in an airliner as its heading and altitude clearance.

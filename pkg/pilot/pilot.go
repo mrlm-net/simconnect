@@ -76,6 +76,14 @@ type Input struct {
 	ATC   Clearance
 	// Runway is the runway end of the take-off or the landing (hand flying).
 	Runway Runway
+	// MagVar is the magnetic variation here (MAGVAR, degrees, east
+	// positive), for a light aircraft's heading bug from its true heading;
+	// 0 the bug is the true heading. WindDirTrue and WindKt are the wind
+	// (AMBIENT WIND DIRECTION, VELOCITY) for a light aircraft's take-off
+	// roll (vfr.RunwayKeeper's into-wind aileron); 0 calm.
+	MagVar      float64
+	WindDirTrue float64
+	WindKt      float64
 }
 
 // AGLFt is the wheels' height above the ground.
@@ -123,8 +131,15 @@ type Output struct {
 	// Done are requests the aircraft shows done (by the player) or the
 	// copilot did after the timeout (TimedOut).
 	Done, TimedOut []int
-	// Handback: the controls went back to the player this tick.
-	Handback bool
+	// Handback: the controls went back to the player this tick;
+	// HandbackReason why, where it is not the airliner's minimums or the
+	// rollout ("" then): ReasonGALanding, ReasonAPUnpowered, ReasonAPOff.
+	Handback       bool
+	HandbackReason Reason
+	// Refused: the engine would take the controls this tick and does not
+	// (a *RefusedError: ReasonNoFuel, ReasonAPUnpowered); it tries again
+	// at the next Update.
+	Refused error
 }
 
 // Config tunes the engine; zero values take the defaults. Speeds knots,
@@ -159,6 +174,21 @@ type Config struct {
 	Learned flight.Learned
 	// TakeoffThrust: the throttle for the take-off, percent (90).
 	TakeoffThrust float64
+	// Class: how to fly, systems.ClassGA (ga.go) or systems.ClassAirliner;
+	// "" the aircraft's (systems.State.Class, the profile's or the sim's
+	// engine type). Any other class flies as an airliner.
+	Class string
+	// Light aircraft (ClassGA): HandbackAGLFt, the approach's hand-back
+	// height (1000); the autopilot's climb and descent rates, feet a
+	// minute (500 each); the throttle in the climb (100), the cruise (75)
+	// and the descent (40), percent. All but the full-throttle climb are
+	// estimates.
+	HandbackAGLFt     float64
+	GAClimbFPM        float64
+	GADescentFPM      float64
+	GAClimbThrottle   float64
+	GACruiseThrottle  float64
+	GADescentThrottle float64
 }
 
 func (c Config) withDefaults(s systems.State) Config {
@@ -178,6 +208,7 @@ func (c Config) withDefaults(s systems.State) Config {
 	def(&c.FinalFlapsAGLFt, 1500)
 	def(&c.MinimumsAGLFt, 200)
 	def(&c.TakeoffThrust, 90)
+	c.gaDefaults()
 	if c.ApproachKts == 0 {
 		if vs0 := s.Values[systems.DesignVS0]; vs0 > 0 {
 			c.ApproachKts = math.Round(1.3*vs0 + 5)
@@ -225,6 +256,14 @@ type Engine struct {
 	reported Phase
 	// called: the pilot monitoring called "Go around" (GoAround).
 	called bool
+	// ord: the orders in force (Order); lastATC and lastAltFt the last
+	// Update's clearance and altitude (haveAlt once one came).
+	ord       orders
+	lastATC   Clearance
+	lastAltFt float64
+	haveAlt   bool
+	// ga: the light aircraft flying's state (ga.go).
+	ga gaState
 }
 
 // GoAround is the pilot monitoring's "Go around" (the player calls it): on
@@ -264,6 +303,7 @@ func (e *Engine) flapsSaid(k int) string {
 // Update takes a tick and says what to do.
 func (e *Engine) Update(in Input) Output {
 	out := e.update(in)
+	e.lastATC, e.lastAltFt, e.haveAlt = in.ATC, in.Air.AltFt, true
 	out.Phase = e.report(in, out.Phase)
 	e.reported = out.Phase
 	return out
@@ -286,6 +326,7 @@ func (e *Engine) report(in Input, p Phase) Phase {
 func (e *Engine) update(in Input) Output {
 	c := e.cfg.withDefaults(in.State)
 	out := Output{}
+	in = e.withOrders(in)
 	e.settle(in, c, &out)
 	agl := in.AGLFt()
 	ap := in.State.AP
@@ -293,9 +334,24 @@ func (e *Engine) update(in Input) Output {
 	// acted on at this tick only).
 	goAround := in.ATC.GoAround || e.called
 	e.called = false
+	if e.autopilotOrder(in, &out) {
+		out.Phase = e.phase
+		return out
+	}
+	if c.isGA(in.State) {
+		e.updateGA(in, c, &out, goAround)
+		out.Phase = e.phase
+		return out
+	}
 	// Hand flying: the take-off roll once cleared, then the climb to the
-	// engage height by hand; the landing from minimums.
+	// engage height by hand; the landing from minimums. Not with no fuel
+	// on board (Output.Refused); the controls centred first.
 	if e.phase == PhaseTakeoff && c.HandFly && in.Air.OnGround && in.ATC.Takeoff && in.Runway.valid() {
+		if err := readyOnGround(in.State); err != nil {
+			out.Refused, out.Phase = err, e.phase
+			return out
+		}
+		out.Actions = append(out.Actions, centred()...)
 		e.phase, e.hand = PhaseRoll, hand{}
 	}
 	switch e.phase {
@@ -340,6 +396,11 @@ func (e *Engine) update(in Input) Output {
 		// Climbing through the engage height after take-off, or taking over
 		// anywhere above it (a handover in cruise): from where the flight is.
 		if !in.Air.OnGround && agl >= c.EngageAGLFt && (in.Air.VS > 0 || e.taking) {
+			if err := Ready(in.State); err != nil {
+				out.Refused, out.Phase = err, e.phase
+				return out
+			}
+			out.Actions = append(out.Actions, centred()...)
 			if ap.Master {
 				out.Say = append(out.Say, "I have control")
 			} else {
@@ -708,6 +769,7 @@ func (e *Engine) HandBack() []string {
 func (e *Engine) TakeControl() {
 	e.phase, e.taking, e.apGA = PhaseTakeoff, true, false
 	e.reported = PhaseTakeoff
+	e.ga = gaState{}
 	clear(e.pending)
 	clear(e.dones)
 	e.newApproach()

@@ -72,6 +72,8 @@ type State struct {
 	// ThrustSelTemp (Boeing assumed temperature), "" none. ChecklistFamily:
 	// the pkg/checklist family set's name ("A320 family"), "" none.
 	TakeoffComputer, ReducedThrust, ChecklistFamily string
+	// VSpeeds are the type's handbook speeds (Profile.VSpeeds); zero none.
+	VSpeeds VSpeeds
 }
 
 // Client is what a Reader needs of a connection.
@@ -220,6 +222,9 @@ func resolveState(p Profile, read map[varUnit]float64) State {
 	s.AP = autopilotOf(p, s)
 	takeoffSpeeds(p, &s)
 	aircraftKind(p, &s)
+	if p.VSpeeds != nil {
+		s.VSpeeds = *p.VSpeeds
+	}
 	return s
 }
 
