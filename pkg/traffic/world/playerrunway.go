@@ -3,6 +3,8 @@ package world
 import (
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -90,12 +92,22 @@ func (w *World) PlayerRunway(q PlayerQuery) RunwayAnswer {
 			list = append(list, u)
 		}
 	}
+	list = append(list, t.newArrivals(g.Layout, r, list)...)
 	u := traffic.RunwayUser{Callsign: name, Wake: traffic.WakeFor(q.Model)}
+	// The end asked for: ours using the other end hold it, and it them, as
+	// for their own (opposite directions, #1661; TFFJ: told free to line up
+	// on 10 as WIA527 appeared 3 NM out on the 28 final).
+	if _, e, ok := g.Layout.RunwayEnd(q.Runway); ok {
+		u.End = e.Name
+	}
 	landing := q.Phase == PlayerLanding
 	if q.Phase == PlayerCrossing {
 		u.Phase, u.Crossing = traffic.RunwayHoldingShort, true
 	} else if landing {
 		_, end, _ := g.Layout.RunwayEnd(q.Runway)
+		// Asking to land there: the user aircraft is coming in to that end,
+		// ours to the other end are held off for it (player_opposite.go).
+		st.core.noteLandingAsk(icao, end.Name, q.Model, t.cc.clock.Now())
 		at := st.core.userAt()
 		u.Phase, u.Arrival, u.Established = traffic.RunwayFinal, true, true
 		u.DistanceNM = toLandingNM(at, end)
@@ -103,6 +115,14 @@ func (w *World) PlayerRunway(q PlayerQuery) RunwayAnswer {
 		u.Phase = traffic.RunwayHoldingShort
 	}
 	d := rc.Clone().Decide(t.cc.clock.Now(), append(list, u))
+	if landing {
+		if _, ok := d.Waiting[name]; !ok {
+			// Not the next to land, nobody in its way: the one landing first
+			// (TFFJ: "continue approach" with no traffic or why for 2.5 min
+			// as WIA527 came down the 28 final toward it).
+			d.Waiting[name] = landingFirst(list, u, d.NextArrival)
+		}
+	}
 	a := playerAnswer(t, q.Phase, name, d)
 	if a.Free && q.Phase != PlayerCrossing {
 		// A runway crossing this one in use: not through it (a take-off on
@@ -115,6 +135,55 @@ func (w *World) PlayerRunway(q PlayerQuery) RunwayAnswer {
 		}
 	}
 	return a
+}
+
+// newArrivals are ours coming in to runway r of layout l that its users
+// (list, as the towers saw them at their last look, once a second) do not
+// have yet: appeared since, on their way in from where they are or
+// appear, as arrivals on its final (TFFJ: the player told free to line up
+// on 10 in the second WIA527 appeared 3 NM out on the 28 final, then
+// lined up, and WIA527 went round and round).
+func (t *towers) newArrivals(l *airport.Layout, r airport.Runway, list []traffic.RunwayUser) []traffic.RunwayUser {
+	var out []traffic.RunwayUser
+	for _, it := range t.cc.snapshotItems() {
+		if it.arr == nil || it.ICAO != l.ICAO {
+			continue
+		}
+		it.mu.Lock()
+		v, at := it.view, it.appearAt
+		it.mu.Unlock()
+		own, ok := runwayOf(l, v.Runway)
+		_, end, okEnd := l.RunwayEnd(v.Runway)
+		if !ok || !okEnd || own.Name() != r.Name() || v.OnGround || v.Done || v.State != "spawning" && v.State != "approaching" ||
+			slices.ContainsFunc(list, func(u traffic.RunwayUser) bool { return u.Callsign == v.Tail }) {
+			continue
+		}
+		if v.Position != (airport.LatLon{}) {
+			at = v.Position
+		}
+		if at == (airport.LatLon{}) {
+			continue
+		}
+		out = append(out, traffic.RunwayUser{Callsign: v.Tail, Wake: traffic.WakeFor(v.Model), Phase: traffic.RunwayFinal, Arrival: true, Established: true,
+			End: end.Name, DistanceNM: toLandingNM(at, end), GroundKts: math.Max(v.GroundSpeed, oppositeApproachKts)})
+	}
+	return out
+}
+
+// landingFirst is why arrival u is not cleared to land, the runway's own
+// reasons none: the next arrival to land, next ("" none), when not u; to
+// the other end, opposite direction. "" none.
+func landingFirst(users []traffic.RunwayUser, u traffic.RunwayUser, next string) string {
+	for _, v := range users {
+		if v.Callsign != next || next == u.Callsign {
+			continue
+		}
+		if v.End != "" && u.End != "" && v.End != u.End {
+			return v.Callsign + " landing on " + v.End
+		}
+		return fmt.Sprintf("%s lands in %s", v.Callsign, v.LandsIn().Round(time.Second))
+	}
+	return ""
 }
 
 // crossingBusy is a runway crossing r at icao with traffic on it or close
@@ -200,28 +269,42 @@ func playerAnswer(t *towers, phase PlayerPhase, name string, d traffic.RunwayCle
 	return a
 }
 
-// trafficSaid is the tower's reason why (call signs) as said to a pilot:
-// "OKRAX on the runway" → "traffic on the runway", "AFR1 on a 2.4 NM
-// final" → "traffic on a 2 mile final", "AFR1 lands in 1m10s" → "landing
-// traffic", "1m behind OKRAX" → "departing traffic"; "" none.
+// trafficSaid is the tower's reason why (call signs) as said to a pilot,
+// never with a call sign: "OKRAX on the runway" → "traffic on the
+// runway", "AFR1 on a 2.4 NM final" → "traffic on a 2 mile final", "AFR1
+// lands in 1m10s" → "landing traffic", "1m behind OKRAX" → "departing
+// traffic", "WIA527 going around" → "traffic going around", "WIA527
+// landing on 28" or "WIA412 departing from 28" (the other end) →
+// "opposite direction traffic" (the relative movement as CAP 413 5.23
+// says it); "" none. A reason not known here: "traffic".
 func trafficSaid(why string) string {
 	var nm float64
 	switch {
-	case why == "" || strings.HasPrefix(why, "number "):
+	case why == "" || strings.HasPrefix(why, "number ") || why == "cleared by its own ATC":
 		return ""
+	case why == "runway closed":
+		return why
 	case strings.HasSuffix(why, " on the runway"):
 		return "traffic on the runway"
+	case strings.HasSuffix(why, " on the crossing runway"):
+		return "traffic on the crossing runway"
 	case strings.Contains(why, " NM final"):
 		if i := strings.Index(why, " on a "); i >= 0 {
 			fmt.Sscanf(why[i+len(" on a "):], "%f", &nm)
 		}
 		return fmt.Sprintf("traffic on a %d mile final", max(1, int(nm+0.5)))
-	case strings.Contains(why, " lands in "):
+	case strings.Contains(why, " landing on ") || strings.Contains(why, " departing from "):
+		return "opposite direction traffic"
+	case strings.HasSuffix(why, " going around"):
+		return "traffic going around"
+	case strings.Contains(why, " lands in ") || strings.HasSuffix(why, " landing"):
 		return "landing traffic"
-	case strings.Contains(why, " behind "):
+	case strings.HasSuffix(why, " lining up"):
+		return "traffic lining up"
+	case strings.Contains(why, " behind ") || strings.HasSuffix(why, " departing first") || strings.HasSuffix(why, " departing ahead") || why == "departing traffic":
 		return "departing traffic"
 	}
-	return why
+	return "traffic"
 }
 
 // CircuitConfig is the circuit the World flies at icao's runway rwy (as

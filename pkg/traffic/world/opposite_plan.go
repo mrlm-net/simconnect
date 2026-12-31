@@ -404,6 +404,8 @@ func (cc *controlCenter) releaseMeets(l *airport.Layout, arrEnd, tail string, wa
 		name := o.tail
 		if name[0] == '+' {
 			name, delays = name[1:], append([]time.Duration{0}, oppositeLiftoffIn...)
+		} else if passedAway(o.path, in) {
+			continue
 		}
 		for _, d := range delays {
 			for _, ds := range oppositeDepScales {
@@ -416,6 +418,41 @@ func (cc *controlCenter) releaseMeets(l *airport.Layout, arrEnd, tail string, wa
 		}
 	}
 	return ""
+}
+
+// passedAway: an airborne departure flying out along out (from where it
+// is now) has passed an arrival appearing now at the start of in: it is
+// behind the arrival's way in, flying away from it, and at every speed
+// tried the two only draw apart from here (none closer later than now),
+// and it is already traffic.OppositeSeparationNM from where the arrival
+// appears: passed but closer, the arrival appeared beside it (a field
+// with no SID, the departure 2 NM beyond a 40 NM spawn: 1.0 NM apart).
+// Passed, opposite directions no longer meet: it does not hold the
+// arrival back (TFFJ: WIA412, climbing out east past the 28 final, kept
+// an arrival 3 NM out from appearing for minutes).
+func passedAway(out, in []traffic.RoutePoint) bool {
+	if len(out) < 2 || len(in) < 2 {
+		return false
+	}
+	p, s := out[0].Position, in[0].Position
+	now := calc.HaversineNM(s.Lat, s.Lon, p.Lat, p.Lon)
+	if now < traffic.OppositeSeparationNM {
+		return false
+	}
+	toDep := calc.BearingDegrees(s.Lat, s.Lon, p.Lat, p.Lon)
+	inTrack := calc.BearingDegrees(s.Lat, s.Lon, in[1].Position.Lat, in[1].Position.Lon)
+	outTrack := calc.BearingDegrees(p.Lat, p.Lon, out[1].Position.Lat, out[1].Position.Lon)
+	if math.Abs(headingDiff(inTrack, toDep)) <= 90 || math.Abs(headingDiff(outTrack, toDep)) >= 90 {
+		return false
+	}
+	for _, ds := range oppositeDepScales {
+		for _, as := range oppositeReleaseScales {
+			if traffic.ClosestApproachNM(out, 0, ds, in, as) < now-0.01 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // arrivalWayIn is the way an arrival to end appearing now flies in, as

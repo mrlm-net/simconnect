@@ -45,6 +45,14 @@ func TestTrafficSaid(t *testing.T) {
 		"1m behind OKRAX":        "departing traffic",
 		"number 2 for departure": "",
 		"":                       "",
+		// TFFJ: the call sign was said as the traffic ("WIA527 going
+		// around"); the other end's, said as opposite direction.
+		"WIA527 going around":                 "traffic going around",
+		"WIA527 landing on 28":                "opposite direction traffic",
+		"WIA412 departing from 28":            "opposite direction traffic",
+		"WIA527 landing on the other end":     "opposite direction traffic",
+		"OKRAX lining up":                     "traffic lining up",
+		"WIA527 is somewhere nobody said yet": "traffic",
 	} {
 		if got := trafficSaid(why); got != want {
 			t.Errorf("%q: %q, want %q", why, got, want)
