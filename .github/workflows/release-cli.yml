@@ -21,7 +21,8 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27'
+          go-version: '1.27.x' # the latest patch (standard library fixes), as govulncheck.yml
+          check-latest: true
           cache: true
           cache-dependency-path: cmd/simvar-cli/go.sum
 

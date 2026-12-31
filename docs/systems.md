@@ -52,6 +52,7 @@ After a reconnect, call `Reset`. When another aircraft loads, call `Use` with it
 
 - **"fms":** from the aircraft, when its profile reads `v1Kt` and V1 is set (the speeds the crew entered).
 - **"table":** otherwise from the profile's `takeoffSpeeds` table by `flapsIndex` and `weightKg`, interpolated between its weights and held at its ends.
+- **"handbook":** otherwise the profile's handbook VR (`vSpeeds.vr`), V1 and V2 0: a light aircraft rotates only (the C172 G1000: VR 55 KIAS).
 - **"calc":** otherwise computed from the aircraft's design speeds (see *Computed* below).
 - **""**: none of these.
 
@@ -74,7 +75,7 @@ A profile's own table and speed check:
 }
 ```
 
-**Computed** (`SpeedsFrom` "calc"), when there are no FMS speeds and no table: from the aircraft's own design speeds, read as SimVars (DESIGN SPEED VS0, VS1, MIN ROTATION, DESIGN TAKEOFF SPEED and MAX GROSS WEIGHT; all filled live on the Fenix A319), scaled by √(weight / max weight). VR is the minimum rotation speed, V2 the design take-off speed (at least VR + 4), V1 two knots under VR. Without a rotation speed, VR is 1.1 and V2 1.2 times the stall speed a quarter of the way from VS0 to VS1. An aircraft under 5700 kg maximum weight (`LightAircraftKg`) gets VR only. Source order: fms, table, calc, none.
+**Computed** (`SpeedsFrom` "calc"), when there are no FMS speeds and no table: from the aircraft's own design speeds, read as SimVars (DESIGN SPEED VS0, VS1, MIN ROTATION, DESIGN TAKEOFF SPEED and MAX GROSS WEIGHT; all filled live on the Fenix A319), scaled by √(weight / max weight). VR is the minimum rotation speed, V2 the design take-off speed (at least VR + 4), V1 two knots under VR. Without a rotation speed, VR is 1.1 and V2 1.2 times the stall speed a quarter of the way from VS0 to VS1. An aircraft under 5700 kg maximum weight (`LightAircraftKg`) gets VR only. Source order: fms, table, handbook, calc, none.
 
 **Aircraft class and take-off data.** `State.Class` is `airliner` (business jets too), `ga` or `helicopter`: the profile's `class` where it gives one, otherwise from the sim's `ENGINE TYPE` (jet: airliner; helo turbine: helicopter; piston: ga; turboprop: airliner above 5,700 kg `MAX GROSS WEIGHT`, else ga), "" when the sim gives none. `TakeoffComputer` is where take-off data goes in (`MCDU` Airbus, `FMC` Boeing, "" none), `ReducedThrust` the reduced take-off thrust (`FLEX` Airbus, `SEL TEMP` Boeing assumed temperature, "" none) and `ChecklistFamily` the pkg/checklist family set's name ("A320 family", "" none); profile keys `class`, `takeoffComputer`, `reducedThrust`, `checklistFamily`. The A320 family and 737 bases set them; a model's profile or a local override changes them.
 
@@ -175,7 +176,7 @@ A profile's `doors` names its exits. As names (`["Door 1", "Door 2"]`) they go i
 
 ## Ground services
 
-The sim's own ground services for the user aircraft are requested by name with `Controls.Request`: `Jetway` (`TOGGLE_JETWAY`, at a parking spot; asked again, sent away), `Stairs` (`TOGGLE_RAMPTRUCK`), `Baggage` (`REQUEST_LUGGAGE`), `Catering` (`REQUEST_CATERING`), `PowerSupply` (`REQUEST_POWER_SUPPLY`), `FuelTruck` (`REQUEST_FUEL_KEY`, at a parking spot) and `Pushback` (`TOGGLE_PUSHBACK`): the standard key events (MSFS 2024 SDK Key Events) by default, a model's own way where its profile gives one. `State` reads the pushback: `PushbackAttached`, `PushbackAvailable`, `PushbackWait` (Services Variables). An app that drives GSX uses it instead where GSX runs.
+The sim's own ground services for the user aircraft are requested by name with `Controls.Request`: `Jetway` (`TOGGLE_JETWAY`, at a parking spot; asked again, sent away), `Stairs` (`TOGGLE_RAMPTRUCK`), `Baggage` (`REQUEST_LUGGAGE`), `Catering` (`REQUEST_CATERING`), `PowerSupply` (`REQUEST_POWER_SUPPLY`), `FuelTruck` (`REQUEST_FUEL_KEY`, at a parking spot) and `Pushback` (`TOGGLE_PUSHBACK`): the standard key events (MSFS 2024 SDK Key Events) by default, a model's own way where its profile gives one. `State` reads the pushback: `PushbackAttached`, `PushbackAvailable`, `PushbackWait` (Services Variables). An app that drives GSX uses it instead where GSX runs. A profile gives an empty action (`{}`) for a service its aircraft does not have, so `Can` reports false and `Request` / `Set` return `ErrNoControl`: the C172 G1000 has the fuel truck only (no jetway, stairs, baggage loader, catering, ground power unit or pushback tug).
 
 ## Copilot callouts
 

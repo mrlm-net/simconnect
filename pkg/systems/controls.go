@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"reflect"
 	"strconv"
 	"sync"
 	"time"
@@ -108,7 +109,7 @@ func (c *Controls) nextID() (uint32, error) {
 func (c *Controls) Use(p Profile) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.actions, c.efb = p.Actions, p.EFB
+	c.actions, c.efb = fitted(p.Actions), p.EFB
 	c.powerUp, c.onceSent = p.PowerUp, nil
 }
 
@@ -396,4 +397,19 @@ func (c *Controls) setVars(a Action, v float64) error {
 		}
 	}
 	return nil
+}
+
+// fitted is actions without the empty ones: a profile gives an action as
+// {} (no event, variable, L:var or tablet call) for what its aircraft does
+// not have (a light aircraft's jetway or catering), so Can reports false
+// and Set returns ErrNoControl.
+func fitted(actions map[string]Action) map[string]Action {
+	out := make(map[string]Action, len(actions))
+	for k, a := range actions {
+		if reflect.DeepEqual(a, Action{}) {
+			continue
+		}
+		out[k] = a
+	}
+	return out
 }

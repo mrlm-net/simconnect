@@ -17,6 +17,9 @@
     "fuelPump": { "vars": ["GENERAL ENG FUEL PUMP SWITCH:1"], "unit": "bool", "note": "standard" },
     "inst.busVolts": { "vars": ["ELECTRICAL BUS VOLTAGE:1"], "unit": "volts", "note": "the instrument feed's bus volts: ELECTRICAL MAIN BUS VOLTAGE reads 0 V here (live 2026-12-31)" }
   },
+  "actions": {
+    "jetway": {}, "stairs": {}, "baggage": {}, "catering": {}, "powerSupply": {}, "pushback": {}
+  },
   "powerUp": [
     { "event": "MASTER_BATTERY_SET", "data": [1], "unless": ["battery"] },
     { "event": "AVIONICS_MASTER_SET", "data": [1], "unless": ["avionics"] },

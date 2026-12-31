@@ -307,7 +307,7 @@ func (e *Engine) gaTakeoff(in Input, c Config, out *Output) {
 	}
 	act := func(name string, v float64) { out.Actions = append(out.Actions, setValue(name, v)) }
 	act(systems.Throttle, 100)
-	r := in.Runway
+	r := h.rollLine(in.Runway, in)
 	if e.ga.keeper == nil {
 		width := r.WidthM
 		if width <= 0 {
