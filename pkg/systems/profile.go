@@ -91,6 +91,18 @@ const (
 	ACPPaReceive   = "acpPaReceive"
 )
 
+// InstrumentPrefix starts the keys of a profile's values that are not
+// read here but by pkg/instruments: "inst.<field>" replaces an instrument
+// field's SimVar (its first var, in its unit, times its scale), or marks
+// the field absent when it gives no vars; "inst.<group>.<name>" adds a
+// value of the model's own to that group's frames. A Reader and its State
+// leave them out; the default profile has none.
+const InstrumentPrefix = "inst."
+
+// IsInstrument reports whether key is one of pkg/instruments' values
+// (InstrumentPrefix).
+func IsInstrument(key string) bool { return strings.HasPrefix(key, InstrumentPrefix) }
+
 // CabinCall is the action calling the cabin crew (a press, no state;
 // Controls.Press): the Fenix's CALLS ALL button (#759).
 const CabinCall = "cabinCall"
@@ -389,7 +401,7 @@ func ReadProfile(r io.Reader) (Profile, error) {
 		return Profile{}, fmt.Errorf("systems: reading profile: %w", err)
 	}
 	for k, v := range p.Values {
-		if len(v.Vars) == 0 {
+		if len(v.Vars) == 0 && !IsInstrument(k) {
 			return Profile{}, fmt.Errorf("systems: profile %q value %s: no vars", p.Name, k)
 		}
 		switch v.Combine {
@@ -518,7 +530,9 @@ func (p Profile) vars() []varUnit {
 	var out []varUnit
 	keys := make([]string, 0, len(p.Values))
 	for k := range p.Values {
-		keys = append(keys, k)
+		if !IsInstrument(k) {
+			keys = append(keys, k)
+		}
 	}
 	slices.Sort(keys)
 	for _, k := range keys {
