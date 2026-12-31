@@ -44,3 +44,51 @@ jobs:
           gh release upload "${{ github.event.release.tag_name }}" \
             "${{ env.ZIP }}" \
             --repo "${{ github.repository }}"
+
+  airport-map:
+    name: Build airport-map (Windows amd64)
+    # Library releases only (vX.Y.Z), built against the release's own tree
+    # (a go.work over the checkout, as test.yml does). Ships the exe with its
+    # embedded web page only: no SimConnect.dll, airport data, map tiles,
+    # piper or voices.
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x' # the latest patch, as simvar-cli
+          check-latest: true
+          cache: true
+          cache-dependency-path: cmd/airport-map/go.sum
+
+      - name: Build Windows binary
+        run: |
+          go work init . ./cmd/airport-map
+          GOOS=windows GOARCH=amd64 go build -C cmd/airport-map -ldflags "-s -w" -o airport-map.exe .
+
+      - name: Check nothing else is embedded
+        working-directory: cmd/airport-map
+        run: |
+          if grep -rn "go:embed" --include=*.go . | grep -v "go:embed web$"; then
+            echo "::error::airport-map embeds more than its web page"; exit 1
+          fi
+
+      - name: Package
+        working-directory: cmd/airport-map
+        run: |
+          VERSION="${{ github.event.release.tag_name }}"
+          ZIP="airport-map-${VERSION}-windows-amd64.zip"
+          cp ../../LICENSE LICENSE
+          zip "$ZIP" airport-map.exe README.md LICENSE
+          echo "ZIP=cmd/airport-map/$ZIP" >> "$GITHUB_ENV"
+
+      - name: Upload to release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" \
+            "${{ env.ZIP }}" \
+            --repo "${{ github.repository }}"

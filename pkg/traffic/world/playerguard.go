@@ -121,7 +121,7 @@ func playerUsers(p *PlayerClearance, ua *traffic.TrackedAircraft, airports []str
 			if !seen[kx] {
 				seen[kx] = true
 				v := u
-				v.Phase, v.Arrival, v.Host = traffic.RunwayRolling, false, false
+				v.Phase, v.Arrival, v.Host, v.End = traffic.RunwayRolling, false, false, ""
 				out[kx] = append(out[kx], v)
 			}
 		}
@@ -131,6 +131,11 @@ func playerUsers(p *PlayerClearance, ua *traffic.TrackedAircraft, airports []str
 		if l := layout(p.ICAO); l != nil {
 			if r, ok := runwayOf(l, p.Runway); ok {
 				u := traffic.RunwayUser{Callsign: name, Wake: wake}
+				// The end it was cleared onto, for ours using the other end
+				// (traffic.RunwayUser.End: opposite directions, #1661).
+				if _, e, ok := l.RunwayEnd(p.Runway); ok {
+					u.End = e.Name
+				}
 				switch p.Phase {
 				case PlayerHoldingShort:
 					u.Phase, u.Host = traffic.RunwayHoldingShort, true
@@ -179,7 +184,7 @@ func playerUsers(p *PlayerClearance, ua *traffic.TrackedAircraft, airports []str
 				} else if !onFinalNear(ua.Position, ua.Heading, d, end) || d > playerFinalNM {
 					continue
 				}
-				u.Phase, u.Arrival, u.DistanceNM, u.GroundKts = traffic.RunwayFinal, true, d, ua.GroundKts
+				u.Phase, u.Arrival, u.DistanceNM, u.GroundKts, u.End = traffic.RunwayFinal, true, d, ua.GroundKts, end.Name
 				add(l, icao, r, u, d < 2)
 			}
 		}

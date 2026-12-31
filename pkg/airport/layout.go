@@ -121,6 +121,9 @@ type RunwayEnd struct {
 	// Use is what the end is used for: take-offs and landings (0), or only
 	// one, or neither (#1661; ForTakeoff, ForLanding).
 	Use RunwayEndUse `json:"use,omitempty"`
+	// Preferred: the airport's preferential end, as the data marks it
+	// (RawRunway.PrimaryPreferred); LimitsFor lists it in PreferredRunways.
+	Preferred bool `json:"preferred,omitempty"`
 	// ILS is the ident of the end's ILS and ILSRegion its region (the
 	// facility's VOR record has the frequency), "" without one.
 	ILS       string `json:"ils,omitempty"`

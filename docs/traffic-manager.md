@@ -84,7 +84,7 @@ type Spawner interface {
 - `Update(callsign, status, now)` reports progress: boarding, taxiing, departing, departed, approaching, landed or parked.
 - `Describe(callsign, model, stand, runway)` records what the Spawner chose, for the boards.
 - `Failed(callsign, err, now)` handles a failed spawn. It is tried again after `RetryAfter`, up to `MaxAttempts`, and the Spawner takes another model or stand on each attempt (`f.Attempts`). An aircraft that was already flying is cancelled and removed.
-- `ErrSpawnBlocked` means the place was taken: another aircraft is at the STAR entry, or no stand is free. The spawn waits and is tried again without counting an attempt.
+- `ErrSpawnBlocked` means the place was taken: another aircraft is at the STAR entry, a departure of ours is climbing out near the final where an arrival with no procedure appears (within 6 NM and 2000 ft), or no stand is free. The spawn waits and is tried again without counting an attempt.
 - A Spawner that is also a `Holder` (`Hold(f, on)`) can keep a boarding departure on its stand. The map uses `TaxiController.HoldPushback`.
 
 `ModelsFor(models, airline, name, type, max)` ranks the simulator's aircraft titles for a flight:

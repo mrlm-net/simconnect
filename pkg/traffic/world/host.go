@@ -332,6 +332,10 @@ type playerState struct {
 	// was seen on its runway since (a crossing ends once it is off again).
 	since    time.Time
 	onRunway bool
+	// ask: the host's ATC's last landing question (PlayerRunway), the end
+	// it asked for at its airport and when: the user aircraft coming in
+	// there (player_opposite.go).
+	ask playerAsk
 }
 
 // setLocalSec keeps the sim's local time of day.

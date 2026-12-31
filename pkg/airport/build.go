@@ -125,6 +125,12 @@ type RawRunway struct {
 	// 2 landings only, 3 not used.
 	PrimaryUse   int32 `json:"primaryUse,omitempty"`
 	SecondaryUse int32 `json:"secondaryUse,omitempty"`
+	// PrimaryPreferred and SecondaryPreferred mark an end as the airport's
+	// preferential one (the AIP's preferred QFU or runway), from the data;
+	// the sim does not send them. LimitsFor takes the ends marked as
+	// PreferredRunways where KnownLimits gives none.
+	PrimaryPreferred   bool `json:"primaryPreferred,omitempty"`
+	SecondaryPreferred bool `json:"secondaryPreferred,omitempty"`
 }
 
 // RawParking is a TAXI_PARKING record: NAME, SUFFIX, NUMBER, TYPE, HEADING,
@@ -306,6 +312,7 @@ func buildRunway(i int, r RawRunway) Runway {
 	p, s := rawDeclared(r)
 	applyDeclared(&rw.Primary, p, r.Length)
 	applyDeclared(&rw.Secondary, s, r.Length)
+	rw.Primary.Preferred, rw.Secondary.Preferred = r.PrimaryPreferred, r.SecondaryPreferred
 	return rw
 }
 

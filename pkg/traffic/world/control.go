@@ -292,6 +292,9 @@ type controlled struct {
 	towerHeld string
 	// approach: an arrival's STAR and approach points (the sequencer, #390).
 	approach []airport.LatLon
+	// appearAt: where an arrival appears, its way in's start, for what
+	// asks about its runway before its first frame (PlayerRunway).
+	appearAt airport.LatLon
 	// atc is the position working it now (#416); atisSaid: its pilot has
 	// given the ATIS letter (#418).
 	atc      traffic.Position
@@ -1771,6 +1774,29 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 			way, kts := arrivalWayIn(end, procRoute, circuit, entryPoint, r.SpawnNm)
 			if err := cc.releaseBlocked(g, r.Runway, r.Tail, way, kts); err != nil {
 				return nil, err
+			}
+			// Nor in before the user aircraft coming in to the other end is
+			// down (player_opposite.go).
+			if err := cc.playerOppositeBlocked(g, r.Runway, way, kts); err != nil {
+				return nil, err
+			}
+			if len(way) > 0 {
+				it.appearAt = way[0]
+			}
+			// Appearing on its final (no procedure, no circuit): not on top
+			// of a departure of ours climbing out there, as one appearing at
+			// its STAR entry (nearAirborne). TFFJ: WIA527 appeared 3 NM out
+			// on the 10 final 4.2 NM, 900 ft behind WIA412 climbing out off
+			// 10, the conflict watch at once.
+			if len(procRoute) == 0 && circuit == nil && len(way) > 0 {
+				sNm := r.SpawnNm
+				if sNm <= 0 {
+					sNm = traffic.DefaultSpawnNm
+				}
+				ap := traffic.NewApproachMover(end.LandingThreshold(), end.Heading, sNm*1852, traffic.DefaultApproachProfile()).Pose()
+				if who := cc.departureNear(way[0], g.Layout.Altitude/0.3048+ap.HeightFt); who != "" {
+					return nil, fmt.Errorf("%w: %s climbing out near its final; try again in a minute", traffic.ErrSpawnBlocked, who)
+				}
 			}
 		}
 		arrStairs, arrBuses := cc.deboardServices(r, g, reqBase, prof)
@@ -5152,6 +5178,20 @@ func (cc *controlCenter) nearAirborne(p airport.LatLon, altFt float64, tail stri
 	}
 	cc.spawnedAt = keep
 	return who
+}
+
+// departureNear names a departure of ours airborne within entryClearNM
+// and entryClearFt of p at altFt (MSL), as nearAirborne; "" none.
+func (cc *controlCenter) departureNear(p airport.LatLon, altFt float64) string {
+	for _, a := range cc.world.Aircraft() {
+		if a.OnGround || a.Tail == "" || calc.HaversineNM(a.Position.Lat, a.Position.Lon, p.Lat, p.Lon) >= entryClearNM || math.Abs(a.AltFt-altFt) >= entryClearFt {
+			continue
+		}
+		if it := cc.byTail(a.Tail); it != nil && it.dep != nil {
+			return a.Tail
+		}
+	}
+	return ""
 }
 
 // forget drops a controlled aircraft from the list (its aircraft stays).
