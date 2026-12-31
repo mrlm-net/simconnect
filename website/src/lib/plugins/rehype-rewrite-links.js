@@ -40,7 +40,8 @@ export default function rehypeRewriteLinks() {
 
 			// Rewrite relative .md links: config-client.md -> /docs/config-client
 			// Also handle anchors: config-client.md#section -> /docs/config-client#section
-			const mdMatch = href.match(/^([a-zA-Z0-9_-]+)\.md(#.*)?$/);
+			// and repo-relative ones (CHANGELOG.md, release notes): docs/x.md, ./x.md, ../docs/x.md
+			const mdMatch = href.match(/^(?:\.\/|\.\.\/docs\/|\/?docs\/)?([a-zA-Z0-9_-]+)\.md(#.*)?$/);
 			if (mdMatch) {
 				const slug = mdMatch[1];
 				const anchor = mdMatch[2] ?? '';
