@@ -9,6 +9,15 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.234.2] - 2026-12-31
+
+### Fixed
+
+- systems: the C172 G1000 reports only the fuel truck among the sim's ground services (`Controls.Can`): no jetway, stairs, baggage loader, catering, ground power unit or pushback tug, so a host no longer offers a jetway or catering to a C172. A profile now marks a service its aircraft does not have with an empty action (`{}`), left out of its `Controls`.
+- release: simvar-cli is built with the latest Go 1.27 patch (`check-latest`), so its binary gets the newest standard library fixes, not whatever 1.27 the runner has cached.
+- systems: `State`'s take-off speeds use the profile's handbook VR (`SpeedsFrom` "handbook", `SpeedsHandbook`; V1 and V2 0) before the design-speed calculation: the C172 G1000 gets VR 55 KIAS (Cessna 172S Information Manual), not a computed 51.
+- pilot: the take-off roll (hand-flown airliner and light aircraft, `vfr.RunwayKeeper`) keeps the line the aircraft lined up on, parallel to the runway heading, when it starts within the runway's half width of the data's centreline. A runway whose data lies off its painted strip (LKJI 10: 28.7 m, live 2026-12-31) swerved the roll toward the data's line, onto the grass.
+
 ## [0.234.1] - 2026-12-31
 
 ### Fixed

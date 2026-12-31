@@ -39,6 +39,9 @@ const (
 	SpeedsFMS   = "fms"   // read from the aircraft
 	SpeedsTable = "table" // the profile's table
 	SpeedsCalc  = "calc"  // computed from the aircraft's design speeds
+	// SpeedsHandbook: VR from the profile's handbook speeds (VSpeeds.VR, a
+	// light aircraft's: it rotates only, V1 and V2 0).
+	SpeedsHandbook = "handbook"
 )
 
 // SpeedTable is a type's take-off speeds by flaps handle position (its
@@ -85,7 +88,8 @@ func (t SpeedTable) Speeds(flaps int, kg float64) (v1, vr, v2 float64, ok bool) 
 }
 
 // takeoffSpeeds fills s's take-off speeds: the aircraft's own when p reads
-// them and V1 is set, else p's table.
+// them and V1 is set, else p's table, else its handbook VR (VSpeeds),
+// else computed from the design speeds.
 func takeoffSpeeds(p Profile, s *State) {
 	s.SpeedCheckKt = p.SpeedCheckKt
 	if s.SpeedCheckKt == 0 {
@@ -101,6 +105,10 @@ func takeoffSpeeds(p Profile, s *State) {
 			s.V1Kt, s.VRKt, s.V2Kt, s.SpeedsFrom = v1, vr, v2, SpeedsTable
 			return
 		}
+	}
+	if p.VSpeeds != nil && p.VSpeeds.VR > 0 {
+		s.V1Kt, s.VRKt, s.V2Kt, s.SpeedsFrom = 0, p.VSpeeds.VR, 0, SpeedsHandbook
+		return
 	}
 	if v1, vr, v2, ok := calcSpeeds(s.Values); ok {
 		s.V1Kt, s.VRKt, s.V2Kt, s.SpeedsFrom = v1, vr, v2, SpeedsCalc

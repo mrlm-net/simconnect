@@ -85,6 +85,9 @@ type hand struct {
 	reversed, stowed bool
 	brake            float64
 	flapsAsked       bool // the go-around's flap step
+	// line: the take-off roll's centreline (rollLine), set at its start.
+	line     Runway
+	haveLine bool
 }
 
 // flownTrack is the ground track, the heading until one is known.
@@ -126,6 +129,35 @@ func elevator(target, pitch, rate float64) float64 {
 // aileron flies bank target.
 func aileron(target, bank, rate float64) float64 {
 	return clamp(3*(target-bank)-1.5*rate, -60, 60)
+}
+
+// rollLine is the take-off roll's centreline: the line the aircraft is
+// lined up on, parallel to the runway's heading, when it starts within the
+// runway's half width of the data's centreline (a runway whose data lies
+// off its painted strip, LKJI 10: 29 m); otherwise the runway's own. Taken
+// once, at the roll's start, and kept for the roll.
+func (h *hand) rollLine(r Runway, in Input) Runway {
+	if h.haveLine {
+		return h.line
+	}
+	h.line, h.haveLine = r, true
+	if !r.valid() || (in.Air.Lat == 0 && in.Air.Lon == 0) {
+		return h.line
+	}
+	half := r.WidthM / 2
+	if half <= 0 {
+		half = gaRunwayWidthM / 2
+	}
+	right, _ := r.track(airport.LatLon{Lat: in.Air.Lat, Lon: in.Air.Lon})
+	if right != 0 && math.Abs(right) <= half {
+		side := r.Heading + 90
+		if right < 0 {
+			side, right = r.Heading-90, -right
+		}
+		lat, lon := calc.DisplaceByHeading(r.Threshold.Lat, r.Threshold.Lon, side, right)
+		h.line.Threshold = airport.LatLon{Lat: lat, Lon: lon}
+	}
+	return h.line
 }
 
 // centreline is the rudder holding the centreline on the ground: the
@@ -179,7 +211,7 @@ func (e *Engine) takeoff(in Input, c Config, out *Output) {
 		h.started, h.pitchCmd = in.Now, in.Air.Pitch
 		out.Say = append(out.Say, "Takeoff")
 	}
-	r := in.Runway
+	r := h.rollLine(in.Runway, in)
 	thr := c.TakeoffThrust
 	if in.Now.Sub(h.started) < 2*time.Second {
 		thr = 50 // spooled up evenly first

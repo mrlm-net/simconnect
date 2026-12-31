@@ -89,3 +89,19 @@ func TestCalcSpeeds(t *testing.T) {
 		t.Errorf("nothing known: %+v", s)
 	}
 }
+
+// TestTakeoffSpeedsHandbook: a profile without a table but with handbook
+// speeds (the C172 G1000: VR 55 KIAS, Cessna 172S Information Manual) gives
+// that VR, V1 and V2 0, before the design-speed calculation (51 kt live).
+func TestTakeoffSpeedsHandbook(t *testing.T) {
+	s := State{Values: map[string]float64{Weight: 1100, MaxWeight: 1157, DesignVS0: 40, DesignVS1: 48}}
+	takeoffSpeeds(For(Aircraft{Title: "C172SP G1000 Passengers"}), &s)
+	if s.SpeedsFrom != SpeedsHandbook || s.VRKt != 55 || s.V1Kt != 0 || s.V2Kt != 0 {
+		t.Errorf("C172: %s V1 %.0f VR %.0f V2 %.0f, want handbook VR 55 only", s.SpeedsFrom, s.V1Kt, s.VRKt, s.V2Kt)
+	}
+	s = State{Values: map[string]float64{Weight: 1100, MaxWeight: 1157, DesignVS0: 40, DesignVS1: 48}}
+	takeoffSpeeds(Default(), &s)
+	if s.SpeedsFrom != SpeedsCalc {
+		t.Errorf("no handbook speeds: from %q, want calc", s.SpeedsFrom)
+	}
+}

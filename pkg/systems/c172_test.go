@@ -192,3 +192,30 @@ func TestPowerUpDefault(t *testing.T) {
 		t.Errorf("no power-up: %v", err)
 	}
 }
+
+// TestC172GroundServices: the C172 profile says which of the sim's ground
+// services it has: a fuel truck, but no jetway, stairs, baggage loader,
+// catering, ground power unit or pushback tug (an empty action, {}, is not
+// fitted). Stock airliners keep them all.
+func TestC172GroundServices(t *testing.T) {
+	f := &fakeControlClient{mapped: map[uint32]string{}, defs: map[uint32]string{}}
+	c := NewControls(f, 0)
+	c.Use(For(c172))
+	if !c.Can(FuelTruck) {
+		t.Error("C172: no fuel truck")
+	}
+	for _, s := range []string{Jetway, Stairs, Baggage, Catering, PowerSupply, Pushback} {
+		if c.Can(s) {
+			t.Errorf("C172: Can(%s) true", s)
+		}
+		if err := c.Set(s, true, State{}); !errors.Is(err, ErrNoControl) {
+			t.Errorf("C172: Set(%s) %v, want ErrNoControl", s, err)
+		}
+	}
+	c.Use(For(Aircraft{Title: "Airbus A320 Neo Asobo"}))
+	for _, s := range []string{Jetway, Stairs, Baggage, Catering, PowerSupply, FuelTruck, Pushback} {
+		if !c.Can(s) {
+			t.Errorf("A320: Can(%s) false", s)
+		}
+	}
+}
