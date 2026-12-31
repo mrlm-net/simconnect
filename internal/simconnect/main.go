@@ -4,6 +4,7 @@
 package simconnect
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -163,6 +164,9 @@ func (sc *SimConnect) proc(name string) boundProc {
 //
 //go:uintptrescapes
 func (p boundProc) Call(args ...uintptr) (uintptr, uintptr, error) {
+	if err := p.proc.Find(); err != nil {
+		return missingProc(p.proc.Name, err)
+	}
 	p.sc.sync.RLock()
 	defer p.sc.sync.RUnlock()
 	// A call that blocks (the simulator not reading its pipe, a model
@@ -192,6 +196,22 @@ func (p boundProc) Call(args ...uintptr) (uintptr, uintptr, error) {
 		return r1, r2, err
 	}
 	return p.proc.Call(args...)
+}
+
+// ErrUnsupported: the loaded SimConnect.dll has no such procedure. An older
+// simulator's DLL (FSX, Prepar3D, MSFS 2020 for a 2024 call) lacks the newer
+// calls; LazyProc.Call would panic on one.
+var ErrUnsupported = errors.New("simconnect: procedure not in this SimConnect.dll")
+
+var reportedMissing sync.Map
+
+// missingProc answers a call to a procedure the DLL lacks as E_NOTIMPL, the
+// HRESULT callers already turn into their error, and says so once on stderr.
+func missingProc(name string, cause error) (uintptr, uintptr, error) {
+	if _, seen := reportedMissing.LoadOrStore(name, true); !seen {
+		fmt.Fprintf(os.Stderr, "simconnect: %s is not in this SimConnect.dll (an older simulator?); calls return E_NOTIMPL\n", name)
+	}
+	return uintptr(types.E_NOTIMPL), 0, fmt.Errorf("%w: %s: %v", ErrUnsupported, name, cause)
 }
 
 // SlowCall: a SimConnect call taking longer than this is reported on

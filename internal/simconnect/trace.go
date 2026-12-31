@@ -61,6 +61,9 @@ func (sc *SimConnect) traced(name string, args []uintptr) {
 	}
 	var id uint32
 	p := sc.library.LoadProcedure("SimConnect_GetLastSentPacketID")
+	if p.Find() != nil {
+		return
+	}
 	if r, _, _ := p.Call(sc.connection, toUnsafePointer(&id)); !isHRESULTSuccess(r) || id == 0 {
 		return
 	}
