@@ -9,6 +9,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.234.1] - 2026-12-31
+
+### Fixed
+
+- manager: `IsInRunningGame` (and `IsInGame`, `IsPlaying`) counts a flight camera (cockpit, chase, drone, six DoF and the other views of a loaded flight) whatever its substate. MSFS 2024 reports a six DoF camera set by an add-on with substate 0 (Uninitialized) during a flight, which read as the main menu: a host saw the flight end. A menu with substate 0 still is not a running game.
+
 ## [0.234.0] - 2026-12-31
 
 The stock C172 G1000 for the copilot ([Pilot Flying](docs/pilot.md#light-aircraft), [Systems](docs/systems.md#the-stock-c172-g1000), [Checklists](docs/checklist.md#sets-and-overrides)). Opt-in: airliners fly as before; nothing tried live yet.
