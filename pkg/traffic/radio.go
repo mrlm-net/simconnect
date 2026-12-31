@@ -251,6 +251,12 @@ type Transmission struct {
 	Tempo float64 `json:"tempo,omitempty"`
 	// Scripted: said word for word at its time (Radio.Script).
 	Scripted bool `json:"scripted,omitempty"`
+	// Blocked: said over another station's call, both garbled (CAP 413
+	// §2.79, Radio.SetBlocking); said again after.
+	Blocked bool `json:"blocked,omitempty"`
+	// verbatim: said again as it was worded (radio_blocked.go): no wording,
+	// variety or call sign changes again.
+	verbatim bool
 }
 
 // Say is t with its text: the ATC phrase (ICAO phraseology, the
@@ -1768,6 +1774,11 @@ type Radio struct {
 	// abbreviating a registration (#1412, radio_abbreviated.go).
 	contacts      map[string]*radioContact
 	abbreviations map[string]map[string]time.Time
+	// blocking: the blocked transmissions (radio_blocked.go), nil none;
+	// blockRng its draws; last: by frequency, the last said on it.
+	blocking *RadioBlocking
+	blockRng *rand.Rand
+	last     map[string]Transmission
 }
 
 // NewRadio creates a radio.
@@ -1778,7 +1789,7 @@ func NewRadio(opts RadioOptions) *Radio {
 	if opts.Now == nil {
 		opts.Now = Now
 	}
-	r := &Radio{opts: opts, busy: map[string]time.Time{}, firstCalls: map[string]bool{}, contacts: map[string]*radioContact{}, abbreviations: map[string]map[string]time.Time{}}
+	r := &Radio{opts: opts, busy: map[string]time.Time{}, firstCalls: map[string]bool{}, contacts: map[string]*radioContact{}, abbreviations: map[string]map[string]time.Time{}, last: map[string]Transmission{}}
 	r.SetVariety(opts.Variety)
 	return r
 }
@@ -1850,7 +1861,9 @@ func (r *Radio) transmit(airport string, t Transmission, readBack bool) Transmis
 			}
 		}
 	}
-	t = r.word(t)
+	if !t.verbatim {
+		t = r.word(t)
+	}
 	if t.Frequency == "" && r.opts.FrequencyOf != nil {
 		t.Frequency = r.opts.FrequencyOf(t.Airport, t.Position)
 	}
@@ -1861,7 +1874,12 @@ func (r *Radio) transmit(airport string, t Transmission, readBack bool) Transmis
 		t.Tempo = r.opts.TempoOf(t.Airport, t.Frequency)
 	}
 	plain := t // as worded, for the crew's readback and a correction
+	crews, controller := r.blockShares(t)
+	asked := t.At
 	r.mu.Lock()
+	// Over another crew's call still being said (CAP 413 §2.80): said at
+	// once, both blocked (radio_blocked.go).
+	over, blocked := r.overCrew(t, asked, crews)
 	busy := false
 	if t.Frequency != "" {
 		if until := r.busy[t.Airport+" "+t.Frequency]; t.At.Before(until) {
@@ -1886,18 +1904,27 @@ func (r *Radio) transmit(airport string, t Transmission, readBack bool) Transmis
 			t.At = until
 		}
 	}
-	t = r.varied(t, busy)
-	if r.opts.SaidCallsign != nil && t.Callsign != "" {
-		said := r.opts.SaidCallsign(t.Callsign)
-		if r.abbreviate(t) {
-			said = AbbreviatedRegistration(t.Callsign)
-		}
-		if said != t.Callsign {
-			t.Text = strings.ReplaceAll(t.Text, t.Callsign, said)
+	if blocked {
+		t.At, t.Blocked = asked, true
+	}
+	if !t.verbatim {
+		t = r.varied(t, busy)
+		if r.opts.SaidCallsign != nil && t.Callsign != "" {
+			said := r.opts.SaidCallsign(t.Callsign)
+			if r.abbreviate(t) {
+				said = AbbreviatedRegistration(t.Callsign)
+			}
+			if said != t.Callsign {
+				t.Text = strings.ReplaceAll(t.Text, t.Callsign, said)
+			}
 		}
 	}
 	if t.Frequency != "" {
-		r.busy[t.Airport+" "+t.Frequency] = t.At.Add(t.SpeakingTime() + time.Second)
+		key := t.Airport + " " + t.Frequency
+		if end := t.At.Add(t.SpeakingTime() + time.Second); end.After(r.busy[key]) || !blocked {
+			r.busy[key] = end
+		}
+		r.last[key] = t
 	}
 	if mouth != "" {
 		r.busy[mouth] = t.At.Add(t.SpeakingTime())
@@ -1914,9 +1941,16 @@ func (r *Radio) transmit(airport string, t Transmission, readBack bool) Transmis
 	if on != nil {
 		on(t)
 	}
+	if blocked {
+		r.afterBlocked(t.Airport, t, over)
+	}
 	if readBack && !t.Pilot && t.Callsign != "" {
 		plain.At = t.At
-		r.readBack(t.Airport, plain, busy)
+		if r.blockedForCrew(plain, controller) {
+			r.crewBlocked(t.Airport, plain) // CAP 413 §2.81
+		} else {
+			r.readBack(t.Airport, plain, busy)
+		}
 	}
 	return t
 }

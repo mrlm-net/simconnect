@@ -317,6 +317,7 @@ func (k *core) runwayLimits(g *airport.Graph, lim airport.Limits) nav.RunwayLimi
 		if !r.ChangeNow {
 			r.Served = k.servedAt(g.Layout.ICAO)
 		}
+		k.noiseLimits(g.Layout, g.Layout.ICAO, &r) // the noise runways at night (realismops.go)
 	}
 	return r
 }
@@ -362,6 +363,7 @@ func (st *state) runwayLimits(l *airport.Layout, lim airport.Limits) nav.RunwayL
 		if !r.ChangeNow {
 			r.Served = st.core.servedAt(l.ICAO)
 		}
+		st.core.noiseLimits(l, l.ICAO, &r)
 		return r
 	}
 	return st.core.runwayLimits(g, lim)

@@ -9,6 +9,20 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.232.0] - 2026-12-30
+
+Realism extras: a noise-abatement runway at night, blocked transmissions, crews asking for a longer runway ([Realism Extras](docs/traffic-realism.md)). Opt-in (nil = as before).
+
+### Added
+
+- `World.SetRealismOps(*RealismOps)` / `PUT /api/realism-ops`, `World.RealismOpsNow` / `GET /api/realism-ops`: modes `off`, `scripted`, `random` (by level fun/standard/simulation, seeded). Every item overrides the mode: `Noise` by airport, `BlockedCrews`, `BlockedController`, `LongerRunway` (shares 0 to 1), `LongerRunwayFlights`
+- Noise-abatement runways (UK CAA CAP 493 S2 Ch1 §23A): by airport, departure and arrival ends preferred in a window (`HH:MM` UTC; default 22:00–06:00, estimate) on the traffic's clock, while their crosswind is 15 kt or less and tailwind 5 kt or less, gusts included (§23A.3; overridable). Arrival ends only with glide path guidance, an ILS, a PAPI or an approach procedure (§23A.2; the procedure an estimate). The runway in use changes to them and back as any change; the wind limits, the choice margin and the hold through wind shifts are unchanged, and a runway made the one in use wins
+- nav: `RunwayLimits.NoiseDeparture`, `NoiseArrival`, `NoiseMaxCrosswindKts`, `NoiseMaxTailwindKts`, `NoiseWithin`, `DefaultNoiseMaxCrosswindKts`, `DefaultNoiseMaxTailwindKts`, taken by `ActiveRunways` and `RunwaySelector.Choose` (none: as before)
+- Blocked transmissions (CAP 413 §2.79–2.81): a crew call over another crew's call still being said is blocked at a share (fun 10%, standard 25%, simulation 50%; estimates), marked `Transmission.Blocked`, the controller says "Transmission blocked, say again" (§2.80) and both crews call again. A clearance is blocked for its crew at a share (0.2 / 0.5 / 1%; estimates): "Transmission blocked, Ruzyne Ground say again, CSA1" (§2.81), the clearance said again and read back. None on a staffed station, for an emergency or at a field without ATC
+- Longer runway (CAP 493 §23A.4 (4)): a departure's crew with a reason (a take-off run under 1.4 times its type's, a wet or contaminated runway, a heavy type; estimates) asks at its taxi request, at a share (20 / 50 / 80%; estimates), for the nearest end with 400 m more run (estimate): "CSA1, request taxi, request runway 06 for departure, due to performance" (the reason's words an estimate). Ground gives it when it crosses no runway in use and takes no arrivals, else "unable, runway 30 in use"
+- traffic: `RealismMode`, `ParseRealismMode`, `NoiseNightFrom`, `NoiseNightUntil`, `ParseClock`, `InWindow`, `BlockedCrewShare`, `BlockedControllerShare`, `LongerRunwayShare`, `LongerRunwayMinGainM`, `LongerRunwayTightFactor`, `LongerRunwayRoll`, `RunwayEndTight`, `RequestLongerRunway`, `TransmissionBlocked`, `PilotTransmissionBlocked`, `RadioBlocking`, `Radio.SetBlocking`
+
+
 ## [0.231.0] - 2026-12-30
 
 Weather and real-life operations, step 5: ground disruptions ([Weather Operations](docs/traffic-weather.md#ground-disruptions)). Opt-in with a config of their own, `GroundOps` (nil = as before).

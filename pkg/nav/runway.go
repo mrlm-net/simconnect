@@ -77,6 +77,87 @@ type RunwayLimits struct {
 	// 28, where every IFR departure would be refused (VECTOR.PRO #98,
 	// TNCM). With none served within limits the choice is as without it.
 	Served func(end string) bool `json:"-"`
+	// NoiseDeparture and NoiseArrival are runway ends nominated for noise
+	// abatement now (UK CAA CAP 493 S2 Ch1 §23A.1), in order, for
+	// departures and for arrivals: chosen before Preferred while their
+	// crosswind and tailwind, gusts included, are within
+	// NoiseMaxCrosswindKts and NoiseMaxTailwindKts (§23A.3). Out of those,
+	// noise is not a factor: the choice is as without them, by Preferred and
+	// the wind limits above, which they never change. Nil: none.
+	NoiseDeparture []string `json:"noiseDeparture,omitempty"`
+	NoiseArrival   []string `json:"noiseArrival,omitempty"`
+	// NoiseMaxCrosswindKts and NoiseMaxTailwindKts: 0 means
+	// DefaultNoiseMaxCrosswindKts and DefaultNoiseMaxTailwindKts.
+	NoiseMaxCrosswindKts float64 `json:"noiseMaxCrosswindKts,omitempty"`
+	NoiseMaxTailwindKts  float64 `json:"noiseMaxTailwindKts,omitempty"`
+}
+
+// The wind beyond which noise abatement is not the determining factor in
+// choosing the runway (UK CAA CAP 493 S2 Ch1 §23A.3: "the crosswind
+// component, including gusts, exceeds 15 kt, or the tailwind component,
+// including gusts, exceeds 5 kt").
+const (
+	DefaultNoiseMaxCrosswindKts = 15
+	DefaultNoiseMaxTailwindKts  = 5
+)
+
+// noiseSentinel is a preferred end no runway has: arrivals with no
+// preference of their own while departures have one (PreferredArrival
+// empty falls back to Preferred).
+const noiseSentinel = "-"
+
+// NoiseWithin reports whether end e is within the noise limits of lim in
+// w, gusts included (§23A.3).
+func (lim RunwayLimits) NoiseWithin(e airport.RunwayEnd, w Weather) bool {
+	maxX, maxT := lim.NoiseMaxCrosswindKts, lim.NoiseMaxTailwindKts
+	if maxX <= 0 {
+		maxX = DefaultNoiseMaxCrosswindKts
+	}
+	if maxT <= 0 {
+		maxT = DefaultNoiseMaxTailwindKts
+	}
+	g := w
+	g.WindKts = max(w.WindKts, w.GustKts)
+	h, x := g.Components(e.Heading)
+	return -h <= maxT+1e-9 && x <= maxX+1e-9
+}
+
+// noiseFolded is lim with its noise ends within the noise limits in w put
+// before Preferred (and PreferredArrival), the noise fields cleared: the
+// choice and the selector go by the preferred ends alone. lim itself when it
+// has no noise ends.
+func (lim RunwayLimits) noiseFolded(l *airport.Layout, w Weather) RunwayLimits {
+	if len(lim.NoiseDeparture) == 0 && len(lim.NoiseArrival) == 0 {
+		return lim
+	}
+	within := func(names []string) []string {
+		var out []string
+		for _, n := range names {
+			n = normalizeEnd(n)
+			if l == nil || lim.ClosedEnd(n) {
+				continue
+			}
+			if _, e, ok := l.RunwayEnd(n); ok && lim.NoiseWithin(e, w) {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	dep, arr := within(lim.NoiseDeparture), within(lim.NoiseArrival)
+	arrPref := lim.Preferred
+	if len(lim.PreferredArrival) > 0 {
+		arrPref = lim.PreferredArrival
+	}
+	if len(dep) > 0 || len(arr) > 0 {
+		newArr := append(slices.Clone(arr), arrPref...)
+		lim.Preferred = append(dep, lim.Preferred...)
+		if len(newArr) == 0 {
+			newArr = []string{noiseSentinel}
+		}
+		lim.PreferredArrival = newArr
+	}
+	lim.NoiseDeparture, lim.NoiseArrival = nil, nil
+	return lim
 }
 
 // RunwayLimitsFrom returns runway limits with the airport's preferential
@@ -140,6 +221,7 @@ type runwayCandidate struct {
 // Runway headings are the layout's true headings and the wind is true, so no
 // magnetic variation is involved. Names are empty when l has no runway.
 func ActiveRunways(l *airport.Layout, w Weather, lim RunwayLimits) RunwayUse {
+	lim = lim.noiseFolded(l, w)
 	maxTail, maxCross := lim.MaxTailwindKts, lim.MaxCrosswindKts
 	switch {
 	case maxTail == 0:
@@ -411,6 +493,7 @@ func freshChoice(l *airport.Layout, w Weather, lim RunwayLimits) RunwayUse {
 // Choose is the runway in use at now: ActiveRunways with the wind limits
 // RunwayChoiceMarginKts tighter, held as above.
 func (s *RunwaySelector) Choose(now time.Time, l *airport.Layout, w Weather, lim RunwayLimits) RunwayUse {
+	lim = lim.noiseFolded(l, w) // noise ends within their limits: preferred
 	fresh := freshChoice(l, w, lim)
 	s.mu.Lock()
 	defer s.mu.Unlock()
