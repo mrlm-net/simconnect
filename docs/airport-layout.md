@@ -106,6 +106,7 @@ Declared distances and use per end (#1660, #1661) come the same way, from the AI
 | `primaryAsdaM` / `secondaryAsdaM` | `ASDAM`, `ASDA(length)` | Accelerate-stop distance available (the TORA when 0). Read and kept; nothing in the traffic uses it yet |
 | `primaryLdaM` / `secondaryLdaM` | `LDAM`, `LandingDistance(length)`, `LandingEnd(length)` | Landing distance available, from the landing threshold. A roll to the end and the short-field touchdown are planned within it |
 | `primaryUse` / `secondaryUse` | `Use`, `ForTakeoff()`, `ForLanding()` | 0 take-offs and landings, 1 take-offs only, 2 landings only, 3 not used |
+| `primaryPreferred` / `secondaryPreferred` | `Preferred` | `true`: the airport's preferential end (the AIP's preferred runway or QFU, e.g. TFFJ 10, AD 2 TFFJ 22.1.3). `LimitsFor` lists the marked ends as `PreferredRunways` where `KnownLimits` has none (see [Airport limits](#airport-limits)) |
 
 A value the layout cannot take is left out (0) and reported by `airport.CheckDeclared(raw)` as `ErrBadDeclared`: a TORA or LDA past the runway's end, an ASDA shorter than the TORA, a use other than 0–3, and a **negative take-off start**. A paved start before the runway's end (NZQN) is not part of the runway the layout has, so it is refused rather than lined up on; give it as part of the runway (a longer runway with a displaced threshold) instead.
 
@@ -329,7 +330,7 @@ Not in the simulator's data: STAR altitude constraints at LKPR are empty (the AI
 | `ClimbHandoverFt` (above the field) | the SIDs' initial climb: the highest CA/VA/FA leg starting a runway transition, minus the elevation, at least `MinClimbHandoverFt` (1500) | `DefaultClimbHandoverFt` (1500) without procedures |
 | `InitialClimbFt`, `InitialClimbs` (per SID) | `KnownLimits` (EDDM 7000, LOWW 5000, EGLL 6000); `InitialClimbFor(sid)` picks | `DefaultInitialClimbFt` (FL100) |
 | `TaxiMaxKts` / `ApronMaxKts` | `KnownLimits` | 30 / 15 |
-| `PreferredRunways` | `KnownLimits` (LKPR 24, then 06; EGLL 27R, 27L) | none |
+| `PreferredRunways` | `KnownLimits` (LKPR 24, then 06; EGLL 27R, 27L), else the ends the data marks `primaryPreferred` / `secondaryPreferred` (in runway order) | none |
 | `MSAFt`, `NoReverseThrust` | `KnownLimits` (no reverse: EDDM, LOWW) | unknown / false |
 | `Tower` | `KnownLimits` (LKPR) | nil: the facility's tower position |
 | `GoAroundFt` | `KnownLimits` (LKPR 5000) | 0: the missed approach in the facility data |

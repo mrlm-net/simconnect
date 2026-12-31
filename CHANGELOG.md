@@ -9,6 +9,23 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.236.0] - 2026-12-31
+
+Opposite directions at a one-runway field beside the player (offline TFFJ, St Barthélemy: Winair DHC-6 traffic and a player C172 in a westerly).
+
+### Added
+
+- release: each library release carries `airport-map-vX.Y.Z-windows-amd64.zip`. It holds airport-map.exe built from the release's own tree with the latest Go 1.27 patch, plus README and LICENSE. Only the map's web page is embedded: no SimConnect.dll, airport data, tiles, piper or voices.
+- airport: `primaryPreferred` / `secondaryPreferred` on the raw runway record (`RunwayEnd.Preferred`): the data marks the airport's preferential end (the AIP's preferred QFU); `LimitsFor` lists the marked ends as `PreferredRunways` where `KnownLimits` has none, so the runway choice takes that end over the most headwind while it is within its wind limits (chosen only `nav.RunwayChoiceMarginKts` inside them, kept up to them; TFFJ 10, AD 2 TFFJ 22.1.3 "Preferred QFU 103°"). The sim sends none ([Airport layout](docs/airport-layout.md#airport-limits))
+
+### Fixed
+
+- world: an airborne departure that has passed an arrival's way in and only draws away from it no longer keeps that arrival from appearing ("WIA412 departing off the other end of runway 28 would meet it" for minutes after WIA412, climbing out east, was past the 28 final)
+- world: the player as the World's runways see it has its runway end (`RunwayUser.End`): cleared onto an end, seen on its final, and asked about in `PlayerRunway`. The opposite-direction rules (#1661) hold the player and ours against each other: a line-up or take-off asked toward an arrival of ours on the other end's final inside `traffic.OppositeArrivalNM` is not free, an arrival that appeared since the towers last looked counted too (TFFJ: told free to line up on 10 in the second WIA527 appeared 3 NM out on the 28 final; lined up, WIA527 went around and round for the rest of the run), nor ours toward the player on its final
+- world: the user aircraft coming in to land on one end (cleared to land, its ATC asking `PlayerRunway` to land there, or seen lined up on the final) holds ours to the other end off by plan: none appears that could be down before it, and the sequence lands them only once it is down and they could not have come within `traffic.OppositeSeparationNM` and the buffer of it (TFFJ: WIA527 came down the 28 final at the player on 10, the conflict watch at 1.5 NM, 270 ft). A landing asked for and not free names the traffic and why: the one landing first, "opposite direction traffic" for the other end (CAP 413 5.23), where it said "continue approach" with neither
+- world: an arrival appearing on its final (no procedure, no circuit) waits while a departure of ours climbs out within 6 NM and 2000 ft of where it appears, as one at its STAR entry does (TFFJ: WIA527 appeared 3 NM out on the 10 final 4.2 NM and 900 ft behind WIA412 climbing out off 10, the conflict watch at once; seed 8378000382825496179)
+- world: `RunwayAnswer.Traffic` never holds a call sign: "traffic going around" ("WIA527 going around" before), "opposite direction traffic", "traffic lining up", else "traffic"; call signs only in `Why`
+
 ## [0.235.0] - 2026-12-31
 
 Violations ([Violations](docs/traffic-violations.md)): AI errors for controllers to catch and the player's own violations for scoring, opt-in (with none set the traffic is as before; sources UK CAA CAP 493 and CAP 413, shares, margins and severities estimates). Plus the live flight phase, user-aircraft taxi steering with planned braking, and light-aircraft standards for flight assessment.

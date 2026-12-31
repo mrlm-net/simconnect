@@ -157,6 +157,17 @@ func LimitsFor(l *Layout, p *Procedures) Limits {
 	lim := knownLimitsNow.Load()[icao]
 	lim.ICAO = icao
 	lim.PreferredRunways = slices.Clone(lim.PreferredRunways)
+	if len(lim.PreferredRunways) == 0 && l != nil {
+		// The data's own (RunwayEnd.Preferred, the AIP's preferred QFU):
+		// every airport, not a table.
+		for _, r := range l.Runways {
+			for _, e := range []RunwayEnd{r.Primary, r.Secondary} {
+				if e.Preferred {
+					lim.PreferredRunways = append(lim.PreferredRunways, e.Name)
+				}
+			}
+		}
+	}
 	lim.DeicingPads = slices.Clone(lim.DeicingPads)
 	// Deep: a caller changing its copy must not change the table (E19).
 	lim.InitialClimbs = maps.Clone(lim.InitialClimbs)

@@ -84,6 +84,9 @@ type sequences struct {
 	// oppGaps: by runway end, the gap planned in its arrivals for the
 	// departures off its other end (oppositeGap, #1728).
 	oppGaps map[string]*oppositePlan
+	// playerGaps: by runway end, who the gap for the user aircraft coming
+	// in to the other end is for, as last logged (player_opposite.go).
+	playerGaps map[string]string
 	// depHeld: by runway end, the departures waiting there, held at their
 	// most for depSlotsHold (heldSlots).
 	depHeld map[string]heldCount
@@ -1238,7 +1241,7 @@ func (q *sequences) tick(now time.Time) {
 		s.SetDepartureBacktrack(backtrack[k])
 		s.SetDepartureReady(ready[k])
 		s.SetPriorities(q.cc.core.prio.all()) // emergencies: number one (emergency.go)
-		s.SetNotBefore(maxTime(q.runwayChangeGap(now, k.icao+" "+k.rwy, against[k]), q.oppositeGap(now, k.icao+" "+k.rwy, opposite[k])))
+		s.SetNotBefore(maxTime(q.runwayChangeGap(now, k.icao+" "+k.rwy, against[k]), maxTime(q.oppositeGap(now, k.icao+" "+k.rwy, opposite[k]), q.playerGap(now, k.icao, k.rwy))))
 		if wx != nil {
 			if g, err := q.cc.graph(k.icao); err == nil {
 				if _, end, ok := g.Layout.RunwayEnd(k.rwy); ok {

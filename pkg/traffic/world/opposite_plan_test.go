@@ -95,3 +95,40 @@ func TestOppositeTurnSide(t *testing.T) {
 		t.Errorf("a SID to the north-east: first turn %+v, want left (toward it)", tn)
 	}
 }
+
+// TestOppositePassedAway: an airborne departure off 09 climbing out east
+// 2.7 NM past where an arrival to 27 appears 3 NM out (TFFJ, WIA412 past
+// the 28 final) is inside the minimum and the buffer but drawing away:
+// passed, it no longer holds the arrival back. Short of that point, still
+// to meet it head-on, or past it but turning back, it does.
+func TestOppositePassedAway(t *testing.T) {
+	_, _, e27 := oppositeRunway()
+	at := func(nm float64) airport.LatLon {
+		lat, lon := calc.DisplaceByHeading(e27.Threshold.Lat, e27.Threshold.Lon, 90, nm*1852)
+		return airport.LatLon{Lat: lat, Lon: lon}
+	}
+	in := []traffic.RoutePoint{{Position: at(3), Kts: 130}, {Position: e27.Threshold, Kts: 130}}
+	need := traffic.OppositeSeparationNM + oppositeBufferNM
+	out := func(from float64, then ...airport.LatLon) []traffic.RoutePoint {
+		p := []traffic.RoutePoint{{Position: at(from), Kts: 180}, {Position: at(from + 20), Kts: 200}}
+		for _, q := range then {
+			p = append(p, traffic.RoutePoint{Position: q, Kts: 200})
+		}
+		return p
+	}
+	past := out(5.7)
+	if c := traffic.ClosestApproachNM(past, 0, 1, in, 1); c >= need {
+		t.Fatalf("past: closest %.1f NM, the case wants it inside %.0f", c, need)
+	}
+	if !passedAway(past, in) {
+		t.Errorf("2.7 NM past the arrival's start, climbing away: not passed")
+	}
+	if passedAway(out(1), in) {
+		t.Errorf("2 NM short of the arrival's start, head-on: passed")
+	}
+	lat, lon := calc.DisplaceByHeading(e27.Threshold.Lat, e27.Threshold.Lon, 80, 6*1852)
+	back := []traffic.RoutePoint{{Position: at(5.7), Kts: 180}, {Position: at(6.5), Kts: 180}, {Position: airport.LatLon{Lat: lat, Lon: lon}, Kts: 180}, {Position: e27.Threshold, Kts: 180}}
+	if passedAway(back, in) {
+		t.Errorf("past the arrival's start but turning back over it: passed")
+	}
+}
