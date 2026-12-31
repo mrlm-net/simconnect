@@ -97,6 +97,11 @@ func (c *TaxiController) changeRoute(runway, entry string, departure []airport.N
 		return fmt.Errorf("%w: no take-offs from runway %s (%s)", airport.ErrRunwayEndUse, end.Name, end.Use)
 	}
 	req := c.req
+	if c.crept && c.state == TaxiHoldingShort {
+		// Past its holding point (Creep): it lines up from there or not at
+		// all; planned again from where it stands it would turn about.
+		return ErrTooLate
+	}
 	// Another runway, its full length shorter than the take-off needs: the
 	// crew refuses it (#1232); an entry is checked by entryLongEnough.
 	if entry == "" && !strings.EqualFold(runway, req.Runway) {

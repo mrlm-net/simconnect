@@ -743,6 +743,11 @@ func (t *towers) apply(icao, rwy string, c traffic.RunwayClearances, ours map[st
 		if behind && (action == "takeoff" || action == "lineup") {
 			return
 		}
+		// Past its holding point without a clearance (violations_ai.go):
+		// stopped first, cleared after.
+		if action != "land" && action != "goaround" && t.cc.incursionOpen(tail) {
+			return
+		}
 		t.mu.Lock()
 		t.given[tail+" "+action] = true
 		if action == "takeoff" || action == "lineupbehind" {
@@ -786,6 +791,9 @@ func (t *towers) apply(icao, rwy string, c traffic.RunwayClearances, ours map[st
 				}
 				s := it.arr.State()
 				return s == traffic.ArrivalApproaching || s == traffic.ArrivalLanding
+			}
+			if action != "land" && t.cc.incursionOpen(tail) {
+				return false // past its holding point: stopped first (violations_ai.go)
 			}
 			t.mu.Lock()
 			at := t.grantAt[key]

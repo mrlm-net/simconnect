@@ -9,6 +9,27 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.235.0] - 2026-12-31
+
+Violations ([Violations](docs/traffic-violations.md)): AI errors for controllers to catch and the player's own violations for scoring, opt-in (with none set the traffic is as before; sources UK CAA CAP 493 and CAP 413, shares, margins and severities estimates). Plus the live flight phase, user-aircraft taxi steering with planned braking, and light-aircraft standards for flight assessment.
+
+### Added
+
+- world: `SetViolationOps` (`ViolationOps`: mode off, scripted or random by level, seed; per AI error `AIErrorSetting` off, share, flights, metres, feet, self-correction; `PlayerChecks` thresholds), `ViolationOps`, `ViolationOpsNow`, `SetPlayerATC` (`PlayerATC`), `Violations(since)` (`ViolationEvent`: kind, call sign, time, position, severity, rule and source, value and limit, who caught it, corrected); `GET/PUT /api/violation-ops`, `PUT /api/violations/player`, `GET /api/violations`
+- world: AI errors, each seen, reported, corrected and complied with: a departure past its holding point (the tower's "hold position", no clearance onto the runway before it), a level bust (departure's "confirm level, cleared level is …", levelled back), a wrong turn on the taxi route (the route on from where it is), a VFR arrival in the zone without a call (the tower's "caution, traffic believed to be you …"), wrong and missed readbacks ("negative …", "read back"). Each only where nobody can be met; on a player's station left to the player, the crew putting it right itself later
+- world: the user aircraft's violations: controlled airspace without a clearance, off its cleared level by more than 200 ft, more than 250 kt IAS below FL100 where the limit applies, on a runway or past its holding point without a clearance, across a lit stop bar, off its taxi route
+- traffic: `ViolationMode`, `ViolationKind`, `AIErrorKinds`, `PlayerViolationKinds`, `AIErrorShare`, `ViolationRoll`, `SpeedLimitApplies`, `IASFromGround`, `PressureAltitudeFt`, the thresholds; `IncursionHold`, `CheckLevel`, `ZoneInfringement`, `ReadBackRequest`, `WrongTurn` (`IntentCheckLevel`, `IntentZoneInfringement`, `IntentReadBackRequest`, `ParamViolation`)
+- traffic: `TaxiController.Creep` and `Crept` (past the holding point, short of the runway strip; lines up from there on the same path); `Radio.SetSlips` (`RadioSlips`: wrong and missed readbacks, reported)
+- flight: `PhaseTracker` (`NewPhaseTracker(cfg, runways)`, `Update(sample)` → phase and changed, `Listen`, `Phase`, `Base`, `Where`, `SetRunways`, `Reset`): `parked`, `taxi`, `lineup`, `takeoffRoll`, `climb`, `turnLeft`, `turnRight`, `cruise`, `descent`, `approach`, `final`, `landingRoll`, `goAround` from `Sample`s, with `pkg/airport` runways optional (on runway, aligned end, final end). Dwell times (2 s, turns 3 s, ground/air 1 s) and smoothed vertical speed and bank keep noise from flickering it; thresholds in `PhaseConfig`, `DefaultPhaseConfig` (estimates). `Phase.PilotName()` gives pkg/pilot's names for `checklist.Set.Due`; the stage mapping is in the docs
+- vfr: `Taxi` (`NewTaxi(path, smooth)`, `Update(TaxiSample)` → `TaxiControls` rudder, throttle, brake, parking brake, done/reason; `Send` on Windows), `TaxiRoute` (any point to any point on a `pkg/airport` taxi graph), `LineupPath`, `Unkink`. The steering law, planned braking (a speed plan worked backwards from the stop, `Dec` 0.38 m/s², soft brakes), speed law, path smoothing and unkink are a port of a live-measured reference flight at LKJI, 2026-12-31 (C172: worst cross-track out 0.6 m, line-up 0.5 m, vacate 0.6 m, stand 0.5 m, stopped where planned), its numbers the defaults; no landing-roll braking
+- flight: light aircraft standards for `Assess` ([Flight](docs/flight.md#light-aircraft)). `AssessOptions.Class` (`systems.ClassGA`) picks `GAStandards`: no tail strike, rotation rate, gear, landing flaps (the C172 Information Manual's "as desired") or 250 kt findings; a 300 ft stabilised gate (`unstable-300`) sinking 800 fpm at most; circuit bank over 30° minor, over 45° major. `AssessOptions.VSpeeds` (`systems.Profile.VSpeeds`) makes the type's approach band the stable speed (C172 65–75 KIAS flaps up, 60–70 flaps full). `Standards`, `StandardsFor`, `AirlineStandards`, `Standards.With` override per value. The gate height, sink, bank limits and the Vapp −5/+10 fallback for `ga` are estimates. Opt-in: no class (or any other) judges as before
+- release: the simvar-cli zip carries LICENSE beside the executable and README.md
+- docs: [Instrument Feed](docs/instruments.md#checked-live): what the C172 probe checked live and what a powered flight still has to
+
+### Changed
+
+- traffic: a departure past its holding point (`Creep`) cannot change its runway (`ErrTooLate`)
+
 ## [0.234.2] - 2026-12-31
 
 ### Fixed

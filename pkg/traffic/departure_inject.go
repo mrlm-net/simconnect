@@ -1877,16 +1877,47 @@ func trimPathEnd(pts []airport.LatLon, m float64) []airport.LatLon {
 func (c *TaxiController) startLineUp() {
 	prof := c.profile()
 	pose := c.mover.Pose()
-	nose := NoseGear(pose.Position, pose.Heading, prof)
-	thr, hdg := c.end.Threshold, c.end.Heading
-	// Onto the runway along the entry taxiway's own geometry (entries are
-	// often angled, not 90°), then aligned down the centreline.
-	pts := []airport.LatLon{nose}
+	if c.crept {
+		// Past its holding point already, on the line-up's own path
+		// (Creep): on along it from where it stands.
+		c.lineUpFromCreep()
+		return
+	}
 	if c.Backtracks() {
 		if c.startBacktrack(pose, prof) {
 			return
 		}
 	}
+	alignKts := LineUpSpeedKts
+	if c.takeoffCleared {
+		alignKts = LineUpRollingKts
+	}
+	path, err := c.lineUpPath(pose, prof, alignKts)
+	if err != nil {
+		c.fail(err)
+		return
+	}
+	c.mover = NewGroundMoverFrom(path, moverGear(prof, c.req.Model), pose.Heading, pose.GroundSpeedKts) // rolling on, or from a stop
+	if !c.takeoffCleared {
+		c.mover.HoldAt(c.alignDist)
+	}
+	c.lastStep = c.now()
+	c.ignoreRunway = c.runway.Index // the phase lights cover the runway now
+	c.last.HoldingShortOf = ""
+	c.setInjectedLights(lightsLineUp, "lights line-up (strobes)")
+	c.setState(TaxiLiningUp, nil)
+}
+
+// lineUpPath is the path startLineUp drives onto the runway from pose: from
+// the nose gear to the centreline abeam the hold-short, aligned
+// LineUpAlignMeters down the runway and on to its end, at alignKts over
+// the alignment; c.alignDist is set to where it is aligned.
+func (c *TaxiController) lineUpPath(pose GroundPose, prof MotionProfile, alignKts float64) (*GroundPath, error) {
+	nose := NoseGear(pose.Position, pose.Heading, prof)
+	thr, hdg := c.end.Threshold, c.end.Heading
+	// Onto the runway along the entry taxiway's own geometry (entries are
+	// often angled, not 90°), then aligned down the centreline.
+	pts := []airport.LatLon{nose}
 	entry := c.entryPath()
 	pts = append(pts, entry...)
 	onRunway := nose
@@ -1906,8 +1937,7 @@ func (c *TaxiController) startLineUp() {
 	pts = append(pts, align, far)
 	path, err := NewGroundPath(pts, prof)
 	if err != nil {
-		c.fail(err)
-		return
+		return nil, err
 	}
 	// Taxi speed through the entry, LineUpSpeedKts over the alignment; a
 	// rolling take-off (cleared already) aligns briskly and rolls on.
@@ -1917,20 +1947,8 @@ func (c *TaxiController) startLineUp() {
 	// (live at EDDM: lined up 3.5° off, the heading snapped as the roll
 	// began).
 	c.alignDist = alignedFrom(path, moverGear(prof, c.req.Model), pose.Heading, hdg, c.alignDist)
-	alignKts := LineUpSpeedKts
-	if c.takeoffCleared {
-		alignKts = LineUpRollingKts
-	}
 	path.LimitRange(c.alignDist-LineUpAlignMeters, path.Length(), alignKts, prof.Decel)
-	c.mover = NewGroundMoverFrom(path, moverGear(prof, c.req.Model), pose.Heading, pose.GroundSpeedKts) // rolling on, or from a stop
-	if !c.takeoffCleared {
-		c.mover.HoldAt(c.alignDist)
-	}
-	c.lastStep = c.now()
-	c.ignoreRunway = c.runway.Index // the phase lights cover the runway now
-	c.last.HoldingShortOf = ""
-	c.setInjectedLights(lightsLineUp, "lights line-up (strobes)")
-	c.setState(TaxiLiningUp, nil)
+	return path, nil
 }
 
 // lineUpAlignedDeg: a lined-up aircraft faces within this of the runway.

@@ -77,6 +77,19 @@ A [systems profile](systems.md) can change what a field reads, with the value ke
 
 Only the first var, the unit and the scale are used. Combine, TrueAt and AtLeast are not. The systems `Reader` and its `State` skip `"inst."` values. The default profile has none, so stock aircraft read the standard SimVars. Pass the profile in `Options.Profile` or `SetProfile`.
 
+## Checked live
+
+A read-only probe on the stock C172 G1000 (parked cold, 2026-12-31) accepted every SimVar of the four groups with no exception, and the change-only groups (Nav, Engine) did not resend on `SIMULATION TIME` alone. `Every` counts simulator frames: at about 120 frames a second, Attitude's default of every 2nd frame is about 60 a second, so set `Every` for the rate you want.
+
+Still to check in a powered flight:
+
+- The signs of ATTITUDE INDICATOR PITCH/BANK DEGREES (a cold vacuum gyro reads tumbled values).
+- TURN COORDINATOR BALL's range (36 read on level ground).
+- INDICATED ALTITUDE against PLANE ALTITUDE (1811 ft read beside about 912 ft).
+- SUCTION PRESSURE with the engine running (a denormal near 0 read with it off).
+
+ELECTRICAL MAIN BUS VOLTAGE reads 0 V on the C172; its systems profile points `inst.busVolts` at ELECTRICAL BUS VOLTAGE:1.
+
 ## See also
 
 - [Aircraft Systems Profiles](systems.md): the profiles and local override files.

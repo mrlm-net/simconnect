@@ -1779,6 +1779,10 @@ type Radio struct {
 	blocking *RadioBlocking
 	blockRng *rand.Rand
 	last     map[string]Transmission
+	// slips: the readback errors reported as violations (radio_slips.go),
+	// nil none; slipN: by call sign, its clearances read back since.
+	slips *RadioSlips
+	slipN map[string]int
 }
 
 // NewRadio creates a radio.

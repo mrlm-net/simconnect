@@ -273,6 +273,15 @@ func (r *Radio) readBack(airport string, t Transmission, busy bool) {
 		return
 	}
 	rb.Airport, rb.Frequency = t.Airport, t.Frequency
+	// A readback error as a violation (radio_slips.go), reported: one slip
+	// an exchange, so no variety on top.
+	r.mu.Lock()
+	kind, slipped, slipHeard := r.slipOf(t, rb)
+	r.mu.Unlock()
+	if kind != "" {
+		r.sayReadbackSlip(airport, kind, t, rb, slipped, slipHeard, func() time.Time { return r.ClearAt(t.Airport, t.Frequency) })
+		return
+	}
 	v := r.opts.Variety
 	if r.rng == nil || v == nil {
 		r.Transmit(airport, rb)
