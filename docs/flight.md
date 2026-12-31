@@ -106,6 +106,49 @@ A frame's sample is interpolated (`At`), so the replay is as smooth as the sim's
 
 They come from the samples alone; a milestone the recording does not show is left out, such as the pushback of a flight recorded from the air.
 
+## Live flight phase
+
+`NewPhaseTracker(cfg, runways)` reads the live phase of an aircraft (the user's) from its samples, one by one: feed `Update(sample)` from a Recorder's `Listen` or `OnSample` (or a replayed Track). It returns the phase and whether it changed at this sample; `Listen(f)` hears each `PhaseChange` (From, To, the sample). `Phase()` is the current phase, `Base()` the last one that is not a turn (the climb or approach a turn is flown in), `Where()` the runway it is on, the end it is aligned with, the end it is on final to and the nearest threshold.
+
+| Phase | When |
+|---|---|
+| `parked` | stopped (under 1 kt) off the runways, with the parking brake set or for 30 s (also stopped at a run-up with the parking brake set) |
+| `taxi` | on the ground otherwise: moving, briefly stopped, on a runway not aligned, rolling out after the landing roll |
+| `lineup` | on a runway, within 10° of one end's heading, at most 10 kt (runways given only) |
+| `takeoffRoll` | on the ground from 30 kt, or on a runway aligned with a throttle at 70 % or more; a touch-and-go from the landing roll |
+| `climb`, `cruise`, `descent` | airborne by the vertical speed: ±300 fpm, held down to a third of it; right after lift-off `climb` |
+| `turnLeft`, `turnRight` | airborne, banked 10° or more (held down to 5°) |
+| `approach` | descending below 3000 ft above the ground (with runways: within 10 NM of a threshold); held through level-offs |
+| `final` | with runways: within 5 NM before a landing threshold, below 2000 ft, heading within 15° of the end's, inside 6° of the extended centreline (at least 150 m), descending 150 fpm or more (held until a climb); without runways: descending below 700 ft after the approach or a descent |
+| `landingRoll` | on the ground after the air, from 20 kt (and on the runway) |
+| `goAround` | from the approach or the final, climbing 300 fpm or more with a throttle at 75 % or more (the climb alone when the sample has no engines), until 1000 ft above where it began or it stops climbing, then `climb` |
+
+A new phase is reported once it held for 2 s of sample time (turns 3 s, the ground to the air and back 1 s, so a short bounce is no new phase), and the vertical speed and the bank are smoothed over about 1 s first, so noisy samples do not make it flicker. The first sample sets the phase at once; `Reset` starts over. Runways are optional (`SetRunways` changes them, e.g. to the destination's): without them there is no line-up and the final is judged by height. Every threshold is in `PhaseConfig` (a zero field takes `DefaultPhaseConfig`'s) and every default is an estimate, not from a read source.
+
+```go
+tr := flight.NewPhaseTracker(flight.PhaseConfig{}, layout.Runways)
+rec.Listen(func(obj uint32, s flight.Sample) {
+	if p, changed := tr.Update(s); changed {
+		fmt.Println("now", p, tr.Where().FinalEnd)
+	}
+})
+```
+
+### Phases and checklists
+
+`Phase.PilotName()` is the phase as `pkg/pilot` names its phases, the names `pkg/checklist`'s `Set.Due` takes as a phase: `parked`, `taxi`, `lineup` → `ground`; `takeoffRoll` → `roll`; `climb`, `cruise`, `descent`, `approach` as they are; `final`, `landingRoll` → `landing`; `goAround` → `go-around`; a turn "" (use `Base()`). The shipped lists' stages are the caller's to name; from the phase changes:
+
+| Change | `Set.Due` stage or phase |
+|---|---|
+| first `parked` | `before-start` |
+| `parked` → `taxi` | `after-start` (engines running), `taxi` |
+| `taxi` → `lineup` | `before-takeoff` (better at the hold, before it) |
+| into `climb` | phase `climb` |
+| into `approach` | phase `approach` (the C172's `before-landing`), `before-landing` |
+| into `final` | phase `landing`, stage `landing` |
+| `landingRoll` → `taxi` | `after-landing` |
+| `taxi` → `parked` after a landing | `parking`, `shutdown` |
+
 ## Judging a flight
 
 `Assess(track, AssessOptions)` judges a recorded flight against common airline practice and returns an `Assessment`. It holds the flight's key figures (`Profile`), the findings in time order, each with what happened and what to do, and a `Score` to rank flights by: 100, less 5 for each minor finding and 15 for each major one. `AssessOptions.Leniency` (0..1) waives that share of each deduction for gentler scoring at easier levels (`vfr.Assists.ScoreLeniency`); the findings stay the same.
@@ -133,6 +176,34 @@ fmt.Println(a.Score, a.Profile.TouchdownFpm)
 for _, f := range a.Findings {
     fmt.Println(f.Phase, f.Severity, f.Text)
 }
+```
+
+### Light aircraft
+
+`AssessOptions.Class` picks the limits by the aircraft's class (`systems.ClassGA`, `ClassAirliner`, `ClassHelicopter`, as `systems.State.Class`): `StandardsFor(class)`, `GAStandards` for `ga`, `AirlineStandards` (the table above) for any other class and for none. `AssessOptions.Standards` overrides the preset value by value: a non-zero field replaces the preset's, a `Skip…` set to true leaves that check out too. `AssessOptions.VSpeeds` (`systems.Profile.VSpeeds`) gives the type's approach band: with it, the stable speed at the gate is that band (flaps up, landing flaps, or the widest of both between), not Vapp −5/+10.
+
+For class `ga`:
+
+| Check | Light aircraft | Source |
+|---|---|---|
+| tail strike, rotation rate | not judged | the airliner's concern; the C172 lifts the nose at 55 KIAS |
+| gear up at the gate, gear late at 1000 ft | not judged (fixed gear) | |
+| landing flaps at the gate | not judged | C172 Information Manual, section 4, Normal Landing: flaps "as desired" |
+| 250 kt below 10,000 ft | not judged | |
+| stabilised approach gate | 300 ft above the ground, finding `unstable-300` | estimate (VFR gates are 300–500 ft) |
+| stable speed | the type's band (C172 65–75 KIAS flaps up, 60–70 flaps full), else Vapp −5/+10 | C172 Information Manual, section 4, Airspeeds for Normal Operation; the fallback an estimate |
+| stable sink | 800 fpm at most | estimate (a 3° path at 70 kt is about 370 fpm) |
+| bank | over 30° minor, over 45° major | estimate for the circuit; the manual's normal category limit is 60° (section 2) |
+| taxi, bank below 100 ft, touchdown, lights | as the airline's | |
+
+The estimates have no read source behind them; override them with `Standards`. Leniency applies as for any class.
+
+```go
+a := flight.Assess(track, flight.AssessOptions{
+    Class:     systems.ClassGA,
+    VSpeeds:   profile.VSpeeds,
+    Standards: flight.Standards{GateFt: 500},
+})
 ```
 
 ## Scenes: the traffic around a flight

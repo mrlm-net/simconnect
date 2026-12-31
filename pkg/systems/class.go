@@ -3,14 +3,6 @@
 
 package systems
 
-// The aircraft's class (State.Class): an airliner (business jets
-// included), a light aircraft, a helicopter; "" not known.
-const (
-	ClassAirliner   = "airliner"
-	ClassGA         = "ga"
-	ClassHelicopter = "helicopter"
-)
-
 // Where the take-off data is entered (State.TakeoffComputer): the
 // Airbus MCDU, the Boeing FMC; "" none (light aircraft).
 const (

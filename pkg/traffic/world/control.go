@@ -925,6 +925,9 @@ type controlCenter struct {
 	// layout gives a loaded airport's layout (the cache), for where on the
 	// airfield other traffic is (TrafficPicture, #623).
 	layout func(icao string) (*airport.Layout, bool)
+	// loaded: the airports loaded (the cache), for the user aircraft's
+	// violations (violations_player.go).
+	loaded func() []string
 	scan   []Traffic
 	// scanNow: the same for the camera (spots.go).
 	scanNow atomic.Pointer[scanned]
@@ -1007,6 +1010,9 @@ func newControlCenter(client engine.Client, k *core) *controlCenter {
 	// blocked transmissions on the radio (none while off).
 	k.realism().clock.Store(cc.clock)
 	cc.realismRadio()
+	// The readback slips of the violations (violationops.go), none while
+	// off.
+	cc.violationsRadio()
 	return cc
 }
 
@@ -1890,24 +1896,32 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 			if it.vfrPoint != nil {
 				pos = "over " + it.vfrPoint.Name
 			}
-			it.say(it.initial(traffic.VFRForLanding(station, r.Tail, typeSaid(traffic.ProfileFor(model).Type), pos, level, info)))
-			qnh, _ := cc.qnh()
-			it.joinPending.Store(true)
-			it.call(traffic.PosTower, prioApproach, func() {
-				defer it.joinPending.Store(false)
-				if it.circuitJoin == traffic.LegFinal {
-					it.say(traffic.StraightIn(r.Tail, r.Runway, cc.windSaid(g.Layout.ICAO), qnh))
-					return
-				}
-				where := string(it.circuit.Side) + " downwind"
-				switch it.circuitJoin {
-				case traffic.LegBase:
-					where = string(it.circuit.Side) + " base" // from the approach side (#567)
-				case traffic.LegOverhead:
-					where = "overhead" // the standard overhead join (#567)
-				}
-				it.say(traffic.JoinCircuit(r.Tail, where, r.Runway, cc.windSaid(g.Layout.ICAO), qnh, ""))
-			})
+			first := func() {
+				it.say(it.initial(traffic.VFRForLanding(station, r.Tail, typeSaid(traffic.ProfileFor(model).Type), pos, level, info)))
+				qnh, _ := cc.qnh()
+				it.joinPending.Store(true)
+				it.call(traffic.PosTower, prioApproach, func() {
+					defer it.joinPending.Store(false)
+					if it.circuitJoin == traffic.LegFinal {
+						it.say(traffic.StraightIn(r.Tail, r.Runway, cc.windSaid(g.Layout.ICAO), qnh))
+						return
+					}
+					where := string(it.circuit.Side) + " downwind"
+					switch it.circuitJoin {
+					case traffic.LegBase:
+						where = string(it.circuit.Side) + " base" // from the approach side (#567)
+					case traffic.LegOverhead:
+						where = "overhead" // the standard overhead join (#567)
+					}
+					it.say(traffic.JoinCircuit(r.Tail, where, r.Runway, cc.windSaid(g.Layout.ICAO), qnh, ""))
+				})
+			}
+			// Into the zone without a call at its chance of an
+			// infringement (violations_ai.go): the call once the tower has
+			// seen it there.
+			if !cc.holdCall(it, first) {
+				first()
+			}
 		} else {
 			// The first call to approach with its level, then the STAR.
 			station, _ := cc.stationOf(g.Layout.ICAO, traffic.PosApproach)

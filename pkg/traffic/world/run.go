@@ -490,6 +490,7 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 	}
 	cc.graph = st.cache.Graph
 	cc.layout = st.cache.Layout
+	cc.loaded = st.cache.ICAOs
 	cc.pads = st.pads.forAirport
 	cc.localStations = st.stations.forAirport
 	cc.weather = func() *nav.Weather {
@@ -617,6 +618,9 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 				safe("runways", func() { cc.checkRunways(now) }) // a new runway in use re-plans the traffic (#456)
 				safe("staffed", func() { cc.checkStaffed(now) }) // the player's aircraft on staffed stations (#1096)
 				safe("stop bars", cc.crewStopBars)               // crews at a lit stop bar (#1765)
+				// The AI's errors and the user aircraft's violations
+				// (violationops.go).
+				safe("violations", func() { cc.violationsTick(now, sched.airports()) })
 				safe("schedule", func() { sched.tick(now) })
 				safe("sequences", func() { seqs.tick(now) })
 				air := cc.world.Aircraft()
@@ -1443,6 +1447,7 @@ func (w *World) Register(mux *http.ServeMux) {
 	registerFlowOps(mux, w)        // flow operations: slots and start-up delays (flowops.go)
 	registerGroundOps(mux, w)      // ground disruptions: inspections, debris, birds (groundops.go)
 	registerRealismOps(mux, w)     // realism extras: noise runways, blocked transmissions, longer runways (realismops.go)
+	registerViolationOps(mux, w)   // the AI's errors and the user aircraft's violations (violationops.go)
 	registerCorridor(mux, st)
 
 	mux.HandleFunc("GET /api/geojson", func(w http.ResponseWriter, r *http.Request) {

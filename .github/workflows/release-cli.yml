@@ -33,7 +33,8 @@ jobs:
         run: |
           VERSION="${{ github.event.release.tag_name }}"
           ZIP="simvar-cli-${VERSION}-windows-amd64.zip"
-          zip "$ZIP" simvar-cli.exe README.md
+          cp ../../LICENSE LICENSE
+          zip "$ZIP" simvar-cli.exe README.md LICENSE
           echo "ZIP=$ZIP" >> "$GITHUB_ENV"
 
       - name: Upload to release

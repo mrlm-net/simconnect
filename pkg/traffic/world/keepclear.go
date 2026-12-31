@@ -493,10 +493,15 @@ func (cc *controlCenter) snapshotItems() []*controlled {
 // the climb waypoints still ended there (live, EZY516 level at FL100).
 func (it *controlled) climbOn() {
 	it.mu.Lock()
-	ft := it.radarFt
+	ft, said := it.radarFt, it.radarSaid
 	it.mu.Unlock()
 	if ft <= 0 {
 		ft = departureClimbFt
+	}
+	// A level bust at its chance (violations_ai.go): on past ft, seen and
+	// levelled back.
+	if said != "" {
+		ft += it.cc.bustFor(it, ft, said, false)
 	}
 	_ = it.climbOnTo(ft) // logged there
 }

@@ -382,8 +382,13 @@ type TaxiController struct {
 	takeoffHeld     bool // AbortTakeoff before the roll: wait for ClearForTakeoff, gates or not
 	holdingCrossing bool
 	alignDist       float64
-	entryBy         uint32 // holding short, the one in its way on (entryTraffic)
-	takeoff         *TakeoffMover
+	// crept: past its holding point without a clearance, stopped on the
+	// line-up's path (Creep, an incursion); creepAlign that path's
+	// alignment distance.
+	crept      bool
+	creepAlign float64
+	entryBy    uint32 // holding short, the one in its way on (entryTraffic)
+	takeoff    *TakeoffMover
 	// toConfig is the take-off configuration chosen for the runway
 	// (chooseTakeoff, #1566), toProfile the take-off flown in it; nil, zero
 	// before.

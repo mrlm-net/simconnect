@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/mrlm-net/simconnect/pkg/calc"
+	"github.com/mrlm-net/simconnect/pkg/systems"
 )
 
 // Judging a recorded flight: its profile (the figures pilots look at) and
@@ -91,6 +92,17 @@ type AssessOptions struct {
 	// deductions, as before; 0.5 half (gentler scoring at easier levels,
 	// vfr.Assists.ScoreLeniency). The findings stay the same.
 	Leniency float64
+	// Class is the aircraft's class (systems.ClassAirliner, ClassGA,
+	// ClassHelicopter): its preset of Standards (StandardsFor); "" the
+	// airline's, as before.
+	Class string
+	// Standards override the class's preset value by value (zero keeps
+	// the preset's).
+	Standards Standards
+	// VSpeeds are the type's speeds (systems.Profile.VSpeeds), nil none:
+	// given with an approach band, that band is the stable speed at the
+	// gate in place of Vapp −/+ the tolerances.
+	VSpeeds *systems.VSpeeds
 }
 
 // Limits Assess judges by (common airline practice).
@@ -127,6 +139,8 @@ func Assess(t *Track, o AssessOptions) Assessment {
 	if tail == 0 {
 		tail = assessDefaultTailPith
 	}
+	std := StandardsFor(o.Class).With(o.Standards)
+	ga := o.Class == systems.ClassGA
 	add := func(phase, code, sev string, s Sample, v float64, format string, args ...any) {
 		a.Findings = append(a.Findings, Finding{Phase: phase, Code: code, Severity: sev, T: s.T, Value: math.Round(v*10) / 10, Text: fmt.Sprintf(format, args...)})
 	}
@@ -167,8 +181,8 @@ func Assess(t *Track, o AssessOptions) Assessment {
 		}
 	}
 	p.MaxTaxiKts = math.Round(p.MaxTaxiKts*10) / 10
-	if fastest >= 0 && p.MaxTaxiKts > assessTaxiKts {
-		add("taxi", "taxi-fast", Minor, ss[fastest], p.MaxTaxiKts, "Taxied at up to %.0f kt: keep to %.0f kt or less, and about 10 kt in turns.", p.MaxTaxiKts, assessTaxiKts)
+	if fastest >= 0 && p.MaxTaxiKts > std.TaxiKts {
+		add("taxi", "taxi-fast", Minor, ss[fastest], p.MaxTaxiKts, "Taxied at up to %.0f kt: keep to %.0f kt or less, and about 10 kt in turns.", p.MaxTaxiKts, std.TaxiKts)
 	}
 	// Engines running without the beacon.
 	for _, s := range ss {
@@ -187,7 +201,7 @@ func Assess(t *Track, o AssessOptions) Assessment {
 		if s.Lights&LightLanding == 0 {
 			add("takeoff", "landing-lights-off", Minor, s, 0, "Took off without the landing lights: on for the take-off, off above 10,000 ft.")
 		}
-		if s.Pitch > tail {
+		if !std.SkipTailstrike && s.Pitch > tail {
 			add("takeoff", "tailstrike-risk", Major, s, s.Pitch, "Lifted off at %.1f° of pitch: past %.0f° the tail can strike. Rotate smoothly to about 7–8° and let it fly off.", s.Pitch, tail)
 		}
 		// The rotation: from where the nose left the roll's pitch (as
@@ -212,7 +226,7 @@ func Assess(t *Track, o AssessOptions) Assessment {
 			}
 		}
 		p.MaxPitchRate = math.Round(p.MaxPitchRate*10) / 10
-		if p.MaxPitchRate > assessRotateRate {
+		if !std.SkipRotateRate && p.MaxPitchRate > std.RotateRate {
 			add("takeoff", "fast-rotation", Minor, s, p.MaxPitchRate, "Rotated at %.1f°/s: about 3°/s keeps the tail clear.", p.MaxPitchRate)
 		}
 	}
@@ -227,19 +241,23 @@ func Assess(t *Track, o AssessOptions) Assessment {
 		p.MaxAltFt = math.Max(p.MaxAltFt, s.AltFt)
 		bank := math.Abs(s.Bank)
 		p.MaxBank = math.Max(p.MaxBank, bank)
-		if bank > assessBank && !bankSeen {
+		if bank > std.BankDeg && !bankSeen {
 			bankSeen = true
 			sev := Minor
-			if bank > assessBank+5 {
+			if bank > std.BankMajorDeg {
 				sev = Major
 			}
-			add(phaseOf(i, lift, touch), "steep-bank", sev, s, bank, "Banked %.0f°: keep within %.0f° (25° is the norm).", bank, assessBank)
+			if ga {
+				add(phaseOf(i, lift, touch), "steep-bank", sev, s, bank, "Banked %.0f°: keep within %.0f° in the circuit.", bank, std.BankDeg)
+			} else {
+				add(phaseOf(i, lift, touch), "steep-bank", sev, s, bank, "Banked %.0f°: keep within %.0f° (25° is the norm).", bank, std.BankDeg)
+			}
 		}
-		if h < 100 && bank > assessBankLow && !bankLowSeen {
+		if h < 100 && bank > std.BankLowDeg && !bankLowSeen {
 			bankLowSeen = true
 			add(phaseOf(i, lift, touch), "bank-near-ground", Major, s, bank, "Banked %.0f° below 100 ft: wings level near the ground, a wingtip or engine can touch.", bank)
 		}
-		if s.AltFt < assessSpeedLimitFt-100 && s.IAS > assessSpeedLimitKts+10 && !speedSeen {
+		if !std.SkipSpeedLimit && s.AltFt < std.SpeedLimitFt-100 && s.IAS > std.SpeedLimitKts+10 && !speedSeen {
 			speedSeen = true
 			add(phaseOf(i, lift, touch), "speed-limit", Minor, s, s.IAS, "Flew %.0f kt below 10,000 ft: 250 kt at most there, unless ATC says otherwise.", s.IAS)
 		}
@@ -275,28 +293,35 @@ func Assess(t *Track, o AssessOptions) Assessment {
 		}
 		if s, ok := gate(500); ok {
 			p.Gate500Kts, p.Gate500Fpm = s.IAS, s.VS
+		}
+		if s, ok := gate(std.GateFt); ok {
 			var why []string
-			if !s.GearHandle {
+			if !std.SkipGear && !s.GearHandle {
 				why = append(why, "the gear up")
 			}
-			if s.FlapsIndex < maxFlaps {
+			if !std.SkipLandingFlaps && s.FlapsIndex < maxFlaps {
 				why = append(why, "not in the landing flaps")
 			}
-			if vapp > 0 && (s.IAS < vapp-assessStableBelowKts || s.IAS > vapp+assessStableAboveKts) {
+			if lo, hi, band := approachBand(o.VSpeeds, s.FlapsIndex, maxFlaps); band {
+				if s.IAS < lo || s.IAS > hi {
+					why = append(why, fmt.Sprintf("%.0f kt against %.0f–%.0f", s.IAS, lo, hi))
+				}
+			} else if vapp > 0 && (s.IAS < vapp-std.StableBelowKts || s.IAS > vapp+std.StableAboveKts) {
 				why = append(why, fmt.Sprintf("%.0f kt against %.0f", s.IAS, vapp))
 			}
-			if -s.VS > assessStableSinkFpm {
+			if -s.VS > std.StableSinkFpm {
 				why = append(why, fmt.Sprintf("sinking %.0f fpm", -s.VS))
 			}
 			if len(why) > 0 {
-				add("approach", "unstable-500", Major, s, -s.VS, "Not stable at 500 ft (%s) and landed: an unstable approach at 500 ft is a go-around.", joinAnd(why))
+				ft := math.Round(std.GateFt)
+				add("approach", fmt.Sprintf("unstable-%.0f", ft), Major, s, -s.VS, "Not stable at %.0f ft (%s) and landed: an unstable approach at %.0f ft is a go-around.", ft, joinAnd(why), ft)
 			}
 		}
 		if cl, ok := checklistDone(o.Checklists, "landing"); ok {
 			if s, at := gate(1000); at && (!cl.Done || cl.T > s.T) {
 				add("approach", "landing-checklist-late", Minor, s, agl(s), "The landing checklist was not done by 1000 ft: have it done, the gear down and the landing flaps set by then.")
 			}
-		} else if s, ok := gate(1000); ok && !s.GearHandle {
+		} else if s, ok := gate(1000); ok && !std.SkipGear && !s.GearHandle {
 			add("approach", "gear-late", Minor, s, agl(s), "The gear was still up at 1000 ft: have it down and the landing checklist done by then.")
 		}
 
@@ -314,7 +339,7 @@ func Assess(t *Track, o AssessOptions) Assessment {
 		}
 		if s.Pitch < 0 {
 			add("landing", "nose-first", Major, s, s.Pitch, "Touched down at %.1f° of pitch, nose gear first: flare to about 3–5° nose up.", s.Pitch)
-		} else if s.Pitch > tail {
+		} else if !std.SkipTailstrike && s.Pitch > tail {
 			add("landing", "tailstrike-risk", Major, s, s.Pitch, "Touched down at %.1f° of pitch: past %.0f° the tail can strike. Hold the flare attitude, do not keep pulling.", s.Pitch, tail)
 		}
 		if b := math.Abs(s.Bank); b > assessTouchBank {

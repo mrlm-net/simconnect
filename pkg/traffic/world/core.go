@@ -95,6 +95,9 @@ type core struct {
 	// realismX: the realism extras (realismops.go), made once.
 	realismX    *realismOps
 	realismOnce sync.Once
+	// violX: the violations (violationops.go), made once.
+	violX    *violationOps
+	violOnce sync.Once
 	// vehicleSw: the ground vehicles by kind on or off (vehicles.go).
 	vehicleSw    *vehicleSwitches
 	vehiclesOnce sync.Once
