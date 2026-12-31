@@ -97,10 +97,11 @@ func TestOppositeTurnSide(t *testing.T) {
 }
 
 // TestOppositePassedAway: an airborne departure off 09 climbing out east
-// 2.7 NM past where an arrival to 27 appears 3 NM out (TFFJ, WIA412 past
+// 3.5 NM past where an arrival to 27 appears 3 NM out (TFFJ, WIA412 past
 // the 28 final) is inside the minimum and the buffer but drawing away:
 // passed, it no longer holds the arrival back. Short of that point, still
-// to meet it head-on, or past it but turning back, it does.
+// to meet it head-on, past it but turning back, or past it but not yet
+// the minimum from it (2.7 NM), it does.
 func TestOppositePassedAway(t *testing.T) {
 	_, _, e27 := oppositeRunway()
 	at := func(nm float64) airport.LatLon {
@@ -116,12 +117,15 @@ func TestOppositePassedAway(t *testing.T) {
 		}
 		return p
 	}
-	past := out(5.7)
+	past := out(6.5)
 	if c := traffic.ClosestApproachNM(past, 0, 1, in, 1); c >= need {
 		t.Fatalf("past: closest %.1f NM, the case wants it inside %.0f", c, need)
 	}
 	if !passedAway(past, in) {
-		t.Errorf("2.7 NM past the arrival's start, climbing away: not passed")
+		t.Errorf("3.5 NM past the arrival's start, climbing away: not passed")
+	}
+	if passedAway(out(5.7), in) {
+		t.Errorf("2.7 NM past the arrival's start, under the minimum from it: passed")
 	}
 	if passedAway(out(1), in) {
 		t.Errorf("2 NM short of the arrival's start, head-on: passed")

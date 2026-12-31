@@ -260,7 +260,9 @@ func tffjRun(t *testing.T, data string, run tfRun) {
 	// not given without traffic or a reason; lineUpOpp: free to line up on
 	// 10 with ours on the 28 final inside traffic.OppositeArrivalNM;
 	// staleBlock: an arrival held back by a departure that has passed its
-	// way in, climbing away.
+	// way in, climbing away, and is traffic.OppositeSeparationNM beyond
+	// where the arrival appears (3 NM out on the 28 final): closer, the
+	// minimum still holds it back.
 	var badAnswer, lineUpOpp, staleBlock []string
 	_, e28, _ := l.RunwayEnd("28")
 	ask := func(ph world.PlayerPhase) (world.RunwayAnswer, string) {
@@ -309,7 +311,7 @@ func tffjRun(t *testing.T, data string, run tfRun) {
 		if err != nil && strings.Contains(err.Error(), "422") {
 			if strings.Contains(err.Error(), depTail+" departing off the other end") {
 				for _, ob := range h.Sim.Objects() {
-					if ob.ATCID == depTail && !ob.OnGround && alongOf(airport.LatLon{Lat: ob.Lat, Lon: ob.Lon}) > rwy.Length+3*1852 && math.Abs(math.Remainder(ob.Heading-H, 360)) < 90 {
+					if ob.ATCID == depTail && !ob.OnGround && alongOf(airport.LatLon{Lat: ob.Lat, Lon: ob.Lon}) > rwy.Length+(3+traffic.OppositeSeparationNM)*1852 && math.Abs(math.Remainder(ob.Heading-H, 360)) < 90 {
 						staleBlock = append(staleBlock, fmt.Sprintf("%s %s refused for %s %.1f NM past the far end climbing away at %.0f ft", ts(), r.Tail, depTail, (alongOf(airport.LatLon{Lat: ob.Lat, Lon: ob.Lon})-rwy.Length)/1852, ob.AltFt))
 					}
 				}

@@ -423,7 +423,10 @@ func (cc *controlCenter) releaseMeets(l *airport.Layout, arrEnd, tail string, wa
 // passedAway: an airborne departure flying out along out (from where it
 // is now) has passed an arrival appearing now at the start of in: it is
 // behind the arrival's way in, flying away from it, and at every speed
-// tried the two only draw apart from here (none closer later than now).
+// tried the two only draw apart from here (none closer later than now),
+// and it is already traffic.OppositeSeparationNM from where the arrival
+// appears: passed but closer, the arrival appeared beside it (a field
+// with no SID, the departure 2 NM beyond a 40 NM spawn: 1.0 NM apart).
 // Passed, opposite directions no longer meet: it does not hold the
 // arrival back (TFFJ: WIA412, climbing out east past the 28 final, kept
 // an arrival 3 NM out from appearing for minutes).
@@ -433,6 +436,9 @@ func passedAway(out, in []traffic.RoutePoint) bool {
 	}
 	p, s := out[0].Position, in[0].Position
 	now := calc.HaversineNM(s.Lat, s.Lon, p.Lat, p.Lon)
+	if now < traffic.OppositeSeparationNM {
+		return false
+	}
 	toDep := calc.BearingDegrees(s.Lat, s.Lon, p.Lat, p.Lon)
 	inTrack := calc.BearingDegrees(s.Lat, s.Lon, in[1].Position.Lat, in[1].Position.Lon)
 	outTrack := calc.BearingDegrees(p.Lat, p.Lon, out[1].Position.Lat, out[1].Position.Lon)
