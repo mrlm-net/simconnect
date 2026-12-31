@@ -124,6 +124,7 @@ Besides the manager's reserved range, several packages use fixed default IDs whe
 | `failures.Failures` | user aircraft failures | — | — | 0x7F00–0x7FFF = 32512–32767 (`DefaultEventBase`, one per failure event mapped; from v0.111.0, 0x7B00 before, where it overlapped `systems.Controls`) |
 | `flight.Recorder` | recorded tracks | 0x7C00 = 31744 (`DefaultRecorderBase`) | 0x7C01–0x7C3F (`RecorderIDs` 63, one per recorded object) | — |
 | `flight.UserReplay` | user aircraft replay | 0x7D00–0x7D3F = 32000–32063 (`DefaultReplayBase`, block of 64) | — | 0x7D00–0x7D3F (same block) |
+| `instruments.Feed` | instrument feed | 0x8000–0x8003 = 32768–32771 (`DefaultBase`, `IDs` 4, one per group) | 0x8000–0x8003 (same numbers) | — |
 | `flight.GhostFleet` | replayed scene aircraft | — | 0x7E00–0x7EFF = 32256–32511 (`DefaultFleetBase`, `FleetIDs` 256, cycled) | — |
 | `jetway.Helpers` | jetway helper placement | 920000000–920000001 (`HelperOptions.DefineBase`, `RequestBase` when 0) | 920000000–920000999 (`HelperOptions.RequestBase`, 1000 cycled) | — |
 | `traffic.UserPushDriver` | the user aircraft's pushback | 9600 (`DefaultUserPushBase`) | 9601 | 9602–9603 |

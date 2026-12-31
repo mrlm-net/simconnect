@@ -117,6 +117,8 @@ A profile's own table and speed check:
 
 An override wins per value: values it doesn't name stay as they were. The same applies to an override without a `match` that has the matched profile's `name`. `Merge(base, over)` is that step on its own.
 
+Values keyed `"inst."` are for [pkg/instruments](instruments.md#per-model-overrides): they may give no vars (the instrument field is absent), and the `Reader` and `State` skip them.
+
 ## The Fenix A320 family
 
 `profiles/fenix-a320.json` matches package folders starting with `fnx-aircraft`. It was measured live in MSFS 2024 at LKPR on the A319 by toggling each switch while tracing both sets of variables. The standard battery, avionics and external power values don't follow the Fenix:

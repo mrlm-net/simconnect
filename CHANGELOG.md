@@ -9,6 +9,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.233.0] - 2026-12-31
+
+### Added
+
+- `pkg/instruments`: a live feed of the user aircraft's instruments for custom cockpit panels ([Instrument Feed](docs/instruments.md)). Four groups: `Attitude` (every 2nd frame), `Altimetry` (every 4th), `Nav` and autopilot (every 10th, on change), `Engine` (every 20th, on change). `Options.Every` sets the rates in frames. Each group is one definition and one request shared by all subscribers, asked only while it has one, `PERIOD_NEVER` after the last (`Subscribe`, the cancel it returns, `Handle`, `Reset`, `SetProfile`). A `Frame` has `T`, the group's struct, `Values`, and `Has(field)` from the sim's availability vars (NAV HAS NAV/GLIDE SLOPE/DME, GPS IS ACTIVE WAY POINT, NUMBER OF ENGINES). IDs 0x8000–0x8003 (`DefaultBase`). Not checked live yet
+- `pkg/systems`: profile values keyed `"inst.<field>"` replace an instrument field's SimVar, or mark it absent when they give no vars; `"inst.<group>.<name>"` adds a model's own value (`InstrumentPrefix`, `IsInstrument`). The `Reader` and `State` skip them. Opt-in: no shipped profile has any
+
+
 ## [0.232.0] - 2026-12-30
 
 Realism extras: a noise-abatement runway at night, blocked transmissions, crews asking for a longer runway ([Realism Extras](docs/traffic-realism.md)). Opt-in (nil = as before).

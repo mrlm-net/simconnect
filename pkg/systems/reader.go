@@ -185,7 +185,9 @@ func (r *Reader) State() State {
 func resolveState(p Profile, read map[varUnit]float64) State {
 	s := State{Values: map[string]float64{}}
 	for k, v := range p.Values {
-		s.Values[k] = v.resolve(read)
+		if !IsInstrument(k) {
+			s.Values[k] = v.resolve(read)
+		}
 	}
 	on := func(k string) bool { return s.Values[k] != 0 }
 	s.Battery, s.Powered, s.Avionics, s.Volts = on(Battery), on(Powered), on(Avionics), s.Values[Volts]
