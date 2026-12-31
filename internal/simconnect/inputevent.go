@@ -5,6 +5,7 @@ package simconnect
 
 import (
 	"fmt"
+	"runtime"
 	"unsafe"
 )
 
@@ -28,11 +29,23 @@ func (sc *SimConnect) EnumerateInputEvents(requestID uint32) error {
 func (sc *SimConnect) GetInputEvent(requestID uint32, hash uint64) error {
 	procedure := sc.proc("SimConnect_GetInputEvent")
 
-	hresult, _, _ := procedure.Call(
-		sc.getConnection(),
-		uintptr(requestID),
-		uintptr(hash),
-	)
+	var hresult uintptr
+	if wordSize == 4 {
+		// 32-bit stdcall: the UINT64 takes two slots (args.go).
+		hresult, _, _ = procedure.Call(joinArgs(
+			[]uintptr{
+				sc.getConnection(),
+				uintptr(requestID),
+			},
+			uint64Words(hash),
+		)...)
+	} else {
+		hresult, _, _ = procedure.Call(
+			sc.getConnection(),
+			uintptr(requestID),
+			uintptr(hash),
+		)
+	}
 
 	if !isHRESULTSuccess(hresult) {
 		return fmt.Errorf("SimConnect_GetInputEvent failed with HRESULT: 0x%08X", uint32(hresult))
@@ -48,12 +61,28 @@ func (sc *SimConnect) GetInputEvent(requestID uint32, hash uint64) error {
 func (sc *SimConnect) SetInputEvent(hash uint64, cbUnitSize uint32, value unsafe.Pointer) error {
 	procedure := sc.proc("SimConnect_SetInputEvent")
 
-	hresult, _, _ := procedure.Call(
-		sc.getConnection(),
-		uintptr(hash),
-		uintptr(cbUnitSize),
-		uintptr(value),
-	)
+	var hresult uintptr
+	if wordSize == 4 {
+		// 32-bit stdcall: the UINT64 takes two slots (args.go).
+		hresult, _, _ = procedure.Call(joinArgs(
+			[]uintptr{
+				sc.getConnection(),
+			},
+			uint64Words(hash),
+			[]uintptr{
+				uintptr(cbUnitSize),
+				uintptr(value),
+			},
+		)...)
+		runtime.KeepAlive(value)
+	} else {
+		hresult, _, _ = procedure.Call(
+			sc.getConnection(),
+			uintptr(hash),
+			uintptr(cbUnitSize),
+			uintptr(value),
+		)
+	}
 
 	if !isHRESULTSuccess(hresult) {
 		return fmt.Errorf("SimConnect_SetInputEvent failed with HRESULT: 0x%08X", uint32(hresult))
@@ -66,10 +95,21 @@ func (sc *SimConnect) SetInputEvent(hash uint64, cbUnitSize uint32, value unsafe
 func (sc *SimConnect) SubscribeInputEvent(hash uint64) error {
 	procedure := sc.proc("SimConnect_SubscribeInputEvent")
 
-	hresult, _, _ := procedure.Call(
-		sc.getConnection(),
-		uintptr(hash),
-	)
+	var hresult uintptr
+	if wordSize == 4 {
+		// 32-bit stdcall: the UINT64 takes two slots (args.go).
+		hresult, _, _ = procedure.Call(joinArgs(
+			[]uintptr{
+				sc.getConnection(),
+			},
+			uint64Words(hash),
+		)...)
+	} else {
+		hresult, _, _ = procedure.Call(
+			sc.getConnection(),
+			uintptr(hash),
+		)
+	}
 
 	if !isHRESULTSuccess(hresult) {
 		return fmt.Errorf("SimConnect_SubscribeInputEvent failed with HRESULT: 0x%08X", uint32(hresult))
@@ -82,10 +122,21 @@ func (sc *SimConnect) SubscribeInputEvent(hash uint64) error {
 func (sc *SimConnect) UnsubscribeInputEvent(hash uint64) error {
 	procedure := sc.proc("SimConnect_UnsubscribeInputEvent")
 
-	hresult, _, _ := procedure.Call(
-		sc.getConnection(),
-		uintptr(hash),
-	)
+	var hresult uintptr
+	if wordSize == 4 {
+		// 32-bit stdcall: the UINT64 takes two slots (args.go).
+		hresult, _, _ = procedure.Call(joinArgs(
+			[]uintptr{
+				sc.getConnection(),
+			},
+			uint64Words(hash),
+		)...)
+	} else {
+		hresult, _, _ = procedure.Call(
+			sc.getConnection(),
+			uintptr(hash),
+		)
+	}
 
 	if !isHRESULTSuccess(hresult) {
 		return fmt.Errorf("SimConnect_UnsubscribeInputEvent failed with HRESULT: 0x%08X", uint32(hresult))

@@ -11,6 +11,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- 32-bit builds (FSX, FSX:SE, Prepar3D v3) pass wide arguments the way a 32-bit `SimConnect.dll` reads them: a UINT64 input-event hash or the enroute AI aircraft's flight-plan position (a double) in two stack slots, and the AI and simulated-object calls' `SIMCONNECT_DATA_INITPOSITION` by value. They were cut to 32 bits, or passed as a pointer. 64-bit builds are unchanged. CI builds, vets and tests `internal/simconnect` for 32-bit Windows.
 - A SimConnect call that the loaded `SimConnect.dll` does not have no longer panics. Older simulators' DLLs lack the newer calls: FSX and Prepar3D lack the Flow and Input Event APIs, and MSFS 2020 lacks the 2024-only calls. Such a call now returns `E_NOTIMPL`, so the public method returns its usual `failed with HRESULT: 0x80004001` error, and stderr says once which procedure is missing. `internal/simconnect.ErrUnsupported` marks the cause. The trace's `SimConnect_GetLastSentPacketID` lookup is skipped on a DLL without it
 
 ## [0.235.0] - 2026-12-31

@@ -6,6 +6,7 @@ package simconnect
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"unsafe"
 
 	"github.com/mrlm-net/simconnect/pkg/types"
@@ -37,16 +38,38 @@ func (sc *SimConnect) AICreateEnrouteATCAircraft(szContainerTitle string, szTail
 
 	procedure := sc.proc("SimConnect_AICreateEnrouteATCAircraft")
 
-	hresult, _, _ := procedure.Call(
-		sc.getConnection(), // phSimConnect - pointer to handle
-		uintptr(unsafe.Pointer(szContainerTitlePtr)),
-		uintptr(unsafe.Pointer(szTailNumberPtr)),
-		uintptr(iFlightNumber),
-		uintptr(unsafe.Pointer(szFlightPlanPathPtr)),
-		float64Arg(dFlightPlanPosition), // double, by value
-		bTouchAndGoUintptr,
-		uintptr(RequestID),
-	)
+	var hresult uintptr
+	if wordSize == 4 {
+		// 32-bit stdcall: the double takes two slots (args.go).
+		hresult, _, _ = procedure.Call(joinArgs(
+			[]uintptr{
+				sc.getConnection(), // phSimConnect - pointer to handle
+				uintptr(unsafe.Pointer(szContainerTitlePtr)),
+				uintptr(unsafe.Pointer(szTailNumberPtr)),
+				uintptr(iFlightNumber),
+				uintptr(unsafe.Pointer(szFlightPlanPathPtr)),
+			},
+			float64Words(dFlightPlanPosition),
+			[]uintptr{
+				bTouchAndGoUintptr,
+				uintptr(RequestID),
+			},
+		)...)
+		runtime.KeepAlive(szContainerTitlePtr)
+		runtime.KeepAlive(szFlightPlanPathPtr)
+		runtime.KeepAlive(szTailNumberPtr)
+	} else {
+		hresult, _, _ = procedure.Call(
+			sc.getConnection(), // phSimConnect - pointer to handle
+			uintptr(unsafe.Pointer(szContainerTitlePtr)),
+			uintptr(unsafe.Pointer(szTailNumberPtr)),
+			uintptr(iFlightNumber),
+			uintptr(unsafe.Pointer(szFlightPlanPathPtr)),
+			float64Arg(dFlightPlanPosition), // double, by value
+			bTouchAndGoUintptr,
+			uintptr(RequestID),
+		)
+	}
 
 	if !isHRESULTSuccess(hresult) {
 		return fmt.Errorf("SimConnect_AICreateEnrouteATCAircraft failed with HRESULT: 0x%08X", uint32(hresult))
@@ -69,13 +92,31 @@ func (sc *SimConnect) AICreateNonATCAircraft(szContainerTitle string, szTailNumb
 
 	procedure := sc.proc("SimConnect_AICreateNonATCAircraft")
 
-	hresult, _, _ := procedure.Call(
-		sc.getConnection(), // phSimConnect - pointer to handle
-		uintptr(unsafe.Pointer(szContainerTitlePtr)),
-		uintptr(unsafe.Pointer(szTailNumberPtr)),
-		uintptr(unsafe.Pointer(&initPos)),
-		uintptr(RequestID),
-	)
+	var hresult uintptr
+	if wordSize == 4 {
+		// 32-bit stdcall: the struct goes by value, all 14 slots (args.go).
+		hresult, _, _ = procedure.Call(joinArgs(
+			[]uintptr{
+				sc.getConnection(), // phSimConnect - pointer to handle
+				uintptr(unsafe.Pointer(szContainerTitlePtr)),
+				uintptr(unsafe.Pointer(szTailNumberPtr)),
+			},
+			initPosWords(&initPos),
+			[]uintptr{
+				uintptr(RequestID),
+			},
+		)...)
+		runtime.KeepAlive(szContainerTitlePtr)
+		runtime.KeepAlive(szTailNumberPtr)
+	} else {
+		hresult, _, _ = procedure.Call(
+			sc.getConnection(), // phSimConnect - pointer to handle
+			uintptr(unsafe.Pointer(szContainerTitlePtr)),
+			uintptr(unsafe.Pointer(szTailNumberPtr)),
+			uintptr(unsafe.Pointer(&initPos)),
+			uintptr(RequestID),
+		)
+	}
 
 	if !isHRESULTSuccess(hresult) {
 		return fmt.Errorf("SimConnect_AICreateNonATCAircraft failed with HRESULT: 0x%08X", uint32(hresult))
@@ -166,17 +207,41 @@ func (sc *SimConnect) AICreateEnrouteATCAircraftEX1(szContainerTitle string, szL
 		bTouchAndGoUintptr = 0
 	}
 	procedure := sc.proc("SimConnect_AICreateEnrouteATCAircraft_EX1")
-	hresult, _, _ := procedure.Call(
-		sc.getConnection(), // phSimConnect - pointer to handle
-		uintptr(unsafe.Pointer(szContainerTitlePtr)),
-		uintptr(unsafe.Pointer(szLiveryPtr)),
-		uintptr(unsafe.Pointer(szTailNumberPtr)),
-		uintptr(iFlightNumber),
-		uintptr(unsafe.Pointer(szFlightPlanPathPtr)),
-		float64Arg(dFlightPlanPosition), // double, by value
-		bTouchAndGoUintptr,
-		uintptr(RequestID),
-	)
+	var hresult uintptr
+	if wordSize == 4 {
+		// 32-bit stdcall: the double takes two slots (args.go).
+		hresult, _, _ = procedure.Call(joinArgs(
+			[]uintptr{
+				sc.getConnection(), // phSimConnect - pointer to handle
+				uintptr(unsafe.Pointer(szContainerTitlePtr)),
+				uintptr(unsafe.Pointer(szLiveryPtr)),
+				uintptr(unsafe.Pointer(szTailNumberPtr)),
+				uintptr(iFlightNumber),
+				uintptr(unsafe.Pointer(szFlightPlanPathPtr)),
+			},
+			float64Words(dFlightPlanPosition),
+			[]uintptr{
+				bTouchAndGoUintptr,
+				uintptr(RequestID),
+			},
+		)...)
+		runtime.KeepAlive(szContainerTitlePtr)
+		runtime.KeepAlive(szFlightPlanPathPtr)
+		runtime.KeepAlive(szLiveryPtr)
+		runtime.KeepAlive(szTailNumberPtr)
+	} else {
+		hresult, _, _ = procedure.Call(
+			sc.getConnection(), // phSimConnect - pointer to handle
+			uintptr(unsafe.Pointer(szContainerTitlePtr)),
+			uintptr(unsafe.Pointer(szLiveryPtr)),
+			uintptr(unsafe.Pointer(szTailNumberPtr)),
+			uintptr(iFlightNumber),
+			uintptr(unsafe.Pointer(szFlightPlanPathPtr)),
+			float64Arg(dFlightPlanPosition), // double, by value
+			bTouchAndGoUintptr,
+			uintptr(RequestID),
+		)
+	}
 	if !isHRESULTSuccess(hresult) {
 		return fmt.Errorf("SimConnect_AICreateEnrouteATCAircraft_EX1 failed with HRESULT: 0x%08X", uint32(hresult))
 	}
@@ -199,14 +264,34 @@ func (sc *SimConnect) AICreateNonATCAircraftEX1(szContainerTitle string, szLiver
 	}
 	procedure := sc.proc("SimConnect_AICreateNonATCAircraft_EX1")
 
-	hresult, _, _ := procedure.Call(
-		sc.getConnection(), // phSimConnect - pointer to handle
-		uintptr(unsafe.Pointer(szContainerTitlePtr)),
-		uintptr(unsafe.Pointer(szLiveryPtr)),
-		uintptr(unsafe.Pointer(szTailNumberPtr)),
-		uintptr(unsafe.Pointer(&initPos)),
-		uintptr(RequestID),
-	)
+	var hresult uintptr
+	if wordSize == 4 {
+		// 32-bit stdcall: the struct goes by value, all 14 slots (args.go).
+		hresult, _, _ = procedure.Call(joinArgs(
+			[]uintptr{
+				sc.getConnection(), // phSimConnect - pointer to handle
+				uintptr(unsafe.Pointer(szContainerTitlePtr)),
+				uintptr(unsafe.Pointer(szLiveryPtr)),
+				uintptr(unsafe.Pointer(szTailNumberPtr)),
+			},
+			initPosWords(&initPos),
+			[]uintptr{
+				uintptr(RequestID),
+			},
+		)...)
+		runtime.KeepAlive(szContainerTitlePtr)
+		runtime.KeepAlive(szLiveryPtr)
+		runtime.KeepAlive(szTailNumberPtr)
+	} else {
+		hresult, _, _ = procedure.Call(
+			sc.getConnection(), // phSimConnect - pointer to handle
+			uintptr(unsafe.Pointer(szContainerTitlePtr)),
+			uintptr(unsafe.Pointer(szLiveryPtr)),
+			uintptr(unsafe.Pointer(szTailNumberPtr)),
+			uintptr(unsafe.Pointer(&initPos)),
+			uintptr(RequestID),
+		)
+	}
 	if !isHRESULTSuccess(hresult) {
 		return fmt.Errorf("SimConnect_AICreateNonATCAircraft_EX1 failed with HRESULT: 0x%08X", uint32(hresult))
 	}

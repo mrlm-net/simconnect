@@ -5,6 +5,7 @@ package simconnect
 
 import (
 	"fmt"
+	"runtime"
 	"unsafe"
 
 	"github.com/mrlm-net/simconnect/pkg/types"
@@ -18,12 +19,28 @@ func (sc *SimConnect) AICreateSimulatedObject(szContainerTitle string, initPos t
 	}
 
 	procedure := sc.proc("SimConnect_AICreateSimulatedObject")
-	hresult, _, _ := procedure.Call(
-		sc.getConnection(), // phSimConnect - pointer to handle
-		uintptr(unsafe.Pointer(szContainerTitlePtr)),
-		uintptr(unsafe.Pointer(&initPos)),
-		uintptr(RequestID),
-	)
+	var hresult uintptr
+	if wordSize == 4 {
+		// 32-bit stdcall: the struct goes by value, all 14 slots (args.go).
+		hresult, _, _ = procedure.Call(joinArgs(
+			[]uintptr{
+				sc.getConnection(), // phSimConnect - pointer to handle
+				uintptr(unsafe.Pointer(szContainerTitlePtr)),
+			},
+			initPosWords(&initPos),
+			[]uintptr{
+				uintptr(RequestID),
+			},
+		)...)
+		runtime.KeepAlive(szContainerTitlePtr)
+	} else {
+		hresult, _, _ = procedure.Call(
+			sc.getConnection(), // phSimConnect - pointer to handle
+			uintptr(unsafe.Pointer(szContainerTitlePtr)),
+			uintptr(unsafe.Pointer(&initPos)),
+			uintptr(RequestID),
+		)
+	}
 
 	if !isHRESULTSuccess(hresult) {
 		return fmt.Errorf("SimConnect_AICreateSimulatedObject failed with HRESULT: 0x%08X", uint32(hresult))
@@ -90,13 +107,31 @@ func (sc *SimConnect) AICreateSimulatedObjectEX1(szContainerTitle string, szLive
 	}
 	procedure := sc.proc("SimConnect_AICreateSimulatedObject_EX1")
 
-	hresult, _, _ := procedure.Call(
-		sc.getConnection(), // phSimConnect - pointer to handle
-		uintptr(unsafe.Pointer(szContainerTitlePtr)),
-		uintptr(unsafe.Pointer(szLiveryPtr)),
-		uintptr(unsafe.Pointer(&initPos)),
-		uintptr(RequestID),
-	)
+	var hresult uintptr
+	if wordSize == 4 {
+		// 32-bit stdcall: the struct goes by value, all 14 slots (args.go).
+		hresult, _, _ = procedure.Call(joinArgs(
+			[]uintptr{
+				sc.getConnection(), // phSimConnect - pointer to handle
+				uintptr(unsafe.Pointer(szContainerTitlePtr)),
+				uintptr(unsafe.Pointer(szLiveryPtr)),
+			},
+			initPosWords(&initPos),
+			[]uintptr{
+				uintptr(RequestID),
+			},
+		)...)
+		runtime.KeepAlive(szContainerTitlePtr)
+		runtime.KeepAlive(szLiveryPtr)
+	} else {
+		hresult, _, _ = procedure.Call(
+			sc.getConnection(), // phSimConnect - pointer to handle
+			uintptr(unsafe.Pointer(szContainerTitlePtr)),
+			uintptr(unsafe.Pointer(szLiveryPtr)),
+			uintptr(unsafe.Pointer(&initPos)),
+			uintptr(RequestID),
+		)
+	}
 	if !isHRESULTSuccess(hresult) {
 		return fmt.Errorf("SimConnect_AICreateSimulatedObject_EX1 failed with HRESULT: 0x%08X", uint32(hresult))
 	}
