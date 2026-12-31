@@ -19,11 +19,32 @@ func IsInGameChange(old, new SimState) bool {
 }
 
 // IsInRunningGame reports whether the simulator is actively running a flight.
-// Requires SimRunning and initialized camera and substate.
+// Requires SimRunning and an initialized camera. A flight camera
+// (flightCameras: cockpit, chase, drone, six DoF and the other views of a
+// loaded flight) counts whatever its substate: MSFS 2024 reports a six DoF
+// camera set by an add-on with substate 0 (Uninitialized) during a flight.
+// Any other camera state also needs an initialized substate.
 func IsInRunningGame(state SimState) bool {
-	return state.SimRunning &&
-		state.Camera != CameraStateUninitialized &&
-		state.Substate != CameraSubstateUninitialized
+	if !state.SimRunning || state.Camera == CameraStateUninitialized {
+		return false
+	}
+	return flightCameras[state.Camera] || state.Substate != CameraSubstateUninitialized
+}
+
+// flightCameras are the camera states seen only while a flight is loaded.
+var flightCameras = map[CameraState]bool{
+	CameraStateCockpit:               true,
+	CameraStateExternalChase:         true,
+	CameraStateDrone:                 true,
+	CameraStateFixedOnPlane:          true,
+	CameraStateEnvironment:           true,
+	CameraStateSixDoF:                true,
+	CameraStateGameplay:              true,
+	CameraStateShowcase:              true,
+	CameraStateDroneAircraft:         true,
+	CameraStateDroneTopDown:          true,
+	CameraStateGround:                true,
+	CameraStateFollowTrafficAircraft: true,
 }
 
 // IsInLoadingGame reports whether the simulator is showing a loading screen.
