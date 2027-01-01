@@ -63,7 +63,7 @@ func TestUserReplay(t *testing.T) {
 	if len(f.poses) != 1 || f.poses[0].Pitch != -8 || f.poses[0].Bank != -5 || f.poses[0].Alt != 1500 || f.defs != 6 {
 		t.Fatalf("placed %+v, %d definitions", f.poses, f.defs)
 	}
-	if f.data["GEAR_SET"] != 1 || f.data["FLAPS_SET"] != 8192 || f.data["LANDING_LIGHTS_SET"] != 1 || f.data["AXIS_THROTTLE2_SET"] != 14745 {
+	if f.data["GEAR_SET"] != 1 || f.data["FLAPS_SET"] != 8192 || f.data["LANDING_LIGHTS_SET"] != 1 || f.data["AXIS_THROTTLE2_SET"] != uint32(int32(13106)) {
 		t.Errorf("first frame: %v", f.data)
 	}
 	n := len(f.sent)
@@ -167,5 +167,27 @@ func TestGhostReplayStart(t *testing.T) {
 	}
 	if r.ObjectID() != 0 || r.Stop() != nil || c.removed != 0 {
 		t.Error("removed before it had an object")
+	}
+}
+
+// TestReplayThrottleIdle: a recorded idle throttle (0 percent) is sent as
+// the bottom of AXIS_THROTTLEn_SET's range, −16383, and full as 16383; sent
+// as 0 it put the lever at 50 percent (live, C172).
+func TestReplayThrottleIdle(t *testing.T) {
+	for _, c := range []struct {
+		pct  float64
+		want int32
+	}{{0, -16383}, {100, 16383}, {50, 0}, {-5, -16383}, {120, 16383}} {
+		if got := int32(leverAxis(c.pct)); got != c.want {
+			t.Errorf("%.0f percent: %d, want %d", c.pct, got, c.want)
+		}
+	}
+	data := map[string]uint32{}
+	s := Sample{EngineCount: 1}
+	if err := applyChanges(nil, s, func(n string, d uint32) error { data[n] = d; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := int32(data["AXIS_THROTTLE1_SET"]); got != -16383 {
+		t.Errorf("idle sent as %d, want -16383", got)
 	}
 }

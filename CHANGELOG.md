@@ -9,6 +9,11 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- traffic: a departure that backtracks (no entry at the threshold) is cleared for take-off only once lined up at the end of its backtrack, after "enter runway 26 and backtrack, line up and wait"; it was cleared at its holding point when the take-off came with the arrival ahead landed (live, LOWI 26, AUA907); its crew reads the backtrack back
+- flight: `UserReplay` sends a recorded throttle as `AXIS_THROTTLEn_SET` data across that event's whole range, −16383 (idle) … 16383 (full); it sent 0…16383, so a recorded idle put the lever at 50 percent (live, C172)
+
 ## [0.236.0] - 2026-12-31
 
 Opposite directions at a one-runway field beside the player (offline TFFJ, St Barthélemy: Winair DHC-6 traffic and a player C172 in a westerly).

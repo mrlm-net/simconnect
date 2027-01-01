@@ -139,6 +139,13 @@ const replayLeverPct = 0.5
 // axis is percent (−100…100 or 0…100) as an axis event's data.
 func axis(pct float64) uint32 { return uint32(int32(math.Round(pct * 163.83))) }
 
+// leverAxis is a 0…100 percent lever as AXIS_THROTTLEn_SET data, whose
+// range is −16383 (idle) … 16383 (full): 0 percent sent as 0 put the
+// lever at 50 percent (live, C172, 2026-12-31).
+func leverAxis(pct float64) uint32 {
+	return uint32(int32(math.Round(min(max(pct, 0), 100)*327.66 - 16383)))
+}
+
 func b2u(b bool) uint32 {
 	if b {
 		return 1
@@ -178,7 +185,7 @@ func applyChanges(last *Sample, s Sample, send func(string, uint32) error) error
 		evs = append(evs, ev{l.event, b2u(on), last == nil || (prev.Lights&l.bit != 0) != on})
 	}
 	for i := range min(max(s.EngineCount, 1), Engines) {
-		evs = append(evs, ev{fmt.Sprintf("AXIS_THROTTLE%d_SET", i+1), axis(s.Throttle[i]), moved(prev.Throttle[i], s.Throttle[i])})
+		evs = append(evs, ev{fmt.Sprintf("AXIS_THROTTLE%d_SET", i+1), leverAxis(s.Throttle[i]), moved(prev.Throttle[i], s.Throttle[i])})
 	}
 	for _, e := range evs {
 		if !e.do {
