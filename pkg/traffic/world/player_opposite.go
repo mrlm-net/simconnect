@@ -162,6 +162,182 @@ func (cc *controlCenter) playerOppositeBlocked(g *airport.Graph, arrEnd string, 
 	return nil
 }
 
+// A break-off for the user aircraft (TFFJ: WIA527 on the 28 final 8 or 12
+// NM out as the player appeared 10 NM out on the 10 final; landing first,
+// or going around at the runway the player was on, it came within 1.9 NM
+// and 0.0 NM of it and the conflict watch fired). One of ours on its
+// injected final to the other end that would land with the user aircraft
+// inside the opposite-direction minimum (and the buffer) of the runway
+// breaks off: one turn away off the final and back on it
+// (ArrivalController.DogLegOnFinalBack, back on it playerBreakOffBackNM
+// out at the latest), sized to land after the user aircraft as the gap
+// says (playerOppositeGap). Planned up front: kept only when the way it
+// flies stays outside the minimum and the buffer of the user aircraft's
+// straight-in final, flown slower and faster (playerBreakOffScales), while
+// that is in the air; else dropped before it is begun, and it lands first
+// as before. Far enough out to land first clear of it, it does. Looked at
+// once an arrival.
+
+// playerBreakOffBackNM: back on the final this far out at the latest
+// (traffic.DogLegBackMinNM: an estimate).
+const playerBreakOffBackNM = traffic.DogLegBackMinNM
+
+// playerBreakOffLeft: a break-off that leaves more than this of the delay
+// it is for untaken is not flown (an estimate).
+const playerBreakOffLeft = 30 * time.Second
+
+// playerBreakOffScales: the user aircraft's speed as predicted, times
+// these (an estimate: a C172 slowing on its final, or a faster type).
+var playerBreakOffScales = []float64{0.8, 1, 1.25}
+
+// playerBreakOffStep: the prediction's step.
+const playerBreakOffStep = 5 * time.Second
+
+// playerBreakOff looks once at arrival it of sequence entry e at icao for
+// a break-off for the user aircraft coming in to the other end; true when
+// it broke off now.
+func (q *sequences) playerBreakOff(now time.Time, icao string, it *controlled, e traffic.SequenceEntry) bool {
+	it.mu.Lock()
+	rwy, pos, atc, cancelled := it.view.Runway, it.view.Position, it.atc, it.ifrCancelled
+	it.mu.Unlock()
+	if it.arr == nil || it.circuit != nil || len(it.arr.ProcedureRoute()) > 0 {
+		return false // on a STAR or in a circuit: the sequence's own ways
+	}
+	q.mu.Lock()
+	who, done := q.playerGaps[icao+" "+rwy], q.playerBreaks[e.Callsign]
+	q.mu.Unlock()
+	if who == "" || done {
+		return false
+	}
+	g, err := q.cc.graph(icao)
+	if err != nil {
+		return false
+	}
+	in, ok := q.cc.playerInbound(g, now)
+	if !ok || !sameRunwayOther(g.Layout, rwy, in.end.Name) {
+		return false
+	}
+	minNM := traffic.OppositeSeparationNM + oppositeBufferNM
+	// Landing first, the user aircraft still outside the minimum then.
+	if e.ETA.IsZero() || !e.ETA.After(now) {
+		return false
+	}
+	if left := in.distNM - in.kts*slices.Max(playerBreakOffScales)*e.ETA.Sub(now).Hours(); left >= minNM {
+		return false
+	}
+	// Down after it: no sooner than the gap, nor than the user aircraft
+	// down at its slowest and ours then still minNM out at its final
+	// approach speed.
+	gap, _ := q.cc.playerOppositeGap(g, rwy, now)
+	finKts := math.Max(traffic.ProfileFor(it.view.Model).Approach.ApproachKts, 60)
+	after := now.Add(time.Duration((in.distNM/(in.kts*slices.Min(playerBreakOffScales)) + minNM/finKts) * float64(time.Hour)))
+	need := maxTime(gap, after).Sub(e.ETA)
+	if need <= 0 {
+		return false
+	}
+	q.mu.Lock()
+	if q.playerBreaks == nil {
+		q.playerBreaks = map[string]bool{}
+	}
+	q.playerBreaks[e.Callsign] = true
+	q.mu.Unlock()
+	_, end, _ := g.Layout.RunwayEnd(rwy)
+	var a traffic.Absorption
+	var v traffic.Vector
+	why := ""
+	err = q.cc.do(func() error {
+		var err error
+		if a, v, err = it.arr.DogLegOnFinalBack(need, playerBreakOffBackNM); err != nil {
+			return err
+		}
+		switch {
+		case v.HeadingDeg == 0 && v.For == "":
+			why = "no room"
+		case a.Left > playerBreakOffLeft:
+			why = fmt.Sprintf("%s of %s left", a.Left.Round(time.Second), need.Round(time.Second))
+		default:
+			if c, at := playerBreakOffMeets(pos, it.arr.ProcedurePlan(), end, in, minNM); c != "" {
+				why = fmt.Sprintf("it would meet the user aircraft %s in", c) + " " + at.Round(time.Second).String()
+			}
+		}
+		if why != "" {
+			it.arr.CancelDogLeg()
+		}
+		return nil
+	})
+	if err != nil || why != "" {
+		if err != nil {
+			why = err.Error()
+		}
+		q.cc.log.printf("%-6s sequence: no break-off for %s (%s to lose): %s; it lands first", e.Callsign, who, need.Round(time.Second), why)
+		return false
+	}
+	q.cc.log.printf("%-6s sequence: broken off its final for %s, %s to lose: dog-leg %s", e.Callsign, who, need.Round(time.Second), a)
+	// Said by whoever works it: approach vectors it; on the advisory
+	// frequency the crew announces it.
+	if atc == traffic.PosApproach && !cancelled {
+		tx := it.vectored(v, q.cc.magVar(icao))
+		tx.Position = atc
+		it.call(atc, prioSpacing, func() { it.say(tx) })
+	} else if f, ok := q.cc.uncontrolled(icao); ok {
+		it.say(traffic.SelfBreakOff(f.Name, it.Tail, rwy))
+	}
+	return true
+}
+
+// playerBreakOffMeets flies ours from at along plan (its dog-leg) and on
+// down the final to end's threshold, at the plan's speeds, against the
+// user aircraft in straight in to the other end at its speed times each
+// of playerBreakOffScales, while that is in the air: the first distance
+// closer than minNM and how soon ("" none).
+func playerBreakOffMeets(at airport.LatLon, plan []traffic.RoutePoint, end airport.RunwayEnd, in playerInbound, minNM float64) (string, time.Duration) {
+	thr := end.LandingThreshold()
+	pts := []traffic.RoutePoint{{Position: at, Kts: oppositeApproachKts}}
+	if len(plan) > 0 {
+		pts[0].Kts = plan[0].Kts
+	}
+	pts = append(pts, plan...)
+	pts = append(pts, traffic.RoutePoint{Position: thr, Kts: pts[len(pts)-1].Kts})
+	// ours at t: along pts.
+	oursAt := func(t time.Duration) (airport.LatLon, bool) {
+		left := t.Seconds()
+		for i := 1; i < len(pts); i++ {
+			a, b := pts[i-1], pts[i]
+			nm := calc.HaversineNM(a.Position.Lat, a.Position.Lon, b.Position.Lat, b.Position.Lon)
+			kts := math.Max((a.Kts+b.Kts)/2, 40)
+			s := nm / kts * 3600
+			if left <= s {
+				f := 0.0
+				if s > 0 {
+					f = left / s
+				}
+				return airport.LatLon{Lat: a.Position.Lat + f*(b.Position.Lat-a.Position.Lat), Lon: a.Position.Lon + f*(b.Position.Lon-a.Position.Lon)}, true
+			}
+			left -= s
+		}
+		return thr, false // down
+	}
+	uThr := in.end.LandingThreshold()
+	for _, sc := range playerBreakOffScales {
+		kts := in.kts * sc
+		for t := time.Duration(0); ; t += playerBreakOffStep {
+			d := in.distNM - kts*t.Hours()
+			if d <= 0 {
+				break // the user aircraft down
+			}
+			la, lo := calc.DisplaceByHeading(uThr.Lat, uThr.Lon, in.end.Heading+180, d*1852)
+			o, flying := oursAt(t)
+			if !flying {
+				break
+			}
+			if c := calc.HaversineNM(la, lo, o.Lat, o.Lon); c < minNM {
+				return fmt.Sprintf("%.1f NM", c), t
+			}
+		}
+	}
+	return "", 0
+}
+
 // playerGap is playerOppositeGap for the sequence of icao's runway end
 // rwy (zero none), logged when it starts and ends.
 func (q *sequences) playerGap(now time.Time, icao, rwy string) time.Time {

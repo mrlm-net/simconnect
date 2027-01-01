@@ -647,6 +647,10 @@ type ControlView struct {
 	// what for ("landing traffic to pass: WZZ183"), #113 VECTOR.PRO; ""
 	// none.
 	GroundHeld string `json:"groundHeld,omitempty"`
+	// Special: a special flight's kind ("vip", "military"; specialops.go),
+	// Formation its aircraft when a formation flown as one; "", 0 none.
+	Special   string `json:"special,omitempty"`
+	Formation int    `json:"formation,omitempty"`
 	// Gap: the gap approach opened in its runway's arrivals for this
 	// departure (#1780); nil none.
 	Gap *DepartureGapView `json:"gap,omitempty"`
@@ -1868,7 +1872,7 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 		// VFR: no level from radar (live, OKQQS out VFR via NOVEMBER told
 		// "climb to flight level 240").
 		if r.Kind == "departure" && !r.Circuit {
-			it.radarSaid, it.radarFt = departureLevel(r.planned, lim)
+			it.radarSaid, it.radarFt = departureLevel(r.planned, lim, r.Model)
 		}
 		info := ""
 		if cc.atisLetter != nil {
@@ -4592,7 +4596,13 @@ func (cc *controlCenter) procedureFor(g *airport.Graph, r SpawnRequest) ([]airpo
 	if len(p.STARsFor(r.Runway)) == 0 {
 		return approachOnly(p, r)
 	}
-	star, err := pick(p.STARsFor(r.Runway))
+	// Picked at random, one that leads to the runway (STARsInto); one
+	// asked by name, any.
+	stars := p.STARsInto(r.Runway)
+	if r.ProcName != "" {
+		stars = p.STARsFor(r.Runway)
+	}
+	star, err := pick(stars)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -5218,6 +5228,7 @@ func (cc *controlCenter) forget(it *controlled) {
 	if it.dep != nil {
 		cc.flowForget(it.Tail) // its slot free again, gone before take-off (flowops.go)
 	}
+	cc.specialGone(it.Tail) // a VIP gone before its window ended (specialops.go)
 	// Its vehicles' calls go with it: an object ID used again is a new
 	// vehicle, asking anew (#64).
 	if v != nil {
@@ -5355,6 +5366,7 @@ func (it *controlled) logChanges(prev ControlView, ev TaxiOrArrival) {
 		if it.dep != nil {
 			it.cc.flowState(v.Tail, v.State) // off its stand, its take-off against its slot (flowops.go)
 		}
+		it.cc.specialState(v.Tail, v.State) // a VIP's touchdown or take-off roll (specialops.go)
 	}
 	if action := clearanceOf(v.Kind, prev.State, v.State); action != "" {
 		if it.spoken[action] {
@@ -5579,14 +5591,23 @@ const (
 	departureClimbFt   = 24000.0
 )
 
-// departureLevel is the level departure clears a departure with plan p
-// (nil none) to: FL240, or its cruise level when lower (live, a short
-// flight filed at FL150 cleared to FL240).
-func departureLevel(p *planned, lim airport.Limits) (string, float64) {
-	if p == nil || p.plan == nil || p.plan.CruiseFL <= 0 || float64(p.plan.CruiseFL)*100 >= departureClimbFt {
+// departureLevel is the level departure clears a departure of model (its
+// title) with plan p (nil none) to: FL240, or lower its cruise level (live,
+// a short flight filed at FL150 cleared to FL240), else lower the highest
+// level its type is planned at (nav.Performance.MaxFL: a DHC-6 out of TFFJ
+// was cleared to FL240, its table's FL120). An unknown type: FL240.
+func departureLevel(p *planned, lim airport.Limits, model string) (string, float64) {
+	top := departureClimbFt
+	if perf := nav.PerformanceFor(typeOfTitle(model)); perf.Type != "" && perf.MaxFL > 0 {
+		top = math.Min(top, float64(perf.MaxFL)*100)
+	}
+	ft := top
+	if p != nil && p.plan != nil && p.plan.CruiseFL > 0 {
+		ft = math.Min(ft, float64(p.plan.CruiseFL)*100)
+	}
+	if ft == departureClimbFt {
 		return departureClimbSaid, departureClimbFt
 	}
-	ft := float64(p.plan.CruiseFL) * 100
 	return traffic.LevelSaidAbove(ft, lim.TransitionAltitudeFt), ft
 }
 
@@ -5934,7 +5955,9 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 	}
 	// On the landing roll the tower tells the crew to call ground when
 	// vacated (Doc 4444 12.3.4.20; #462).
-	if ev.arr != nil && ev.arr.State == traffic.ArrivalRollout && !ev.arr.TouchAndGo && !it.tngRolling && it.arr.TouchAndGosLeft() == 0 && !it.vacateSaid.Load() && !it.gates.Load() && it.atc == traffic.PosTower && it.vacateSaid.CompareAndSwap(false, true) {
+	// Ground worked by the tower itself on its frequency: nobody else to
+	// call (the crew reports vacated to it on the hand-over).
+	if ev.arr != nil && ev.arr.State == traffic.ArrivalRollout && !ev.arr.TouchAndGo && !it.tngRolling && it.arr.TouchAndGosLeft() == 0 && !it.vacateSaid.Load() && !it.gates.Load() && it.atc == traffic.PosTower && it.vacateSaid.CompareAndSwap(false, true) && !it.sameStation(traffic.PosTower, traffic.PosGround) {
 		gs, gf := it.station(traffic.PosGround)
 		tx := traffic.WhenVacatedContact(it.Tail, traffic.PosTower, traffic.PosGround, gs, gf)
 		// Exits on both sides near its own: told which way and where
@@ -6078,6 +6101,7 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 	it.handoffGiven, it.handoffDue = false, ""
 	it.offerHandoff()
 	from := it.atc
+	same := it.sameStation(from, pos)
 	it.atc = pos
 	it.hadApproach = it.hadApproach || pos == traffic.PosApproach
 	// Approach clears the arrival for its approach before handing it to
@@ -6090,7 +6114,7 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 			it.say(traffic.ClearedApproachTo(it.Tail, traffic.ApproachClearance{Kind: it.approachKind(), Runway: it.view.Runway, QNH: qnh, ReportEstablished: true}))
 		}
 		if !it.visual {
-			it.say(traffic.EstablishedReport(it.Tail, it.view.Runway))
+			it.say(it.establishedReport(ev.arr.Position))
 		}
 		it.approachSaid = false // a go-around is cleared again
 		// At a field without a tower, the field in sight: the crew cancels
@@ -6125,6 +6149,14 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 	switch {
 	case ev.arr != nil && from == traffic.PosTower && pos == traffic.PosGround && it.vacateSaid.Load():
 		// Told on the landing roll: the crew calls ground when vacated.
+	case same:
+		// The same station on the same frequency (LOWI's tower working
+		// ground at night): no "contact Innsbruck Tower 120.10" from
+		// Innsbruck Tower on 120.10 (live), and no check-in again; landed,
+		// the crew still reports the runway vacated.
+		if ev.arr == nil || pos != traffic.PosGround {
+			return
+		}
 	default:
 		it.say(traffic.Handoff(it.Tail, from, pos, station, freq))
 	}
@@ -6216,6 +6248,9 @@ func (it *controlled) handoff(ev TaxiOrArrival) {
 				it.climbOn()
 			}
 			tx := traffic.Identified(traffic.PosDeparture, it.Tail, level)
+			if it.cc.noSurveillance(it.ICAO) {
+				tx = traffic.CheckInAnswered(traffic.PosDeparture, it.Tail, level)
+			}
 			if restrict.Text != "" {
 				tx = traffic.Joined(tx, restrict)
 			}
@@ -6350,6 +6385,32 @@ func (it *controlled) approachKind() string {
 	return kind
 }
 
+// establishedReport is the crew's report asked with its approach
+// clearance, at at: established on its approach (the localizer when not
+// known); with no instrument approach to its runway in the data, its final
+// (TFFJ 10: "Localizer established runway 10" at a field with none,
+// CAP 413 4.90), a long final farther than traffic.LongFinalNM. it.mu held.
+func (it *controlled) establishedReport(at airport.LatLon) traffic.Transmission {
+	kind, rwy := it.approachKind(), it.view.Runway
+	if kind == "" && it.cc.procedures != nil && it.graph != nil {
+		if p, ok := it.cc.procedures(it.ICAO); ok && len(p.ApproachesFor(rwy)) == 0 {
+			long := false
+			if at.Lat == 0 && at.Lon == 0 && it.arr != nil {
+				// Handed over as it appeared (no position yet): where it
+				// was put.
+				if p := it.arr.Plan(); p != nil {
+					at = airport.LatLon{Lat: p.Spawn.Latitude, Lon: p.Spawn.Longitude}
+				}
+			}
+			if _, end, ok := it.graph.Layout.RunwayEnd(rwy); ok && (at.Lat != 0 || at.Lon != 0) {
+				long = toLandingNM(at, end) > traffic.LongFinalNM
+			}
+			return traffic.FinalReport(it.Tail, rwy, long)
+		}
+	}
+	return traffic.EstablishedReportFor(it.Tail, rwy, kind)
+}
+
 // stationOf is position pos at icao as said, and its frequency ("" none):
 // the position's station without a sector (#722), else traffic.StationFor
 // at the airport's layout.
@@ -6404,6 +6465,11 @@ func (it *controlled) say(t traffic.Transmission) {
 		it.cc.radio.Transmit(it.ICAO, b)
 	}
 	it.cc.radio.Transmit(it.ICAO, t)
+	// A formation's elements cleared to land in turn after its leader
+	// (specialops.go).
+	for _, e := range it.formationElements(t) {
+		it.cc.radio.Transmit(it.ICAO, e)
+	}
 }
 
 // taxiInForce reports a taxi clearance (action "taxi", or "upto" node) that

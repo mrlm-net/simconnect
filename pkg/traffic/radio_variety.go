@@ -121,6 +121,13 @@ func (r *Radio) greeted(t Transmission, busy bool) Transmission {
 		return t
 	}
 	key := t.Airport + " " + t.Frequency + " " + t.Callsign
+	// Called this station on this frequency before: no greeting again
+	// (live, LOWI: DLH2EH greeted Tower on its final and again with
+	// "runway 26 vacated").
+	if r.called[key+" "+station] {
+		return t
+	}
+	r.called[key+" "+station] = true
 	r.firstCalls[key] = false // answered next, perhaps greeted back
 	share := 0.6
 	if r.opts.Variety.StyleOf(t.Callsign).Chatty {

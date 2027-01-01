@@ -136,6 +136,8 @@ type arrivalCtl interface {
 	VectorDue() (traffic.Vector, bool)
 	DogLegOnFinal(delay time.Duration) (traffic.Absorption, traffic.Vector, error)
 	FinalVectorDue() (traffic.Vector, bool)
+	DogLegOnFinalBack(delay time.Duration, backNM float64) (traffic.Absorption, traffic.Vector, error)
+	CancelDogLeg() bool
 }
 
 // wayOffCalls is an actuator arrival's way-off planning as a director calls

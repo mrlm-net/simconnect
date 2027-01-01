@@ -260,9 +260,8 @@ func tffjRun(t *testing.T, data string, run tfRun) {
 	// not given without traffic or a reason; lineUpOpp: free to line up on
 	// 10 with ours on the 28 final inside traffic.OppositeArrivalNM;
 	// staleBlock: an arrival held back by a departure that has passed its
-	// way in, climbing away, and is traffic.OppositeSeparationNM beyond
-	// where the arrival appears (3 NM out on the 28 final): closer, the
-	// minimum still holds it back.
+	// way in, climbing away: past the far end by more than the 3 NM spawn
+	// plus traffic.OppositeSeparationNM, the minimum beyond it.
 	var badAnswer, lineUpOpp, staleBlock []string
 	_, e28, _ := l.RunwayEnd("28")
 	ask := func(ph world.PlayerPhase) (world.RunwayAnswer, string) {
@@ -727,6 +726,20 @@ func tffjRun(t *testing.T, data string, run tfRun) {
 		}
 		t.Errorf("FAIL %s (%d):\n%s", name, n, strings.Join(v, "\n"))
 	}
+	// TFFJ is AFIS only, no approach or radar unit in its data, no
+	// instrument approach (AD 2 TFFJ 2.17, 2.18, 2.19): nobody identifies
+	// a departure, a DHC-6 is not sent to FL240, and an arrival reports
+	// its final, not a localizer.
+	var unreal []string
+	for _, tl := range tails {
+		for _, s := range said[tl] {
+			l := strings.ToLower(s)
+			if strings.Contains(l, "identified") || strings.Contains(l, "flight level 240") || strings.Contains(l, "localizer") {
+				unreal = append(unreal, s)
+			}
+		}
+	}
+	check("no radar identification, FL240 or localizer at an AFIS field", unreal)
 	check("runway free while the player owns it", ownViol)
 	check("nothing departs 28", dep28)
 	check("no opposite direction on the player's final", opposite)

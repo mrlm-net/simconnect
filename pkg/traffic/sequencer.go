@@ -1,6 +1,7 @@
 package traffic
 
 import (
+	"cmp"
 	"maps"
 	"math"
 	"slices"
@@ -220,6 +221,46 @@ type ApproachSequencer struct {
 	// priority: arrivals with priority (an emergency): number 1, at their
 	// own time, the others fitted around them.
 	priority map[string]bool
+	// protect: arrivals with priority whose runway is theirs alone a while
+	// before and after their landing (a VIP movement, SetProtections);
+	// closed: times no arrival not yet established lands in
+	// (SetClosedWindows).
+	protect map[string]Protection
+	closed  []TimeWindow
+}
+
+// Protection is how long before and after an arrival's landing no other
+// arrival not yet established lands (a VIP movement: special.go).
+type Protection struct {
+	Before, After time.Duration
+	// Why: SequenceEntry.SpacingWhy of those it moved ("" "protected").
+	Why string
+}
+
+// TimeWindow is a time from From until To; Why as Protection's.
+type TimeWindow struct {
+	From, To time.Time
+	Why      string
+}
+
+// SetProtections sets the arrivals whose landing is protected (by call
+// sign): each keeps its runway to itself Before and After its landing, the
+// arrivals not yet established landing before or after that (their
+// SpacingWhy Protection.Why). Only one with priority (SetPriority) keeps
+// its own time; nil none.
+func (s *ApproachSequencer) SetProtections(m map[string]Protection) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.protect = maps.Clone(m)
+}
+
+// SetClosedWindows sets times no arrival not yet established lands in (a
+// VIP's departure): each one due in one lands at its end (its SpacingWhy
+// the window's Why); nil none.
+func (s *ApproachSequencer) SetClosedWindows(w []TimeWindow) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = slices.Clone(w)
 }
 
 // SetPriorities sets the call signs with priority (SetPriority), all at
@@ -891,9 +932,11 @@ func (s *ApproachSequencer) Update(now time.Time, arrivals []ApproachAircraft) [
 	var lastFree *slot
 	s.mu.Lock()
 	slots, notBefore, ready := s.depSlots, s.notBefore, slices.Clone(s.depReady)
+	protect, closed := maps.Clone(s.protect), slices.Clone(s.closed)
 	s.mu.Unlock()
-	gapped := map[string]float64{} // arrivals behind a departure gap: its NM
-	gapFor := map[string]string{}  // arrivals behind a gap for a departure not at the runway yet: whose (#1780)
+	protectedWhy := map[string]string{} // arrivals moved for a protected landing or a closed window: why
+	gapped := map[string]float64{}      // arrivals behind a departure gap: its NM
+	gapFor := map[string]string{}       // arrivals behind a gap for a departure not at the runway yet: whose (#1780)
 	for k := range free {
 		f := free[k]
 		at := f.eta
@@ -902,8 +945,13 @@ func (s *ApproachSequencer) Update(now time.Time, arrivals []ApproachAircraft) [
 		}
 		// Never before the one ahead of it in the order.
 		ahead := lastFree
-		if ahead == nil && len(fixed) > 0 {
-			ahead = &fixed[len(fixed)-1] // the last established one
+		// The last established one; a protected landing (a VIP's, far out,
+		// at its own time) is not one to follow: those due well before it
+		// land before it, the rest are kept out of its window below.
+		for i := len(fixed) - 1; ahead == nil && i >= 0; i-- {
+			if _, ok := protect[fixed[i].a.Callsign]; !ok || !prio[fixed[i].a.Callsign] {
+				ahead = &fixed[i]
+			}
 		}
 		if ahead != nil {
 			g, _, _ := s.gap(ahead.a, f.a, c)
@@ -975,9 +1023,25 @@ func (s *ApproachSequencer) Update(now time.Time, arrivals []ApproachAircraft) [
 				// Before p: f must land a gap before it; after: a gap after.
 				gapAfter, _, _ := s.gap(p.a, f.a, c)
 				gapBefore, _, _ := s.gap(f.a, p.a, c)
+				// A protected landing (a VIP's): its runway its own a while
+				// before and after it.
+				pr, prot := protect[p.a.Callsign]
+				prot = prot && prio[p.a.Callsign]
+				if prot {
+					gapAfter, gapBefore = max(gapAfter, pr.After), max(gapBefore, pr.Before)
+				}
 				if at.Before(p.at.Add(gapAfter)) && at.After(p.at.Add(-gapBefore)) {
 					at = p.at.Add(gapAfter) // behind p
 					moved = true
+					if prot {
+						protectedWhy[f.a.Callsign] = cmp.Or(pr.Why, "protected")
+					}
+				}
+			}
+			for _, w := range closed {
+				if !at.Before(w.From) && at.Before(w.To) {
+					at, moved = w.To, true
+					protectedWhy[f.a.Callsign] = cmp.Or(w.Why, "protected")
 				}
 			}
 			if !moved {
@@ -1044,6 +1108,9 @@ func (s *ApproachSequencer) Update(now time.Time, arrivals []ApproachAircraft) [
 				if dep := gapFor[p.a.Callsign]; dep != "" {
 					e.SpacingWhy += " for " + dep
 				}
+			}
+			if why, ok := protectedWhy[p.a.Callsign]; ok {
+				e.SpacingWhy = why
 			}
 		}
 		out[i] = e

@@ -1,0 +1,137 @@
+{
+ "request": {
+  "departure": {
+   "icao": "LKJI",
+   "name": "Jihlava",
+   "position": {
+    "lat": 0,
+    "lon": 0
+   }
+  },
+  "arrival": {
+   "icao": "LKKB",
+   "name": "Kbely",
+   "position": {
+    "lat": 0,
+    "lon": 0
+   }
+  },
+  "type": "C172"
+ },
+ "departureRunway": "28",
+ "arrivalRunway": "06",
+ "route": "DCT TABEM Z401 VLM",
+ "waypoints": [
+  {
+   "ident": "RW28",
+   "kind": "R",
+   "position": {
+    "lat": 49.418370784266976,
+    "lon": 15.641516655100272
+   },
+   "phase": "SID",
+   "altFt": 1817,
+   "distanceNM": 0
+  },
+  {
+   "ident": "TABEM",
+   "region": "LK",
+   "kind": "W",
+   "position": {
+    "lat": 49.24331400543451,
+    "lon": 15.22147223353386
+   },
+   "airway": "DCT",
+   "phase": "ENROUTE",
+   "altFt": 9890,
+   "distanceNM": 19.508745484019563
+  },
+  {
+   "ident": "TOC",
+   "kind": "P",
+   "position": {
+    "lat": 49.40497113699227,
+    "lon": 15.167546010180569
+   },
+   "phase": "ENROUTE",
+   "altFt": 14000,
+   "distanceNM": 29.441477694640742
+  },
+  {
+   "ident": "USUPA",
+   "region": "LK",
+   "kind": "W",
+   "position": {
+    "lat": 49.520544447004795,
+    "lon": 15.128769278526306
+   },
+   "airway": "Z401",
+   "phase": "ENROUTE",
+   "altFt": 14000,
+   "distanceNM": 36.54362213064372
+  },
+  {
+   "ident": "TOD",
+   "kind": "P",
+   "position": {
+    "lat": 49.678101285019494,
+    "lon": 15.075606546579936
+   },
+   "phase": "ENROUTE",
+   "altFt": 14000,
+   "distanceNM": 46.22697530220065
+  },
+  {
+   "ident": "VLM",
+   "region": "LK",
+   "kind": "V",
+   "position": {
+    "lat": 49.70427207648754,
+    "lon": 15.066741853952408
+   },
+   "airway": "Z401",
+   "phase": "ENROUTE",
+   "altFt": 13380,
+   "distanceNM": 47.83556249978349
+  },
+  {
+   "ident": "RW06",
+   "kind": "R",
+   "position": {
+    "lat": 50.11721399085934,
+    "lon": 14.531282932345109
+   },
+   "airway": "DCT",
+   "phase": "APPROACH",
+   "altFt": 921,
+   "distanceNM": 80.13610439554918
+  }
+ ],
+ "cruiseFL": 140,
+ "magneticTrack": 313.27037596793843,
+ "distanceNM": 80.13610439554918,
+ "tocNM": 29.441477694640742,
+ "todNM": 46.22697530220065,
+ "ete": 960000000000,
+ "fuel": {
+  "taxiKg": 200,
+  "tripKg": 779,
+  "contingencyKg": 39,
+  "alternateKg": 0,
+  "reserveKg": 1250,
+  "totalKg": 2268
+ },
+ "performance": {
+  "type": "",
+  "cruiseTASKts": 440,
+  "climbTASKts": 290,
+  "descentTASKts": 280,
+  "maxFL": 370,
+  "climbFPM": 2000,
+  "descentFPM": 1800,
+  "descentMach": 0.78,
+  "descentIASKts": 290,
+  "burnKgH": 2500,
+  "taxiKg": 200
+ }
+}

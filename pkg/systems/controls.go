@@ -140,6 +140,17 @@ func (c *Controls) Set(name string, on bool, now State) error {
 		want = *a.Off
 	}
 	switch {
+	case len(a.Positions) > 0:
+		pos := 0.0
+		if on {
+			pos = 1
+			if a.On != nil {
+				pos = *a.On
+			}
+		} else if a.Off != nil {
+			pos = *a.Off
+		}
+		return c.position(name, a, pos)
 	case a.EFB != "":
 		return c.efbWrite(a.EFB, on)
 	case a.Set != "":
@@ -173,6 +184,9 @@ func (c *Controls) Set(name string, on bool, now State) error {
 		}
 		if a.Toggle && now.Values[name] != 0 == on {
 			return nil // as wanted already
+		}
+		if len(a.Args) > 0 {
+			return c.eventEx(a.Event, a.Args) // its data as given, on or off (a toggle)
 		}
 		if !on && a.OffEvent != "" {
 			return c.event(a.OffEvent, data) // its own event for off
@@ -297,6 +311,12 @@ func (c *Controls) Press(name string, now State) error {
 		return fmt.Errorf("%w: %s", ErrNoControl, name)
 	}
 	switch {
+	case len(a.Positions) > 0:
+		pos := 1.0
+		if a.On != nil {
+			pos = *a.On
+		}
+		return c.position(name, a, pos)
 	case a.Set != "":
 		want := 1.0 // a variable set: pressed, it takes its On value
 		if a.On != nil {
@@ -312,6 +332,9 @@ func (c *Controls) Press(name string, now State) error {
 		time.Sleep(pressHold)
 		return c.setVar(a.Press, 0)
 	case a.Event != "":
+		if len(a.Args) > 0 {
+			return c.eventEx(a.Event, a.Args)
+		}
 		data := uint32(1)
 		if a.Data != nil {
 			data = *a.Data
@@ -333,6 +356,15 @@ func (c *Controls) SetValue(name string, v float64, now State) error {
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNoControl, name)
 	}
+	if len(a.Positions) > 0 {
+		return c.position(name, a, v)
+	}
+	if a.Min != nil {
+		v = math.Max(v, *a.Min)
+	}
+	if a.Max != nil {
+		v = math.Min(v, *a.Max)
+	}
 	if a.Set != "" {
 		if a.Scale != nil {
 			v *= *a.Scale
@@ -349,6 +381,24 @@ func (c *Controls) SetValue(name string, v float64, now State) error {
 		return c.event(a.Event, eventData(v, a.Scale, a.Offset))
 	}
 	return c.Set(name, v != 0, now)
+}
+
+// ErrNoPosition: a switch of positions (Action.Positions) has no such
+// position.
+var ErrNoPosition = errors.New("systems: no such switch position")
+
+// position turns switch name (Action.Positions) to position p, rounded:
+// that position's key event, with Data (nil: 1).
+func (c *Controls) position(name string, a Action, p float64) error {
+	i := int(math.Round(p))
+	if i < 0 || i >= len(a.Positions) || a.Positions[i] == "" {
+		return fmt.Errorf("%w: %s %v (0–%d)", ErrNoPosition, name, p, len(a.Positions)-1)
+	}
+	data := uint32(1)
+	if a.Data != nil {
+		data = *a.Data
+	}
+	return c.event(a.Positions[i], data)
 }
 
 // eventData is v times scale (nil: 1), rounded, as a key event's data: a

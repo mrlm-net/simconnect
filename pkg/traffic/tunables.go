@@ -244,10 +244,13 @@ const HoldShortStopMeters = 7.0
 const FlapsRetractSeconds = 20.0
 
 // Injected landing (InjectApproach): ground spoilers deploy over
-// SpoilerDeploySeconds at main gear touchdown and stow once clear of the
-// runway.
+// SpoilerDeploySeconds at main gear touchdown and stow at the end of the
+// landing roll, slowed below SpoilerStowKts or turning to backtrack, not
+// only once clear of the runway (a long backtrack at LOWI kept them up
+// minutes; the user, 2027-01-01). SpoilerStowKts is an estimate.
 const (
 	SpoilerDeploySeconds = 1.0
+	SpoilerStowKts       = 30.0
 )
 
 // Injected landing: reverse thrust from main gear touchdown, the throttle

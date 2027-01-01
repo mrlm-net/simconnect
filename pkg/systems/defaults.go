@@ -93,6 +93,7 @@ func Default() Profile {
 	}
 	defaultAutopilot(v, a)
 	defaultRollout(v, a)
+	defaultCockpit(a)
 	// Power-up (Controls.PowerUp): the battery, then the avionics master,
 	// each only while off (MSFS 2024 SDK key events MASTER_BATTERY_SET,
 	// AVIONICS_MASTER_SET; not measured live on every stock aircraft).

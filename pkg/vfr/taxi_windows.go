@@ -8,10 +8,7 @@ import "github.com/mrlm-net/simconnect/pkg/systems"
 // Rudder, Throttle, BrakeLeft and BrakeRight, in percent) from tc, and the
 // parking brake (systems.ParkingBrake) once when tc asks for it. After
 // that it sends nothing more. Feed it every sample (about 20 Hz). Pedals
-// or a throttle that hold a value fight these writes. To check live: the
-// default profile sends the throttle as AXIS_THROTTLE_SET 0…16383, where
-// the reference flight sent THROTTLE_SET 0…16383; if the axis event's
-// range is −16383…16383, a closed throttle would come out near half.
+// or a throttle that hold a value fight these writes.
 func (t *Taxi) Send(c APControls, tc TaxiControls, now systems.State) error {
 	if t.parked {
 		return nil

@@ -226,6 +226,9 @@ const (
 	ParamCircuit       = "circuit"        // a position in the circuit as said: "left downwind", "base", "final"
 	ParamInstr         = "instr"          // an approach instruction or delay as said: "extend downwind", "orbit right"
 	ParamType          = "type"           // an aircraft type as said: "Cessna 172"
+	// ParamNoSurveillance: "1" on IntentIdentified, a check-in answered by
+	// a unit with no surveillance there: "roger", not "identified".
+	ParamNoSurveillance = "no_surveillance"
 )
 
 // Transmission is one message on the radio.
@@ -368,6 +371,9 @@ func phraseFAA(cs string, in Intent, p map[string]string) (string, bool) {
 		return cs + ", fly present heading", true // 5-6-2
 	case IntentIdentified:
 		s := cs + ", radar contact" // 5-3-7
+		if p[ParamNoSurveillance] != "" {
+			s = cs + ", roger"
+		}
 		if lvl := faaLevel(p[ParamLevel]); lvl != "" {
 			s += ", climb and maintain " + lvl // 4-5-7
 		}
@@ -681,6 +687,9 @@ func phrase(cs string, in Intent, p map[string]string) string {
 		return cs + ", unable direct due traffic, continue on the departure"
 	case IntentIdentified:
 		s := cs + ", identified" // 12.4.1.1 e
+		if p[ParamNoSurveillance] != "" {
+			s = cs + ", roger" // CAP 413 6.2: "BIGJET 347, Westbury Departure, Roger"
+		}
 		if p[ParamLevel] != "" {
 			s += ", climb to " + p[ParamLevel] // 12.3.1.2 a
 		}
@@ -1033,6 +1042,17 @@ func PresentHeading(pos Position, cs, heading string) Transmission {
 // level 240".
 func Identified(pos Position, cs, level string) Transmission {
 	return Say(Transmission{Position: pos, Callsign: cs, Intent: IntentIdentified, Params: map[string]string{ParamLevel: level}})
+}
+
+// CheckInAnswered answers a departure's check-in where the unit has no
+// surveillance (a field without a tower and no approach, departure or
+// radar unit known there: TFFJ, AFIS only): acknowledged, not identified
+// (CAP 413 5.4: an aircraft must be identified before a surveillance
+// service; 6.2's answer to the check-in, "Roger"), with the climb ("" none):
+// "CSA1, roger, climb to flight level 120". Intent IntentIdentified with
+// ParamNoSurveillance, read back as Identified is.
+func CheckInAnswered(pos Position, cs, level string) Transmission {
+	return Say(Transmission{Position: pos, Callsign: cs, Intent: IntentIdentified, Params: map[string]string{ParamLevel: level, ParamNoSurveillance: "1"}})
 }
 
 // ApproachClearance is an approach clearance's content.
@@ -1770,6 +1790,9 @@ type Radio struct {
 	// firstCalls are crews' first calls on a frequency not yet answered:
 	// whether the crew greeted (#721).
 	firstCalls map[string]bool
+	// called: crews that have called a station on a frequency (by
+	// airport, frequency and call sign): one greeting per station.
+	called map[string]bool
 	// contacts and abbreviations: who has talked on which frequency, for
 	// abbreviating a registration (#1412, radio_abbreviated.go).
 	contacts      map[string]*radioContact
@@ -1793,7 +1816,7 @@ func NewRadio(opts RadioOptions) *Radio {
 	if opts.Now == nil {
 		opts.Now = Now
 	}
-	r := &Radio{opts: opts, busy: map[string]time.Time{}, firstCalls: map[string]bool{}, contacts: map[string]*radioContact{}, abbreviations: map[string]map[string]time.Time{}, last: map[string]Transmission{}}
+	r := &Radio{opts: opts, busy: map[string]time.Time{}, firstCalls: map[string]bool{}, called: map[string]bool{}, contacts: map[string]*radioContact{}, abbreviations: map[string]map[string]time.Time{}, last: map[string]Transmission{}}
 	r.SetVariety(opts.Variety)
 	return r
 }

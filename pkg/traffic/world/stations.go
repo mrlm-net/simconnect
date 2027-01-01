@@ -110,6 +110,24 @@ func (cc *controlCenter) uncontrolled(icao string) (traffic.UncontrolledField, b
 	return f, true
 }
 
+// noSurveillance: icao has no unit that could identify a departure by
+// radar: a field without a tower (uncontrolled) with no approach,
+// departure or centre frequency among its stations (TFFJ: AFIS only, AD 2
+// TFFJ 2.18 "SAINT BARTH Information", class G, 2.17). Its departures'
+// check-in is answered, not identified (traffic.CheckInAnswered).
+func (cc *controlCenter) noSurveillance(icao string) bool {
+	if _, ok := cc.uncontrolled(icao); !ok {
+		return false
+	}
+	st := cc.stations(icao)
+	for _, pos := range []traffic.Position{traffic.PosDeparture, traffic.PosApproach, traffic.PosCenter} {
+		if s, ok := traffic.PickStation(st, pos, traffic.Where{}); ok && s.Freq != "" {
+			return false
+		}
+	}
+	return true
+}
+
 // night: 22:00 to 06:00 sim local time at the user aircraft, when quiet
 // airports have the tower work ground and delivery (#722).
 func (cc *controlCenter) night() bool {
@@ -125,6 +143,25 @@ const (
 	nightFrom = 22
 	nightTo   = 6
 )
+
+// sameStation reports whether position to is worked now by the station,
+// on the frequency, that works from: one controller working both (LOWI's
+// tower works delivery and ground on 120.10). No hand-over then, and no
+// second check-in: the crew is on it already.
+func (it *controlled) sameStation(from, to traffic.Position) bool {
+	if from == "" || to == "" {
+		return false
+	}
+	// A field without a tower: its positions share the traffic frequency,
+	// and its calls (approach's release, the inbound announcement) still
+	// come with the move.
+	if _, ok := it.cc.uncontrolled(it.ICAO); ok {
+		return false
+	}
+	fs, ff := it.station(from)
+	ts, tf := it.station(to)
+	return ff != "" && ff == tf && fs == ts
+}
 
 // station is the station of position pos working it now (#722): by the
 // taxiways it is on, its runway, where it is; name as said and frequency.

@@ -23,6 +23,16 @@ const DogLegFinalEndNM = finalAreaNM
 // DogLegFinalEndNM. Nothing to lose by a leg that long (or no room): a
 // zero vector and all of it Left.
 func (c *ArrivalController) DogLegOnFinal(delay time.Duration) (a Absorption, v Vector, err error) {
+	return c.DogLegOnFinalBack(delay, DogLegFinalEndNM)
+}
+
+// DogLegOnFinalBack is DogLegOnFinal back on the final backNM out at the
+// latest (at least DogLegBackMinNM): a break-off inside DogLegFinalEndNM
+// where no other arrival joins the final, as for the user aircraft coming
+// in to the other end of a one-runway field (TFFJ). ErrTooLate inside
+// backNM.
+func (c *ArrivalController) DogLegOnFinalBack(delay time.Duration, backNM float64) (a Absorption, v Vector, err error) {
+	backNM = math.Max(backNM, DogLegBackMinNM)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	m := c.approach
@@ -33,7 +43,7 @@ func (c *ArrivalController) DogLegOnFinal(delay time.Duration) (a Absorption, v 
 	if p.Phase != ApproachFinal || p.OnGround {
 		return Absorption{}, Vector{}, ErrNotApplicable
 	}
-	avail := -p.Distance - DogLegFinalEndNM*1852
+	avail := -p.Distance - backNM*1852
 	if avail <= 0 {
 		return Absorption{}, Vector{}, ErrTooLate
 	}
@@ -52,6 +62,26 @@ func (c *ArrivalController) DogLegOnFinal(delay time.Duration) (a Absorption, v 
 	v = Vector{HeadingDeg: math.Mod(end.Heading+side*m.dog.theta*180/math.Pi+360, 360), For: "spacing"}
 	c.note(fmt.Sprintf("dog-leg off the final: %.0f° %s, +%.1f NM, %s", m.dog.theta*180/math.Pi, map[bool]string{true: "right", false: "left"}[side > 0], a.ExtraNM, gained.Round(time.Second)), nil)
 	return a, v, nil
+}
+
+// DogLegBackMinNM: a dog-leg off an injected final is back on it at least
+// this far out, stable on the final before landing (an estimate; at TFFJ
+// the published arrivals to 28 join a short final off a base leg from
+// FREGATE or COCO at 1000 ft, AD 2 TFFJ 22.3.2).
+const DogLegBackMinNM = 2.0
+
+// CancelDogLeg drops a dog-leg off the final not begun yet (planned, then
+// found to meet traffic): it flies straight in as before, nothing moved.
+// False: none, or begun.
+func (c *ArrivalController) CancelDogLeg() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	m := c.approach
+	if m == nil || m.dog == nil || m.dog.s > 0 {
+		return false
+	}
+	m.dog = nil
+	return true
 }
 
 // dogLegPlanStepM: a dog-leg off the final is predicted by a point this

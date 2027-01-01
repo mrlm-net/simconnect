@@ -110,14 +110,41 @@ func EstablishedReport(cs, runway string) Transmission {
 // EstablishedReportFor is EstablishedReport for an approach of kind (as
 // ApproachClearance.Kind: "ILS", "RNP", "VOR"; "" or ILS the localizer):
 // "Established RNP runway 25R, CSA1", as the tower check-in says it (the
-// project's wording for other than the localizer).
+// project's wording for other than the localizer). ApproachVisual: the
+// final, FinalReport.
 func EstablishedReportFor(cs, runway, kind string) Transmission {
+	if strings.EqualFold(kind, ApproachVisual) {
+		return FinalReport(cs, runway, false)
+	}
 	if kind == "" || strings.EqualFold(kind, "ILS") || strings.EqualFold(kind, "LOC") {
 		return EstablishedReport(cs, runway)
 	}
 	return pilotTx(PosApproach, cs, IntentEstablished, map[string]string{ParamRunway: runway, ParamApproach: kind},
 		"Established "+kind+" runway "+runway+", "+cs)
 }
+
+// ApproachVisual is the approach kind (EstablishedReportFor) of an arrival
+// to a runway with no instrument approach: there is no localizer or
+// approach track to be established on, only the final.
+const ApproachVisual = "visual"
+
+// FinalReport is a crew on a visual final reporting it, as asked to report
+// established: "Final runway 10, WIA527" (CAP 413 4.90: "G-CD, final
+// [Runway 27]"); long: "Long final runway 10", farther out than
+// LongFinalNM (CAP 413 4.80 note: "Long Final" turning onto the final
+// more than 4 NM from touchdown, or 8 NM out on a straight-in; "Final"
+// at 4 NM).
+func FinalReport(cs, runway string, long bool) Transmission {
+	s := "Final runway "
+	if long {
+		s = "Long final runway "
+	}
+	return pilotTx(PosApproach, cs, IntentEstablished, map[string]string{ParamRunway: runway, ParamApproach: ApproachVisual}, s+runway+", "+cs)
+}
+
+// LongFinalNM: a visual final reported farther than this from touchdown
+// is a long final (CAP 413 4.80 note: 4 NM).
+const LongFinalNM = 4.0
 
 // RequestWeather is a crew asking for the weather: "Ruzyne Tower, CSA1,
 // request weather". The wording is the project's (no source read gives

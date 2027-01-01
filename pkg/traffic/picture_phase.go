@@ -39,6 +39,10 @@ const (
 	// it lasts until a climb (a go-around) or back above ApproachLeaveFt.
 	ApproachBelowFt = 3000.0
 	ApproachLeaveFt = 4000.0
+	// FinalBelowFt: descending at all (past ProfileLeaveFpm) this low within
+	// AirportNearNM of an airport is an approach, however slowly (an
+	// estimate: a circuit's height is about 1000 ft).
+	FinalBelowFt = 1500.0
 	// ProfileWindow: the vertical trend looks this far back; with less than
 	// ProfileMin of history the phase stands (first seen: by the reported rate, or
 	// departing just after lift-off). A climb or a descent starts past
@@ -312,6 +316,11 @@ func (p *TrafficPicture) airPhase(t *phaseTrack, a *TrackedAircraft, now time.Ti
 		return PhaseClimbing
 	case was == PhaseApproach && a.AGLFt < ApproachLeaveFt && nearAirport:
 		return PhaseApproach // until a climb (above) or back up high
+	case trend < -ProfileLeaveFpm && a.AGLFt < FinalBelowFt && nearNM <= AirportNearNM:
+		// A slow descent low by the field: a light aircraft on its final (3°
+		// at 60 kt is about 320 fpm, under ProfileEnterFpm; TFFJ: the user's
+		// C172 at 107 ft on short final "enroute", at no airport).
+		return PhaseApproach
 	case trend < -ProfileEnterFpm || descending && trend < -ProfileLeaveFpm:
 		switch {
 		case a.AGLFt < ApproachBelowFt && nearAirport:

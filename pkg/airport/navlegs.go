@@ -152,6 +152,37 @@ func (p Procedures) SIDsFor(runway string) []Procedure { return proceduresFor(p.
 // transitions, which serve all).
 func (p Procedures) STARsFor(runway string) []Procedure { return proceduresFor(p.Arrivals, runway) }
 
+// STARsInto lists the STARs to a runway (STARsFor) that lead to it. A STAR
+// without runway transitions serves every runway in the data, but one
+// ending where only another runway's approaches begin is not flown to this
+// one (LOWI: the "B" STARs end at ELMEM, where only the approaches to 08
+// begin; flown to 26 they made a 30-minute detour round the valley). One
+// ending anywhere else is kept; none left, all of them.
+func (p Procedures) STARsInto(runway string) []Procedure {
+	all := p.STARsFor(runway)
+	here, other := map[string]bool{}, map[string]bool{}
+	for _, a := range p.Approaches {
+		m := other
+		if runwayMatches(a.Runway, runway) {
+			m = here
+		}
+		for _, t := range a.Transitions {
+			m[strings.ToUpper(strings.TrimSpace(t.Name))] = true
+		}
+	}
+	var out []Procedure
+	for _, s := range all {
+		if end := lastFix(s.Legs); len(s.RunwayTransitions) == 0 && other[end] && !here[end] {
+			continue
+		}
+		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return all
+	}
+	return out
+}
+
 // ApproachesFor lists the approaches to a runway.
 func (p Procedures) ApproachesFor(runway string) []Approach {
 	var out []Approach

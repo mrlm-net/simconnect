@@ -679,9 +679,15 @@ func TestArrivalControllerInjectedApproach(t *testing.T) {
 	// An A320's static CG height: 12.00 ft is the easyJet A20N's, a model
 	// that lands flat, its nose let down before touchdown (#1606).
 	inj.Handle(groundMsg(DefaultInjectRequestBase+1, 77, 1200, 12.25))
+	// The ground spoilers at the end of the landing roll, still on the
+	// runway: stowed once slowed below SpoilerStowKts.
+	slowSpoilers := -1.0
 	for i := 0; i < 60*1200 && ctl.State() != ArrivalParked; i++ {
 		now = now.Add(time.Second / 60)
 		ctl.Handle(arrivalPositionMsg(mon, 77, p.End.Threshold, 0, 0, 0, false)) // a frame tick
+		if slowSpoilers < 0 && ctl.State() == ArrivalRollout && ctl.last.GroundSpeed > 0 && ctl.last.GroundSpeed < SpoilerStowKts-5 {
+			slowSpoilers = ctl.spoilers.pct
+		}
 	}
 	if ctl.State() != ArrivalParked {
 		t.Fatalf("stuck in %v (approach %v, mover %v, pose %+v)", ctl.State(), ctl.approach != nil, ctl.mover != nil, ctl.last)
@@ -737,6 +743,9 @@ func TestArrivalControllerInjectedApproach(t *testing.T) {
 	}
 	if spoilMax != 100 || ctl.spoilers.pct != 0 {
 		t.Errorf("spoilers max %.0f now %.0f; want 100 then stowed", spoilMax, ctl.spoilers.pct)
+	}
+	if slowSpoilers != 0 {
+		t.Errorf("spoilers %.0f%% slowed below %.0f kt still on the runway (-1: never that slow there), want stowed", slowSpoilers, SpoilerStowKts-5)
 	}
 	if ctl.flapsPct != 0 {
 		t.Errorf("flaps %.0f%% on the stand, want retracted", ctl.flapsPct)
