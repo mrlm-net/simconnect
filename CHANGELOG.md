@@ -9,6 +9,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- 32-bit builds (FSX, FSX:SE, Prepar3D v3) pass wide arguments the way a 32-bit `SimConnect.dll` reads them: a UINT64 input-event hash or the enroute AI aircraft's flight-plan position (a double) in two stack slots, and the AI and simulated-object calls' `SIMCONNECT_DATA_INITPOSITION` by value. They were cut to 32 bits, or passed as a pointer. 64-bit builds are unchanged. CI builds, vets and tests `internal/simconnect` for 32-bit Windows.
+
 ## [0.237.0] - 2027-01-01
 
 ### Added
@@ -33,7 +37,6 @@ Opposite directions at a one-runway field beside the player (offline TFFJ, St Ba
 
 ### Fixed
 
-- 32-bit builds (FSX, FSX:SE, Prepar3D v3) pass wide arguments the way a 32-bit `SimConnect.dll` reads them: a UINT64 input-event hash or the enroute AI aircraft's flight-plan position (a double) in two stack slots, and the AI and simulated-object calls' `SIMCONNECT_DATA_INITPOSITION` by value. They were cut to 32 bits, or passed as a pointer. 64-bit builds are unchanged. CI builds, vets and tests `internal/simconnect` for 32-bit Windows.
 - A SimConnect call that the loaded `SimConnect.dll` does not have no longer panics. Older simulators' DLLs lack the newer calls: FSX and Prepar3D lack the Flow and Input Event APIs, and MSFS 2020 lacks the 2024-only calls. Such a call now returns `E_NOTIMPL`, so the public method returns its usual `failed with HRESULT: 0x80004001` error, and stderr says once which procedure is missing. `internal/simconnect.ErrUnsupported` marks the cause. The trace's `SimConnect_GetLastSentPacketID` lookup is skipped on a DLL without it
 - world: an airborne departure that has passed an arrival's way in and only draws away from it no longer keeps that arrival from appearing ("WIA412 departing off the other end of runway 28 would meet it" for minutes after WIA412, climbing out east, was past the 28 final)
 - world: the player as the World's runways see it has its runway end (`RunwayUser.End`): cleared onto an end, seen on its final, and asked about in `PlayerRunway`. The opposite-direction rules (#1661) hold the player and ours against each other: a line-up or take-off asked toward an arrival of ours on the other end's final inside `traffic.OppositeArrivalNM` is not free, an arrival that appeared since the towers last looked counted too (TFFJ: told free to line up on 10 in the second WIA527 appeared 3 NM out on the 28 final; lined up, WIA527 went around and round for the rest of the run), nor ours toward the player on its final
