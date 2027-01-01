@@ -47,6 +47,7 @@ type Script struct {
 	partFilter  func([]insim.Answer) []insim.Answer
 	partsSent   int
 	work        chan insim.Ask
+	out         chan func()
 	done        chan struct{}
 }
 
@@ -54,14 +55,36 @@ type Script struct {
 // "ping" handler.
 func New() *Script {
 	s := &Script{installed: true, version: insim.ProtocolVersion, handlers: map[string]handler{},
-		seen: map[string]*insim.Answer{}, work: make(chan insim.Ask, 256), done: make(chan struct{})}
+		seen: map[string]*insim.Answer{}, work: make(chan insim.Ask, 256), out: make(chan func(), 1024), done: make(chan struct{})}
 	s.Register(insim.Ping, 1, func(json.RawMessage) (any, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		return map[string]any{"version": s.version, "handlers": s.versionsLocked()}, nil
 	})
 	go s.loop()
+	go s.deliver()
 	return s
+}
+
+// deliver hands the messages to the client one at a time, in the order
+// they were sent, as the bus does.
+func (s *Script) deliver() {
+	for {
+		select {
+		case f := <-s.out:
+			f()
+		case <-s.done:
+			return
+		}
+	}
+}
+
+// send queues f behind the messages sent before it.
+func (s *Script) send(f func()) {
+	select {
+	case s.out <- f:
+	case <-s.done:
+	}
 }
 
 // Attach makes c the client the script answers, on eventID.
@@ -267,7 +290,7 @@ func (s *Script) answer(a insim.Answer) {
 	}
 	b, _ := json.Marshal(a)
 	if a.ID == "" || len(b) <= size {
-		go c.HandleData(id, string(b))
+		s.send(func() { c.HandleData(id, string(b)) })
 		return
 	}
 	parts := Split(a, string(b), size)
@@ -282,11 +305,11 @@ func (s *Script) answer(a insim.Answer) {
 		pb, _ := json.Marshal(p)
 		msgs[i] = string(pb)
 	}
-	go func() {
+	s.send(func() {
 		for _, m := range msgs {
 			c.HandleData(id, m)
 		}
-	}()
+	})
 }
 
 // Split cuts answer a, whose JSON is js, into parts of at most n bytes of

@@ -28,7 +28,7 @@ func TestHandlersRunOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		name := strings.TrimSuffix(path.Base(n), ".js")
-		body := string(b)
+		body := strings.ReplaceAll(string(b), "\r\n", "\n")
 		start := strings.Index(body, "(function () {\n\t'use strict';\n")
 		if start < 0 {
 			t.Fatalf("%s: no IIFE start", n)
