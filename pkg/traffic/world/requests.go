@@ -496,7 +496,7 @@ var standDelayWhy = []string{"waiting for passengers", "waiting for the load she
 // maybeStandDelay has the crew of it ask ground for a delay on the stand,
 // rarely; ground agrees and the push request comes that much later.
 func (it *controlled) maybeStandDelay() {
-	if it.dep == nil || it.gates.Load() || traffic.RandomFloat64() >= standDelayShare {
+	if it.dep == nil || it.calm || it.gates.Load() || traffic.RandomFloat64() >= standDelayShare {
 		return
 	}
 	d := standDelayMin + time.Duration(traffic.RandomInt64N(int64(standDelayMax-standDelayMin)))

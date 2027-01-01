@@ -9,6 +9,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.237.0] - 2027-01-01
+
+### Added
+
+- world: `SpawnRequest.NoSurprises` (`noSurprises`): none of the crew's random events for that flight, no delay asked on the stand, no rejected take-off, no unstable approach going round, no other runway or intersection asked for, no weather asked; for scripted films and scenarios (false: as before)
+
+## [0.236.1] - 2027-01-01
+
 ### Fixed
 
 - traffic: a departure that backtracks (no entry at the threshold) is cleared for take-off only once lined up at the end of its backtrack, after "enter runway 26 and backtrack, line up and wait"; it was cleared at its holding point when the take-off came with the arrival ahead landed (live, LOWI 26, AUA907); its crew reads the backtrack back
