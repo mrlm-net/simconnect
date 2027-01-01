@@ -52,6 +52,7 @@ v, ok := h.Aircraft("CSA1922") // its ControlView
 | `DumpDir` | write each fetched airport's raw facility records |
 | `AirportDumpDir` | write each fetched airport's offline data ([Offline](#offline-an-airport-without-the-simulator)) |
 | `SimlessAI` | fly in the core what MSFS AI would fly; never with the simulator ([Offline](#offline-an-airport-without-the-simulator)) |
+| `Overlay` | an airport data root (simconnect-data) added to every layout the World takes in ([Airport data overlay](#airport-data-overlay)) |
 | `Parked` | parked aircraft on the stands, for a host that draws them itself ([Parked aircraft](#parked-aircraft)); off by default |
 | `GroundVehicles` | ground vehicle kinds switched off from the start ([Ground vehicles on and off](#ground-vehicles-on-and-off)) |
 | `ModelProviders` | the host's model provider defaults ([Traffic models](#traffic-models)) |
@@ -286,6 +287,15 @@ The World can run with no simulator behind it (an ATC game can run it in WebAsse
 - **Serving it back.** `LoadAirportDir(dir)` serves an airport from such a directory instead of the simulator (each file optional), with its `weather.json` (a `WeatherFile`: wind, gusts, visibility, ceiling, temperature, QNH and precipitation for a representative day, written by hand) as the World's weather. `LoadAirportsFile(path, kinds...)` serves the worldwide airport list, used for diversions and en-route traffic; with kinds (`traffic.AirportKindTowered`, `AirportKindIFR`, `AirportKindAirfield`, `AirportKindShort`, `AirportKindWater`, `AirportKindNoRunway`, as simconnect-data's `airports.json` marks each airport in `kind`) it holds only those. `AirportRef.SelfAnnounce` (a CTAF, UNICOM or MULTICOM) and `GroundLayout` (taxi paths and parking; nil not told) carry the list's flags. `AirportDataDir(root, ref)` is where an airport's data is in simconnect-data: `<root>/<ICAO>` for a towered airport with an ICAO code, `<root>/fields/<kind>/<ident>` for the rest. `LoadFile(path)` and `LoadProceduresFile(path)` serve a single raw layout dump and a procedures dump.
 - **Weather.** `SetWeather(wx)` sets the weather the World uses (wind, QNH, the ATIS, the runway in use) over the simulator's; `nil` gives it back to the simulator. Without any, the World has no wind, QNH or ATIS, and chooses runways without wind.
 - **Flying without MSFS AI.** `Options.SimlessAI` flies in the core what MSFS AI would fly (arrivals down their STAR and approach, departures on their SID, en-route traffic). Never set it with the simulator. `worldtest.Start` (above) uses all of this.
+
+## Airport data overlay
+
+The simulator's facility data lacks some of what airport data has, such as runway-end turning pads. With `Options.Overlay` set to a data root (a simconnect-data checkout), every layout the World takes in gets that data from `<root>/<ICAO>/layout.json` when the file exists. This covers layouts from the simulator, from the disk cache (`DataDir/simcache`), from `LoadFile` or `LoadAirportDir`, and from an actuator over the wire. airport-map sets it with `-overlay <dir>`.
+
+- **What it adds.** For now, each runway end's turning pad (`primaryTurnPad` / `secondaryTurnPad`, see [Airport layout](airport-layout.md)). It goes onto the live runway end with the same number and designator, but only when that end has no pad of its own, so an offline `layout.json` that already has one keeps it. A pad for a runway the live layout lacks is skipped.
+- **Checked.** Each pad is checked against the live runway by `airport.CheckTurnPads`, as `Build` checks it. A pad it refuses is left out and logged (`LOWI overlay: airport: bad turning pad: ...`).
+- **Only in memory.** The disk cache and the dumps (`AirportDumpDir`, `DumpDir`) keep the simulator's records. The overlay is read again whenever a layout enters, so it also applies after a cache hit.
+- **Nothing to add.** With `""`, no file, or a file without pads, the layout is exactly the simulator's.
 
 ## Ground services
 
