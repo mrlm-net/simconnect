@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/mrlm-net/simconnect/pkg/dict"
+	"github.com/mrlm-net/simconnect/pkg/insim"
 )
 
 // The values a profile resolves. A profile gives some or all of them; the
@@ -170,6 +171,13 @@ type Value struct {
 	AtLeast *float64  `json:"atLeast,omitempty"`
 	// Scale multiplies the result (a frequency in kHz as MHz: 0.001); 0 is 1.
 	Scale float64 `json:"scale,omitempty"`
+	// InSim reads the value in the sim's JS instead (pkg/insim), when the
+	// in-sim bridge answers (Reader.SetInSim, Reader.RefreshInSim): steps
+	// in order (a setup var set, a wait, the read), the gets' values taken
+	// as Vars' are (Combine, TrueAt, AtLeast, Scale). Without the bridge
+	// the value reads Vars as before; a value with InSim alone is then
+	// not in State.Values.
+	InSim []insim.Step `json:"inSim,omitempty"`
 	// Note says how it was found ("measured", "assumed: ...").
 	Note string `json:"note,omitempty"`
 }
@@ -436,8 +444,11 @@ func ReadProfile(r io.Reader) (Profile, error) {
 		return Profile{}, fmt.Errorf("systems: reading profile: %w", err)
 	}
 	for k, v := range p.Values {
-		if len(v.Vars) == 0 && !IsInstrument(k) {
+		if len(v.Vars) == 0 && len(v.InSim) == 0 && !IsInstrument(k) {
 			return Profile{}, fmt.Errorf("systems: profile %q value %s: no vars", p.Name, k)
+		}
+		if err := checkInSim(v.InSim, true); err != nil {
+			return Profile{}, fmt.Errorf("systems: profile %q value %s: inSim: %w", p.Name, k, err)
 		}
 		switch v.Combine {
 		case "", "any", "max", "min", "bits":
@@ -445,7 +456,36 @@ func ReadProfile(r io.Reader) (Profile, error) {
 			return Profile{}, fmt.Errorf("systems: profile %q value %s: combine %q (any, max, min, bits)", p.Name, k, v.Combine)
 		}
 	}
+	for k, a := range p.Actions {
+		if err := checkInSim(a.InSim, false); err != nil {
+			return Profile{}, fmt.Errorf("systems: profile %q action %s: inSim: %w", p.Name, k, err)
+		}
+	}
 	return p, nil
+}
+
+// checkInSim reports in-sim steps that cannot run; a value's must read
+// something (a get), and only an action's set steps take the arg.
+func checkInSim(steps []insim.Step, value bool) error {
+	if len(steps) == 0 {
+		return nil
+	}
+	if err := insim.Validate(steps); err != nil {
+		return err
+	}
+	gets := 0
+	for i, s := range steps {
+		if s.Op == insim.OpGet {
+			gets++
+		}
+		if s.Arg && (value || s.Op != insim.OpSet) {
+			return fmt.Errorf("step %d: arg on a %s step of a %s", i+1, s.Op, map[bool]string{true: "value", false: "action"}[value])
+		}
+	}
+	if value && gets == 0 {
+		return fmt.Errorf("no get step")
+	}
+	return nil
 }
 
 // For is the profile to read a with: the default, the first matching
@@ -534,14 +574,15 @@ func withDoors(p Profile) Profile {
 func sameValue(a, b Value) bool {
 	sameAtLeast := a.AtLeast == nil && b.AtLeast == nil || a.AtLeast != nil && b.AtLeast != nil && *a.AtLeast == *b.AtLeast
 	return slices.Equal(a.Vars, b.Vars) && a.unit() == b.unit() && a.Combine == b.Combine &&
-		slices.Equal(a.TrueAt, b.TrueAt) && sameAtLeast && a.Scale == b.Scale
+		slices.Equal(a.TrueAt, b.TrueAt) && sameAtLeast && a.Scale == b.Scale && slices.Equal(a.InSim, b.InSim)
 }
 
 // sameAction reports whether a and b operate a control the same way.
 func sameAction(a, b Action) bool {
 	sameData := a.Data == nil && b.Data == nil || a.Data != nil && b.Data != nil && *a.Data == *b.Data
 	return a.Press == b.Press && a.Set == b.Set && slices.Equal(a.Also, b.Also) && a.Event == b.Event && a.Toggle == b.Toggle &&
-		sameData && a.EFB == b.EFB && a.Counter == b.Counter && slices.Equal(a.Positions, b.Positions) && slices.Equal(a.Args, b.Args)
+		sameData && a.EFB == b.EFB && a.Counter == b.Counter && slices.Equal(a.Positions, b.Positions) && slices.Equal(a.Args, b.Args) &&
+		a.Exact == b.Exact && slices.Equal(a.InSim, b.InSim)
 }
 
 // withCounters reads each counted button's counter (Action.Counter) as
@@ -599,7 +640,19 @@ func (v Value) resolve(read map[varUnit]float64) float64 {
 	}
 	vals := make([]float64, 0, len(v.Vars))
 	for _, name := range v.Vars {
-		x := read[varUnit{name, v.unit()}]
+		vals = append(vals, read[varUnit{name, v.unit()}])
+	}
+	return v.combine(vals)
+}
+
+// combine is v from its variables' values, in order (Vars read, or its
+// InSim gets): TrueAt, Combine, Scale and AtLeast applied.
+func (v Value) combine(raw []float64) float64 {
+	if len(raw) == 0 {
+		return 0
+	}
+	vals := make([]float64, 0, len(raw))
+	for _, x := range raw {
 		if len(v.TrueAt) > 0 {
 			if slices.Contains(v.TrueAt, x) {
 				x = 1
@@ -713,7 +766,20 @@ type Action struct {
 	// TransmitClientEventEx1 for on and off alike (a toggle: with Toggle,
 	// only when the state differs); the client needs ControlClientEx1.
 	Args []uint32 `json:"args,omitempty"`
-	Note string   `json:"note,omitempty"`
+	// Exact: with the in-sim bridge, Set reads the control's state in the
+	// sim (the value of the same name's InSim steps), operates the control
+	// while it is wrong (at most ExactTries times, ExactGap apart) and
+	// reads it again; ErrNotExact when it stays wrong. Without the bridge,
+	// or with a value without InSim, Set works as before.
+	Exact bool `json:"exact,omitempty"`
+	// InSim operates the control in the sim's JS (pkg/insim) when the
+	// bridge answers: steps in order, a set step with "arg" writing the
+	// value wanted (Set: On or 1 / Off or 0; SetValue: the value after
+	// Min, Max, Scale and Offset; Press: On or 1). Without the bridge the
+	// action's other way is used; with none, the error is
+	// insim.ErrNotInstalled.
+	InSim []insim.Step `json:"inSim,omitempty"`
+	Note  string       `json:"note,omitempty"`
 }
 
 // The actions a profile may give: the radios' swap (pkg/avionics), and

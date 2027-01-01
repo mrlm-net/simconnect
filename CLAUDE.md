@@ -30,6 +30,7 @@ Use `devstack:mrlm` agents, skills, and commands for all development tasks. Prim
 - `pkg/avionics` — user aircraft radios: COM active/standby, swap, squawk
 - `pkg/gsx` — GSX Pro state from its L:vars (services, passengers, cargo, doors, gate), settable names
 - `pkg/lvars` — write L:vars on the user aircraft (our own signals, GSX settings)
+- `pkg/insim` — in-sim add-on API (MSFS 2024): one Community package (`package/`: core `mrlm_insim.js` + `handlers/<name>.js`, listed in its HANDLERS), one CommBus protocol, `Client.Call` + typed wrappers (`SimVars` for handler "simvar", used by pkg/systems profiles' `inSim` and `exact`); `insim/weather` the weather presets and METARs; `insim/facility` airport data, magvar, airspace boundaries; `insim/insimtest` the core played in Go
 - `pkg/systems` — user aircraft systems by profile: default SimVars, per-model JSON (Fenix L:vars), local overrides, take-off speeds
 - `pkg/vfr` — VFR fun flights: route guidance and leg switching, Passed, circuits, final/downwind spawns and Place, touchdown detector, autopilot steering (systems Controls), route as .pln into the GPS
 - `pkg/flight` — flight recording: Recorder (any object, every frame), Track (versioned JSON lines, At interpolation)

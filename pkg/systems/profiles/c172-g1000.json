@@ -9,8 +9,20 @@
     "avionics2": { "vars": ["AVIONICS MASTER SWITCH:2"], "unit": "bool", "note": "assumed: avionics switch BUS 2" },
     "volts": { "vars": ["ELECTRICAL BUS VOLTAGE:1"], "unit": "volts", "note": "measured live 2026-12-31: ELECTRICAL MAIN BUS VOLTAGE reads 0 V on a powered C172, ELECTRICAL BUS VOLTAGE:n the real bus volts; the main bus as index 1 is to confirm live" },
     "powered": { "vars": ["ELECTRICAL BUS VOLTAGE:1"], "unit": "volts", "atLeast": 10, "note": "main bus at 10 V or more, as the default; index 1 to confirm live" },
-    "avionicsBus1": { "vars": ["ELECTRICAL BUS VOLTAGE:6"], "unit": "volts", "atLeast": 1, "note": "avionics bus 1 is electrical bus 6 (live 2026-12-31); powered at 1 V or more" },
-    "avionicsBus2": { "vars": ["ELECTRICAL BUS VOLTAGE:7"], "unit": "volts", "atLeast": 1, "note": "avionics bus 2 is electrical bus 7; powered at 1 V or more (ELECTRICAL BUS VOLTAGE:n reads live, 2026-12-31; BUS VOLTAGE:n is rejected, exception 7)" },
+    "avionicsBus1": { "vars": ["ELECTRICAL BUS VOLTAGE:6"], "unit": "volts", "atLeast": 1,
+      "inSim": [
+        { "op": "set", "var": "A:BUS LOOKUP INDEX", "unit": "number", "value": 1 },
+        { "op": "wait", "ms": 150 },
+        { "op": "get", "var": "BUS CONNECTION ON:6", "unit": "bool" }
+      ],
+      "note": "avionics bus 1 is electrical bus 6 (live 2026-12-31); powered at 1 V or more. With the in-sim bridge: the link from bus 1 to bus 6 (BUS LOOKUP INDEX 1, 150 ms, BUS CONNECTION ON:6: right only in the sim's JS, live 2027-01-01; over SimConnect it reads 1 with the link off, battery on or off, and bus 6 read 24.5 V with its link off: the volts are no fallback for the link); the bridge path itself not checked live" },
+    "avionicsBus2": { "vars": ["ELECTRICAL BUS VOLTAGE:7"], "unit": "volts", "atLeast": 1,
+      "inSim": [
+        { "op": "set", "var": "A:BUS LOOKUP INDEX", "unit": "number", "value": 1 },
+        { "op": "wait", "ms": 150 },
+        { "op": "get", "var": "BUS CONNECTION ON:7", "unit": "bool" }
+      ],
+      "note": "avionics bus 2 is electrical bus 7; powered at 1 V or more (ELECTRICAL BUS VOLTAGE:n reads live, 2026-12-31; BUS VOLTAGE:n is rejected, exception 7). With the in-sim bridge: the link from bus 1 to bus 7, read as avionicsBus1's; the bridge path not checked live" },
     "apPowered": { "vars": ["CIRCUIT AUTOPILOT ON"], "unit": "bool", "note": "assumed: the autopilot circuit (on avionics bus 2); to check live" },
     "mixture1": { "vars": ["GENERAL ENG MIXTURE LEVER POSITION:1"], "unit": "percent", "note": "standard: 100 full rich, 0 idle cut-off" },
     "fuelSelector": { "vars": ["FUEL TANK SELECTOR:1"], "unit": "enum", "note": "standard enum: 1 all (BOTH), 2 left, 3 right; BOTH as 1 assumed, to check live" },
@@ -27,10 +39,10 @@
   "actions": {
     "jetway": {}, "stairs": {}, "baggage": {}, "catering": {}, "powerSupply": {}, "pushback": {},
     "battery": { "event": "MASTER_BATTERY_ON", "offEvent": "MASTER_BATTERY_OFF", "note": "live (sim-remote, 2026-12-16)" },
-    "avionicsBus1": { "event": "ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE", "args": [6, 1], "toggle": true,
-      "note": "avionics bus 1 (electrical bus 6) linked to bus 1, toggled only when its voltage (avionicsBus1) differs; live (sim-remote, 2026-12-16)" },
-    "avionicsBus2": { "event": "ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE", "args": [7, 1], "toggle": true,
-      "note": "avionics bus 2 (electrical bus 7) linked to bus 1, toggled only when its voltage (avionicsBus2) differs; live (sim-remote, 2026-12-16)" },
+    "avionicsBus1": { "event": "ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE", "args": [6, 1], "toggle": true, "exact": true,
+      "note": "avionics bus 1 (electrical bus 6) linked to bus 1, toggled only when its voltage (avionicsBus1) differs; live (sim-remote, 2026-12-16). Exact with the in-sim bridge: the link read in the sim, toggled while wrong (at most 3 times, 700 ms apart), read again; not checked live" },
+    "avionicsBus2": { "event": "ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE", "args": [7, 1], "toggle": true, "exact": true,
+      "note": "avionics bus 2 (electrical bus 7) linked to bus 1, toggled only when its voltage (avionicsBus2) differs; live (sim-remote, 2026-12-16). Exact with the in-sim bridge, as avionicsBus1; not checked live" },
     "fuelPump": { "event": "FUELSYSTEM_PUMP_ON", "offEvent": "FUELSYSTEM_PUMP_OFF", "data": 1, "note": "pump 1; live (sim-remote, 2026-12-16)" },
     "fuelSelector": { "event": "FUEL_SELECTOR_SET", "value": true, "note": "SetValue 1 all (BOTH, assumed), 2 left, 3 right; not checked live" },
     "mixture1": { "event": "MIXTURE_SET", "value": true, "scale": 163.83, "note": "SetValue 0…100 percent as 0…16383; live (sim-remote, 2026-12-16)" },

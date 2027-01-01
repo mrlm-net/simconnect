@@ -95,6 +95,12 @@ type Reader struct {
 	ready   bool
 	defined bool // the definition was registered once: cleared before again
 	last    State
+	// The in-sim bridge (SetInSim) and the values it read last
+	// (RefreshInSim), by name; gen counts Use, so a refresh started before
+	// one is dropped.
+	bridge  InSim
+	inSimAt map[string]inSimRead
+	gen     int
 }
 
 // NewReader returns a Reader on client with its definition and request IDs.
@@ -108,6 +114,7 @@ func (r *Reader) Use(p Profile) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.profile, r.vars, r.ready = p, p.vars(), false
+	r.inSimAt, r.gen = nil, r.gen+1
 }
 
 // Reset forgets the registration (a new connection).
@@ -172,7 +179,7 @@ func (r *Reader) Handle(msg engine.Message) (State, bool) {
 	for i, v := range r.vars {
 		read[v] = raw[i]
 	}
-	r.last = resolveState(r.profile, read)
+	r.last = resolveStateWith(r.profile, read, r.freshInSim())
 	return r.last, true
 }
 
@@ -185,9 +192,20 @@ func (r *Reader) State() State {
 
 // resolveState resolves every value of p from the variables read.
 func resolveState(p Profile, read map[varUnit]float64) State {
+	return resolveStateWith(p, read, nil)
+}
+
+// resolveStateWith is resolveState with the values read in the sim
+// (inSim, by name) in place of their SimConnect readings.
+func resolveStateWith(p Profile, read map[varUnit]float64, inSim map[string]float64) State {
 	s := State{Values: map[string]float64{}}
 	for k, v := range p.Values {
-		if !IsInstrument(k) {
+		if IsInstrument(k) {
+			continue
+		}
+		if x, ok := inSim[k]; ok {
+			s.Values[k] = x
+		} else if len(v.Vars) > 0 || len(v.InSim) == 0 {
 			s.Values[k] = v.resolve(read)
 		}
 	}
