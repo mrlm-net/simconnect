@@ -493,6 +493,9 @@ func Readback(t Transmission) (Transmission, bool) {
 		}
 	case IntentLineUp:
 		s = capital(runwayAt(p)) + ", line up and wait"
+		if p[ParamBacktrack] != "" {
+			s = "Enter " + runwayAt(p) + " and backtrack, line up and wait"
+		}
 		if p[ParamBehind] != "" {
 			s = fmt.Sprintf("Behind the %s %s, line up and wait runway %s, behind", behindHow(p), p[ParamBehind], p[ParamRunway])
 		}

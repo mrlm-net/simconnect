@@ -882,6 +882,16 @@ func (t *towers) apply(icao, rwy string, c traffic.RunwayClearances, ours map[st
 		}
 		return !it.graph.ThresholdEntry(end(tail))
 	}
+	// Lined up at the end of its backtrack, turned for the take-off.
+	linedUp := func(tail string) bool {
+		it := ours[tail]
+		if it == nil {
+			return false
+		}
+		it.mu.Lock()
+		defer it.mu.Unlock()
+		return it.view.State == "lined up"
+	}
 	// Traffic close behind on final: "no delay, traffic on 5 mile final".
 	takeoffSaid := func(cs string) traffic.Transmission {
 		if nm, ok := c.NoDelay[cs]; ok {
@@ -933,6 +943,14 @@ func (t *towers) apply(icao, rwy string, c traffic.RunwayClearances, ours map[st
 		})
 	}
 	for _, cs := range c.Takeoff {
+		// One that backtracks is told to enter and backtrack first and
+		// cleared for take-off only once lined up at the end (live, LOWI:
+		// AUA907 cleared for take-off at the holding point, told to
+		// backtrack 11 s later).
+		if backtracks(cs) && !linedUp(cs) {
+			give(cs, "lineup", traffic.Backtracked(traffic.AtEntry(traffic.ClearedLineUp(cs, end(cs)), entry(cs)), true), func(it *controlled) error { t.clearLineUp(it); return nil })
+			continue
+		}
 		give(cs, "takeoff", takeoffSaid(cs), func(it *controlled) error { return it.dep.ClearForTakeoff() })
 	}
 	// Cleared for take-off but not rolling yet, and someone else on the
