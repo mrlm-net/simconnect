@@ -12,6 +12,9 @@ import (
 
 // A 64-bit build passes a wide value in one slot, exactly as before.
 func TestU64Words64(t *testing.T) {
+	if wordSize != 8 {
+		t.Skip("a uintptr holds 32 bits in this build")
+	}
 	for _, v := range []uint64{0, 1, 0xDEADBEEF, 0x0123456789ABCDEF, math.MaxUint64} {
 		got := u64Words(v, 8)
 		if len(got) != 1 || uint64(got[0]) != v {
