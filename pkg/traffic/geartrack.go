@@ -105,8 +105,8 @@ func mainTrackFor(model string) (mainTrack, bool) {
 
 // turnGear is what a turn round on a turning pad is planned with: the
 // mover's wheelbase (nose to main gear, moverGear), the main gear's half
-// track and the nose wheel's steering angle at most.
-type turnGear struct{ wheelbase, halfTrack, steerDeg float64 }
+// track, the nose wheel's steering angle at most, and the wingspan.
+type turnGear struct{ wheelbase, halfTrack, steerDeg, span float64 }
 
 // turnGearFor is model's turnGear. A type mainTracks has no figures for
 // takes the A320's half track scaled by its span and the A320's steering
@@ -114,16 +114,36 @@ type turnGear struct{ wheelbase, halfTrack, steerDeg float64 }
 func turnGearFor(model string) turnGear {
 	prof := ProfileFor(model)
 	wb := moverGear(prof.Motion, model).WheelbaseMeters
+	span := prof.WingspanM
+	if span <= 0 {
+		span = DefaultMotionProfile().SpanMeters
+	}
 	t, ok := mainTrackFor(model)
 	if !ok {
 		a := mainTracks["A320"]
-		span := prof.WingspanM
-		if span <= 0 {
-			span = DefaultMotionProfile().SpanMeters
-		}
 		t = mainTrack{HalfM: a.HalfM * span / DefaultMotionProfile().SpanMeters, SteerDeg: a.SteerDeg}
 	}
-	return turnGear{wheelbase: wb, halfTrack: t.HalfM, steerDeg: t.SteerDeg}
+	return turnGear{wheelbase: wb, halfTrack: t.HalfM, steerDeg: t.SteerDeg, span: span}
+}
+
+// wingOverEdgeM: how far past the runway's edge a wingtip may sweep in the
+// teardrop (over the shoulder, every wheel on the runway), m. An estimate:
+// no source read gives one.
+const wingOverEdgeM = 2.5
+
+// fitsTeardrop is whether g turns round in the teardrop of radius r on a
+// runway width wide: its nose wheel steers r (minRadius), and its outer
+// wingtip, half the span out from the main gear's circle (radius
+// sqrt(r² - wheelbase²) about the turn's centre on the centreline), stays
+// within wingOverEdgeM past the edge. At LOWI (43.54 m, r 16.8): a C172
+// (tip 22.2 m out) and an E190 fit; an ATR 72 (27.1), A319, A320, DHC-8-400
+// do not, and a B737-800 or CRJ-700 cannot steer it.
+func (g turnGear) fitsTeardrop(r, width float64) bool {
+	if g.minRadius() > r {
+		return false
+	}
+	mains := math.Sqrt(math.Max(0, r*r-g.wheelbase*g.wheelbase))
+	return mains+g.span/2 <= width/2+wingOverEdgeM
 }
 
 // minRadius is the nose gear's path radius at the steering angle at most:
