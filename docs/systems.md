@@ -152,6 +152,8 @@ The profile's **actions** give the COM swap as the RMP transfer key, `L:S_PED_RM
 
 An action is one of: `press` (a button variable clicked), `set` (a variable set to the state wanted, 1 or 0), `event` (a key event; with `toggle` sent only when the state differs, with `data` for its parameter), `efb` (a boolean data ref written through the aircraft's tablet API, `Profile.EFB`; `Controls.SetEFBHost` for an app on another machine), or `counter` (a counted push button, see below). `note` documents it.
 
+**In the sim.** A value's `inSim` and an action's `inSim` and `exact` are read and operated in the simulator's own JavaScript, through the in-sim bridge (`pkg/insim`). They are for variables SimConnect reads wrong, such as the C172's avionics bus links. Without the bridge, everything works as before. See [In-sim add-on API](insim-bridge.md).
+
 ## Ground controls
 
 `Controls` operates the user aircraft's ground controls by name, the same way for every aircraft: `Door(n)`, `Chocks`, `GPU`, `ParkingBrake`. The profile says how:
@@ -298,6 +300,8 @@ The default: `MASTER_BATTERY_SET 1` unless `battery`, then `AVIONICS_MASTER_SET 
 | `mixture1` | GENERAL ENG MIXTURE LEVER POSITION:1 (percent) |
 | `fuelSelector` | FUEL TANK SELECTOR:1 (1 all, BOTH assumed; 2 left, 3 right) |
 | `fuelPump` | GENERAL ENG FUEL PUMP SWITCH:1 |
+
+**In-sim bus links.** With the in-sim bridge, `avionicsBus1` and `avionicsBus2` read the links from bus 1 to buses 6 and 7 instead, and their actions are exact. Over SimConnect the links read wrong (live 2027-01-01). The bridge path is not checked live. See [In-sim add-on API](insim-bridge.md#the-stock-c172-g1000).
 
 **Power-up.** `AVIONICS_MASTER_SET` alone leaves avionics bus 2 dark, and the autopilot (`AP_MASTER`) then does nothing. The C172's power-up is the battery, the avionics master, `AVIONICS_MASTER_2_SET 1`, and, while avionics switch 2 is on with the main bus powered and bus 7 under 1 V, `ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE` (7, 1) once: it toggles, so only in that state.
 

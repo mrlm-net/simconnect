@@ -56,6 +56,12 @@ type Controls struct {
 	// steps sent since Use or Reset, by index.
 	powerUp  []PowerStep
 	onceSent map[int]bool
+	// The in-sim bridge (SetInSim), the profile's values (an exact
+	// control's in-sim reading) and the wait between an exact control's
+	// tries (ExactGap).
+	bridge   InSim
+	values   map[string]Value
+	exactGap time.Duration
 }
 
 // NewControls returns Controls on client, its IDs from base
@@ -64,7 +70,7 @@ func NewControls(client ControlClient, base uint32) *Controls {
 	if base == 0 {
 		base = DefaultControlBase
 	}
-	return &Controls{client: client, base: base, events: map[string]uint32{}, defs: map[string]uint32{}, efbHost: "127.0.0.1"}
+	return &Controls{client: client, base: base, events: map[string]uint32{}, defs: map[string]uint32{}, efbHost: "127.0.0.1", exactGap: ExactGap}
 }
 
 // SetEFBHost sets the host the sim (and the aircraft's tablet) runs on,
@@ -111,6 +117,7 @@ func (c *Controls) Use(p Profile) {
 	defer c.mu.Unlock()
 	c.actions, c.efb = fitted(p.Actions), p.EFB
 	c.powerUp, c.onceSent = p.PowerUp, nil
+	c.values = p.Values
 }
 
 // Can reports whether the aircraft's profile gives a way to operate name.
@@ -130,6 +137,17 @@ func (c *Controls) Set(name string, on bool, now State) error {
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNoControl, name)
 	}
+	if b, v, ok := c.inSimOf(name, a); ok {
+		if done, err := c.exact(b, name, a, v, on); done {
+			return err
+		}
+	}
+	return c.set(name, a, on, now)
+}
+
+// set operates action a of control name to on: through the bridge when
+// it has InSim steps, else its own way.
+func (c *Controls) set(name string, a Action, on bool, now State) error {
 	want := 0.0
 	if on {
 		want = 1
@@ -138,6 +156,9 @@ func (c *Controls) Set(name string, on bool, now State) error {
 		}
 	} else if a.Off != nil {
 		want = *a.Off
+	}
+	if done, err := c.inSimWrite(a, want); done {
+		return err
 	}
 	switch {
 	case len(a.Positions) > 0:
@@ -310,6 +331,13 @@ func (c *Controls) Press(name string, now State) error {
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNoControl, name)
 	}
+	press := 1.0
+	if a.On != nil {
+		press = *a.On
+	}
+	if done, err := c.inSimWrite(a, press); done {
+		return err
+	}
 	switch {
 	case len(a.Positions) > 0:
 		pos := 1.0
@@ -355,6 +383,24 @@ func (c *Controls) SetValue(name string, v float64, now State) error {
 	c.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("%w: %s", ErrNoControl, name)
+	}
+	if len(a.InSim) > 0 {
+		arg := v
+		if a.Min != nil {
+			arg = math.Max(arg, *a.Min)
+		}
+		if a.Max != nil {
+			arg = math.Min(arg, *a.Max)
+		}
+		if a.Scale != nil {
+			arg *= *a.Scale
+		}
+		if a.Offset != nil {
+			arg += *a.Offset
+		}
+		if done, err := c.inSimWrite(a, arg); done {
+			return err
+		}
 	}
 	if len(a.Positions) > 0 {
 		return c.position(name, a, v)

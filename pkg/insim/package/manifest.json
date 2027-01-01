@@ -1,0 +1,19 @@
+{
+  "dependencies": [],
+  "content_type": "MISC",
+  "title": "simconnect in-sim add-ons",
+  "manufacturer": "mrlm-net",
+  "creator": "mrlm-net",
+  "package_version": "{VERSION}",
+  "minimum_game_version": "1.8.14",
+  "export_type": "Community",
+  "builder": "github.com/mrlm-net/simconnect",
+  "package_order_hint": "MISC",
+  "release_notes": {
+    "neutral": {
+      "LastUpdate": "",
+      "OlderHistory": ""
+    }
+  },
+  "total_package_size": "{SIZE}"
+}
