@@ -9,6 +9,16 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.241.0] - 2027-01-01
+
+### Added
+
+- insim: `InstallForce`, `Install` that replaces a newer copy too.
+
+### Fixed
+
+- insim: `Install` keeps a newer copy of the package (dotted version compared) and replaces only an older one or one with no readable version. Two programs built on different SDK versions replaced each other's copy at every start.
+
 ## [0.240.0] - 2027-01-01
 
 ### Added

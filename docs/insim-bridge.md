@@ -93,8 +93,8 @@ if insim.Installed(in.Packages) != insim.PackageVersion {
 
 `Install` writes the files, `layout.json` and `manifest.json`:
 
-- A copy of another version, older or newer, is replaced whole.
-- The current version is left as it is, so `Install` can be called on every start.
+- An older copy, or one with no readable version, is replaced whole.
+- The current version and a newer one are left as they are, so `Install` can be called on every start. Two programs built on different SDK versions don't replace each other's copy: the newest stays. `InstallForce` replaces a newer copy too.
 - A folder of that name that holds another package is left alone (`ErrForeignFolder`).
 
 `Uninstall` removes the package, and `Installed` gives the version installed ("" none).
