@@ -108,7 +108,7 @@ Declared distances and use per end (#1660, #1661) come the same way, from the AI
 | `primaryUse` / `secondaryUse` | `Use`, `ForTakeoff()`, `ForLanding()` | 0 take-offs and landings, 1 take-offs only, 2 landings only, 3 not used |
 | `primaryPreferred` / `secondaryPreferred` | `Preferred` | `true`: the airport's preferential end (the AIP's preferred runway or QFU, e.g. TFFJ 10, AD 2 TFFJ 22.1.3). `LimitsFor` lists the marked ends as `PreferredRunways` where `KnownLimits` has none (see [Airport limits](#airport-limits)) |
 
-A **turning pad** per end comes the same way (the simulator sends none): `primaryTurnPad` / `secondaryTurnPad` on the raw record (`RawRunway.PrimaryTurnPad`, `SecondaryTurnPad`), read into `RunwayEnd.TurnPad` (`airport.TurnPad`, JSON `turnPad` in a layout). Absent: no pad, and everything is as before.
+A **turning pad** per end comes the same way (the simulator sends none): `primaryTurnPad` / `secondaryTurnPad` on the raw record (`RawRunway.PrimaryTurnPad`, `SecondaryTurnPad`), read into `RunwayEnd.TurnPad` (`airport.TurnPad`, JSON `turnPad` in a layout). Absent: no pad, and everything is as before. Live, the simulator's layout gets the pads through `world.Options.Overlay` (airport-map: `-overlay <dir>`), a simconnect-data root: see [Airport data overlay](traffic-world.md#airport-data-overlay).
 
 | Field | Meaning |
 |---|---|

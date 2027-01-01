@@ -1014,7 +1014,7 @@ func runOn(ctx context.Context, st *state, client engine.Client, stream <-chan e
 			slowAt, slowWhat = traffic.Now(), "airport request "+icao
 			fmt.Fprintf(stdout, "🛫 Fetching facility data for %s...\n", icao)
 			refresh := st.takeRefresh(icao)
-			if l, raw, ok := sc.layout(icao); ok && !refresh {
+			if l, raw, ok := st.keptLayout(sc, icao); ok && !refresh {
 				// Kept on disk: as the loader would have it.
 				tlog.printf("%s: airport kept (%s): %d runways, %d stands, %d taxi points", l.ICAO, sc.dir, len(l.Runways), len(l.Parking), len(l.TaxiPoints))
 				st.cache.Put(l)
@@ -1136,6 +1136,9 @@ func runOn(ctx context.Context, st *state, client engine.Client, stream <-chan e
 					res.Err = fmt.Errorf("%s: %d messages dropped while it loaded (Options.QueueSize): load it again", res.ICAO, st.dropped.Load()-at)
 				}
 				delete(droppedAt, res.ICAO)
+				if res.Err == nil {
+					res.Layout = st.loadedLayout(res.Layout) // the overlay's data (Options.Overlay); res.Raw kept as the simulator gave it
+				}
 				if res.Err != nil {
 					tlog.printf("%s: airport not loaded: %v", res.ICAO, res.Err)
 				} else {

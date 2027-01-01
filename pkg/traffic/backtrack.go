@@ -113,6 +113,7 @@ func (c *TaxiController) startBacktrack(pose GroundPose, prof MotionProfile) boo
 	cum := func(i int) float64 { return pathLen(pts[:i+1]) }
 	path.LimitRange(cum(backStart), cum(turnEnd), BacktrackKts, prof.Decel)
 	path.LimitRange(cum(off+sh.arcFrom), cum(turnEnd), TurnSpeedKts, prof.Decel)
+	sh.limitSharp(path, cum(off), cum(off+sh.align), prof.Decel)
 	c.alignDist = cum(off + sh.align)
 	alignKts := LineUpSpeedKts
 	if c.takeoffCleared {
@@ -160,9 +161,8 @@ func (c *TaxiController) backtrackLeft(nose airport.LatLon) time.Duration {
 	along, sh := c.backtrackShape(entry)
 	onto := pathLen(append([]airport.LatLon{nose}, entry...))
 	back := math.Max(0, along-sh.backTo) + sh.backExtra
-	turn := sh.turnM
 	align := sh.alignM
 	s := lineUpStartIn.Seconds() +
-		(onto+align)/(LineUpSpeedKts*knot) + back/(BacktrackKts*knot) + turn/(TurnSpeedKts*knot)
+		(onto+align)/(LineUpSpeedKts*knot) + back/(BacktrackKts*knot) + sh.turnSeconds()
 	return time.Duration(s * float64(time.Second))
 }

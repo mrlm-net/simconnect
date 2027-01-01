@@ -113,6 +113,7 @@ Both events carry JSON strings. Asks go on `mrlm.insim.ask` (`insim.AskEvent`) t
 ```
 
 - `version` in every message is the core's protocol version (`insim.ProtocolVersion`).
+- A large answer comes in parts (see below).
 - `handlers` maps each handler to its own version.
 - `failed` lists the handler files that did not load.
 - The hello goes out once the handler files are loaded.
@@ -123,6 +124,30 @@ Core rules:
 - It runs asks one at a time, whatever their handler, so another ask cannot change a setup var such as BUS LOOKUP INDEX half way.
 - It runs an ID only once. If the same ID comes again, it sends the answer again, or sends nothing while the ask is still running. It forgets an ID after 60 s.
 - It makes a fresh CommBus listener every 20 s.
+- It answers an ask that runs longer than 20 s with `"ok": false, "code": "timeout"`, so a handler stuck on a sim call cannot hold up the asks after it.
+- The EFB loads every script in the app folder itself, and the core loads the handlers too (seen live in MSFS 2024). Each handler file starts with the core's `once` guard, so it runs only once.
+
+### Answers in parts
+
+One `Coherent.call` of several MB is lost on the way: a 3.9 MB boundaries answer never reached Go (measured live, MSFS 2024, 2027-01-01). So the core sends an answer whose JSON is longer than `PART_SIZE` characters (`insim.PartSize`, 16000) in parts, one call each. Smaller answers go as before.
+
+```json
+{"kind": "part", "partOf": "17", "handler": "boundaries", "version": 1, "part": 0, "parts": 3, "data": "{\"id\":\"17\",\"handler\":\"boundaries\",\"ok\":true,\"res\":{\"boundaries\":[..."}
+```
+
+- `data` is a slice of the whole answer's JSON. `part` counts from 0 up to `parts` − 1. Joined in order, the slices are the answer.
+- The limit of 16000 characters is an estimate, not measured. Small answers always arrived and 3.9 MB did not. Nothing in between was tried.
+- A cut never falls between the two halves of a surrogate pair.
+- When an ask is resent with the same ID, the core sends every part again.
+- A part carries no `id`, so a client from before parts leaves it alone. Such a client gets `ErrTimeout` for a large answer, as before. The protocol version stays 1: the ask and answer formats are unchanged, and a new client works with a 1.0.0 core, which never splits.
+
+The Go client joins the parts by ask ID and count, and then decodes the answer:
+
+- It keeps only the parts of an ask still waiting. Duplicates and parts out of range are dropped. A part that gives another count starts the join again.
+- Parts can come in any order.
+- It holds at most 16 answers at a time, up to `insim.MaxAnswerBytes` (32 MiB) each. A larger answer is dropped, and the ask ends in `ErrTimeout`.
+- The parts of an ask are forgotten when the ask ends. An answer with a part missing ends in `ErrTimeout`.
+- While parts keep coming, the ask is not resent. A resend would have the core send every part again.
 
 ## The Go client
 
@@ -158,15 +183,18 @@ p, err := weather.New(c).Set(ctx, "CLEAR")
 - **Old package:** `ErrUpdatePackage` ("update the in-sim package") comes at once when the handler is missing, older than needed, or the core is older. It comes from the handlers known, or from the core's `unknown_handler` answer. Nothing is sent to a handler known to be missing.
 - **Handler failure:** a handler's own failure gives `ErrFailed` with its message.
 
-For tests, `pkg/insim/insimtest` plays the core in Go. It is a `Bus` with handlers registered as Go functions, the ping, unknown handlers, a deaf listener, lost answers, no package, an older core, and the one-ID-once rule.
+For tests, `pkg/insim/insimtest` plays the core in Go. It is a `Bus` with handlers registered as Go functions, the ping, unknown handlers, a deaf listener, lost answers, no package, an older core, and the one-ID-once rule. It sends an answer over `insim.PartSize` bytes in parts, as the core does. `SetPartSize` changes the size, `SetPartFilter` reorders, repeats or loses parts, and `PartsSent` counts them.
+
+Where node is installed, `pkg/insim/facility` also runs the real core and `facility.js` in node (`testdata/core.js`, with the sim's calls stubbed). Without node those tests are skipped, and text checks of the scripts stand in, so CI does not need node.
 
 ## Adding a handler
 
-1. **The JS file:** `pkg/insim/package/html_ui/efb_ui/efb_apps/mrlm_insim/handlers/<name>.js`. It registers itself with a version and a function that takes the ask's `req` and returns its `res`, or a Promise of it. A thrown error or a rejection becomes the answer's `error`.
+1. **The JS file:** `pkg/insim/package/html_ui/efb_ui/efb_apps/mrlm_insim/handlers/<name>.js`. It registers itself with a version and a function that takes the ask's `req` and returns its `res`, or a Promise of it. A thrown error or a rejection becomes the answer's `error`. Its first statement is the `once` guard, before anything with a side effect such as a listener; `TestHandlersRunOnce` checks it. Time every sim call yourself: an unanswered one holds the ask until the core's 20 s timeout.
 
    ```js
    (function () {
        'use strict';
+       if (!window.__mrlmInsim || !window.__mrlmInsim.once('<name>')) return;
        window.__mrlmInsim.register('<name>', 1, function (req) {
            return { echo: req.say };
        });
@@ -222,6 +250,8 @@ For tests, `pkg/insim/insimtest` plays the core in Go. It is a `Bus` with handle
 - **`boundaries` `{"lat", "lon", "radius"}`:**
   - The radius is in metres, 20,000 by default.
   - The answer is `{"boundaries": [...]}`, the sim's boundary records, at most 500, each once.
+  - Positions (the vectors, `topLeft`, `bottomRight`) are rounded to 5 decimals, about 1 m. Empty fields (`0`, `""`, such as `originId` 0 or `radius` 0) are left out, which Go reads as the same zero. The sim's `"__Type"` is dropped. This halves the answer: 21 real records near LOWI went from 262 KB to 128 KB, and a typical one from 2.1 KB to 1.1 KB.
+  - A search near LOWI (20 km) gives 231 boundaries, 3.9 MB before rounding. It comes in parts.
   - Go: `Boundaries(ctx, lat, lon, radiusM)` gives `[]airspace.Airspace`, the record type of `pkg/airspace`. `Type` is the class or kind (`IsClass`, `String`); `MinAlt` and `MaxAlt` with their types give the floor and ceiling (`Floor`, `Ceiling`); `Shape()` gives the polygon (`Rings`, `Inside`, `Contains`).
 
 ## In profiles (pkg/systems)

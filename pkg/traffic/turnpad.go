@@ -23,7 +23,8 @@ import (
 //     lined up as close to the threshold as the teardrop or closer; a pad
 //     the type's turn does not fit keeps the teardrop.
 //
-// Without a pad, exactly the teardrop.
+// Without a pad, exactly the teardrop; so too for a type that turns round
+// in the teardrop (turnGear.fitsTeardrop: a C172 at LOWI), pad or not.
 
 // turnXY is a point in a runway end's frame: x meters in from its
 // Threshold along its Heading, y meters right of the centreline facing it.
@@ -48,6 +49,10 @@ type endTurnShape struct {
 	// is on a pad, guide whether along its guide line.
 	r          float64
 	pad, guide bool
+	// sharp: where the turn is taken at SharpTurnSpeedKts (withSharp),
+	// meters from pts[arcFrom]; sharpM their length. None in the teardrop.
+	sharp  [][2]float64
+	sharpM float64
 }
 
 // classicTurn is the teardrop of radius r centred a0 in: round from the
@@ -78,6 +83,10 @@ func endTurnAt(rwy airport.Runway, end airport.RunwayEnd, model string, r, a0 fl
 	if end.TurnPad == nil {
 		return classic
 	}
+	gear := turnGearFor(model)
+	if gear.fitsTeardrop(r, rwy.Width) {
+		return classic // a type that turns round in the runway's width needs no pad
+	}
 	if g := end.GuideLine(); len(g) >= 2 {
 		return guideTurn(end, g, a0-r)
 	}
@@ -85,13 +94,14 @@ func endTurnAt(rwy airport.Runway, end airport.RunwayEnd, model string, r, a0 fl
 	if len(polys) == 0 {
 		return classic
 	}
-	gear := turnGearFor(model)
 	key := padTurnKey{pad: end.TurnPad, thr: end.Threshold, hdg: end.Heading, width: rwy.Width, length: rwy.Length, gear: gear, r: r, a0: a0}
 	if sh, ok := padTurns.Load(key); ok {
 		return sh.(endTurnShape)
 	}
 	sh, ok := padTurn(newPavement(rwy, end, polys), gear, a0-r, classic)
-	if !ok {
+	if ok {
+		sh = withSharp(sh)
+	} else {
 		sh = classic
 	}
 	padTurns.Store(key, sh)
@@ -147,15 +157,117 @@ func guideTurn(end airport.RunwayEnd, g []airport.LatLon, minX float64) endTurnS
 	for i := 2; i <= turnEnd; i++ {
 		turn += xyDist(pts[i-1], pts[i])
 	}
-	return endTurnShape{
+	return withSharp(endTurnShape{
 		pts: pts, arcFrom: 1, turnEnd: turnEnd, align: turnEnd + 1,
 		leave: leave, join: join, near: leave + padLeaveM,
 		backTo: leave, backExtra: lead, turnM: turn, alignM: alignX - join,
 		extraM: lead + turn + (leave - join), guide: true, pad: true,
-	}
+	})
 }
 
 func xyDist(a, b turnXY) float64 { return math.Hypot(b.x-a.x, b.y-a.y) }
+
+// sharpStepM: how finely withSharp looks along a turn round (m).
+const sharpStepM = 0.5
+
+// withSharp marks where sh's turn (pts[arcFrom] to pts[turnEnd]) is as
+// sharp as a SharpTurnAngleDeg taxi turn: its heading changes by
+// SharpTurnAngleDeg or more within MaxWaypointSpacingMeters (the longest
+// leg between two taxi route points), centred there. Taken at
+// SharpTurnSpeedKts there (limitSharp), as a taxi route slows for such a
+// turn.
+func withSharp(sh endTurnShape) endTurnShape {
+	cum := make([]float64, len(sh.pts))
+	for i := 1; i < len(sh.pts); i++ {
+		cum[i] = cum[i-1] + xyDist(sh.pts[i-1], sh.pts[i])
+	}
+	heading := func(s float64) float64 {
+		i := 1
+		for i < len(sh.pts)-1 && cum[i] < s {
+			i++
+		}
+		for i > 1 && cum[i]-cum[i-1] < 1e-6 {
+			i--
+		}
+		a, b := sh.pts[i-1], sh.pts[i]
+		return math.Atan2(b.y-a.y, b.x-a.x) * 180 / math.Pi
+	}
+	// Looked for along all of sh (the lead onto the turn and the way back
+	// to the centreline too); sharpM counts the part in the turn.
+	base, last := cum[sh.arcFrom], cum[len(cum)-1]
+	half := MaxWaypointSpacingMeters / 2
+	sh.sharp, sh.sharpM = nil, 0
+	open := -1.0
+	for s := 0.0; ; s += sharpStepM {
+		s = math.Min(s, last)
+		d := math.Abs(headingDiff(heading(math.Max(s-half, 0)), heading(math.Min(s+half, last))))
+		if d >= SharpTurnAngleDeg && open < 0 {
+			open = s
+		}
+		if (d < SharpTurnAngleDeg || s >= last) && open >= 0 {
+			sh.sharp = append(sh.sharp, [2]float64{open - base, s - base})
+			sh.sharpM += math.Max(0, math.Min(s, cum[sh.turnEnd])-math.Max(open, base))
+			open = -1
+		}
+		if s >= last {
+			break
+		}
+	}
+	return sh
+}
+
+// limitSharp caps path at SharpTurnSpeedKts where the turn round sh, laid
+// on it from from to to (path meters), is as sharp as a SharpTurnAngleDeg
+// taxi turn (withSharp's test, on the path as laid), braking before at
+// decel (the taxi turns'). Down to it half that window before, as a taxi
+// route is on the leg to its turn's point (turnSpeed): the mover eases
+// onto a planned speed, and at the point itself was up to 0.3 kt over
+// (offline, LOWI). None for the teardrop: it is kept as it was.
+func (sh endTurnShape) limitSharp(path *GroundPath, from, to, decel float64) {
+	if len(sh.sharp) == 0 {
+		return
+	}
+	half := MaxWaypointSpacingMeters / 2
+	sharpAt := func(s float64) bool {
+		h1, ok1 := path.headingAt(s-half, 0)
+		h2, ok2 := path.headingAt(s+half, 0)
+		return ok1 && ok2 && math.Abs(headingDiff(h1, h2)) >= SharpTurnAngleDeg
+	}
+	from, to = math.Max(0, from-half), math.Min(path.Length(), to+half)
+	open := -1.0
+	for s := from; ; s += sharpStepM {
+		s = math.Min(s, to)
+		sharp := sharpAt(s)
+		if sharp && open < 0 {
+			open = math.Max(0, s-half)
+		}
+		if (!sharp || s >= to) && open >= 0 {
+			path.LimitRange(open, s, SharpTurnSpeedKts, decel)
+			open = -1
+		}
+		if s >= to {
+			break
+		}
+	}
+}
+
+// endTurnSpeeds plans an arrival's speed through its turn round sh at the
+// far end (from to to along path): one even deceleration from v0 (m/s) to
+// TurnSpeedKts by the turn, at least rolloutMinDecel, at most brake; and
+// SharpTurnSpeedKts where the turn is sharp (limitSharp), braking at decel,
+// the taxi turns'.
+func endTurnSpeeds(path *GroundPath, sh endTurnShape, from, to, v0, brake, decel float64) {
+	vt := TurnSpeedKts * ktsToMS
+	evenT := (v0*v0 - vt*vt) / (2 * math.Max(from, 1))
+	path.LimitRange(from, to, TurnSpeedKts, math.Min(math.Max(evenT, rolloutMinDecel), brake))
+	sh.limitSharp(path, from, to, decel)
+}
+
+// turnSeconds is how long sh's turn takes: at TurnSpeedKts, its sharp
+// parts at SharpTurnSpeedKts.
+func (sh endTurnShape) turnSeconds() float64 {
+	return (sh.turnM-sh.sharpM)/(TurnSpeedKts*knot) + sh.sharpM/(SharpTurnSpeedKts*knot)
+}
 
 // padPavement is where a turn round at an end may put a wheel, in its
 // frame: the runway (x from 0 to length, within hw of the centreline) and

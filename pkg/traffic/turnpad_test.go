@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -61,15 +62,12 @@ var padModels = []string{"FSLTL A320 Air France SL", "FSLTL_A319_ACA", "FSLTL_AT
 // gearPoints are the nose wheel and the outer main wheels of model at
 // pose, gear its mover profile (moverGear).
 func gearPoints(pose GroundPose, gear MotionProfile, model string) []airport.LatLon {
-	t, ok := mainTrackFor(model)
-	if !ok {
-		panic("no main gear track for " + model)
-	}
+	half := turnGearFor(model).halfTrack // the FSLTL track, else the estimate
 	main := offsetHeading(pose.Position, pose.Heading, -gear.RefAheadMeters)
 	return []airport.LatLon{
 		NoseGear(pose.Position, pose.Heading, gear),
-		offsetHeading(main, pose.Heading+90, t.HalfM),
-		offsetHeading(main, pose.Heading-90, t.HalfM),
+		offsetHeading(main, pose.Heading+90, half),
+		offsetHeading(main, pose.Heading-90, half),
 	}
 }
 
@@ -117,6 +115,11 @@ type turnWatch struct {
 	south, north float64
 	// worstAccel: the largest speed change a frame seen, m/s².
 	worstAccel float64
+	// path: the path laid, for the sharp turn checks; track the frames
+	// near the end (sharpFrame), clock their time.
+	path  *GroundPath
+	track []trackFrame
+	clock float64
 	// guide: the end's guide line the nose is to follow (nil none);
 	// offGuide the farthest the nose got from it while off the
 	// centreline.
@@ -191,7 +194,98 @@ func (w *turnWatch) frame(p GroundPose, dt float64) {
 			w.t.Errorf("%s: speed %.2f → %.2f kt in a frame (%.2f m/s², %.2f at most)", w.model, w.last.GroundSpeedKts, p.GroundSpeedKts, a, speedJumpMS2)
 		}
 	}
+	if w.started && w.path != nil && alongHeading(w.thr, w.hdg, nose) <= turnWatchM {
+		w.sharpFrame(p, dt)
+	}
 	w.last, w.started = p, true
+}
+
+// sharpFrame records a frame near the end: its pose, time and whether the
+// path laid turns there as sharply as a SharpTurnAngleDeg taxi turn
+// (SharpTurnAngleDeg within MaxWaypointSpacingMeters, centred at the
+// nose).
+func (w *turnWatch) sharpFrame(p GroundPose, dt float64) {
+	s, half := p.Distance, MaxWaypointSpacingMeters/2
+	h1, ok1 := w.path.headingAt(s-half, 0)
+	h2, ok2 := w.path.headingAt(s+half, 0)
+	sharp := ok1 && ok2 && math.Abs(headingDiff(h1, h2)) >= SharpTurnAngleDeg
+	w.clock += dt
+	w.track = append(w.track, trackFrame{pose: p, at: w.clock, sharp: sharp})
+}
+
+// trackFrame is a frame sharpFrame recorded.
+type trackFrame struct {
+	pose  GroundPose
+	at    float64 // seconds
+	sharp bool
+}
+
+// trackRadiusM: the turn rate and radius at a frame are those over the
+// track this far before and after it (the circle through the three
+// positions; the heading change over the time between the outer two).
+const trackRadiusM = 10.0
+
+// circumRadius is the radius of the circle through a, b and c (m); 0 on a
+// straight line.
+func circumRadius(a, b, c airport.LatLon) float64 {
+	ab, bc, ca := localDist(a, b), localDist(b, c), localDist(c, a)
+	s := (ab + bc + ca) / 2 // Heron: the triangle's area from its sides
+	area := math.Sqrt(math.Max(0, s*(s-ab)*(s-bc)*(s-ca)))
+	if area < 1e-6 {
+		return 0
+	}
+	return ab * bc * ca / (4 * area)
+}
+
+// checkSharp: a turn round on a pad has a part as sharp as a sharp taxi
+// turn, taken at SharpTurnSpeedKts at most, and there turning no faster
+// than SharpTurnSpeedKts on its tightest radius there gives: the
+// aircraft's track's (its reference point's, whose speed is
+// GroundSpeedKts), the turn rate over the same stretch. Each frame's own
+// turn rate is logged too. Speed jumps: frame.
+func (w *turnWatch) checkSharp() {
+	w.t.Helper()
+	cum := make([]float64, len(w.track))
+	for i := 1; i < len(w.track); i++ {
+		cum[i] = cum[i-1] + localDist(w.track[i-1].pose.Position, w.track[i].pose.Position)
+	}
+	n, fastest, maxRate, frameRate, minR := 0, 0.0, 0.0, 0.0, math.Inf(1)
+	j, k := 0, 0
+	for i, f := range w.track {
+		if !f.sharp {
+			continue
+		}
+		n++
+		fastest = math.Max(fastest, f.pose.GroundSpeedKts)
+		if i > 0 {
+			frameRate = math.Max(frameRate, math.Abs(headingDiff(w.track[i-1].pose.Heading, f.pose.Heading))/(f.at-w.track[i-1].at))
+		}
+		for j+1 < i && cum[i]-cum[j+1] >= trackRadiusM {
+			j++
+		}
+		for k < len(w.track)-1 && (k <= i || cum[k]-cum[i] < trackRadiusM) {
+			k++
+		}
+		if cum[i]-cum[j] < trackRadiusM || cum[k]-cum[i] < trackRadiusM {
+			continue
+		}
+		a, b := w.track[j], w.track[k]
+		maxRate = math.Max(maxRate, math.Abs(headingDiff(a.pose.Heading, b.pose.Heading))/(b.at-a.at))
+		if r := circumRadius(a.pose.Position, f.pose.Position, b.pose.Position); r > 0 {
+			minR = math.Min(minR, r)
+		}
+	}
+	limit := SharpTurnSpeedKts * knot / minR * 180 / math.Pi
+	w.t.Logf("sharp part %d frames: %.2f kt at most, turning %.1f°/s at most (a frame's %.1f), %.1f at %.0f kt on its tightest radius %.1f m",
+		n, fastest, maxRate, frameRate, limit, SharpTurnSpeedKts, minR)
+	switch {
+	case n == 0:
+		w.t.Errorf("no part as sharp as a sharp taxi turn: nothing checked")
+	case fastest > SharpTurnSpeedKts+0.01:
+		w.t.Errorf("%.2f kt in the sharp part, %.0f at most", fastest, SharpTurnSpeedKts)
+	case maxRate > limit:
+		w.t.Errorf("turning %.1f°/s in the sharp part, %.1f at most (%.0f kt on %.1f m)", maxRate, limit, SharpTurnSpeedKts, minR)
+	}
 }
 
 // checkSides: at LOWI the pads are south; a turn on one goes past the
@@ -263,6 +357,7 @@ func runBacktrack(t *testing.T, endName, model string, pads map[string]airport.T
 	for i := 0; i < 60*600 && ctl.State() != TaxiLinedUp; i++ {
 		frame()
 		if ctl.mover != nil {
+			w.path = ctl.mover.Path()
 			w.frame(ctl.mover.Pose(), dt)
 		}
 	}
@@ -294,6 +389,7 @@ func backtrackOnPad(t *testing.T, endName, model string, pads map[string]airport
 		pad.watch.south, pad.watch.north, hw, pad.along, pad.off, pad.hdgError, pad.told.Round(time.Second), pad.flown.Round(time.Second),
 		plain.watch.south, plain.watch.north, plain.along, plain.hdgError, plain.told.Round(time.Second), plain.flown.Round(time.Second))
 	pad.watch.checkSides(hw)
+	pad.watch.checkSharp()
 	if math.Max(plain.watch.south, plain.watch.north) > hw {
 		t.Errorf("without a pad out %.1f/%.1f m: past the half width %.1f", plain.watch.south, plain.watch.north, hw)
 	}
@@ -412,9 +508,7 @@ func endTurnOnPad(t *testing.T, landName, model string, pads map[string]airport.
 	if err != nil {
 		t.Fatal(err)
 	}
-	v0, vt := 30*ktsToMS, TurnSpeedKts*ktsToMS
-	evenT := (v0*v0 - vt*vt) / (2 * from)
-	path.LimitRange(from, to, TurnSpeedKts, math.Min(math.Max(evenT, rolloutMinDecel), ro.BrakeDecel))
+	endTurnSpeeds(path, sh, from, to, 30*ktsToMS, ro.BrakeDecel, withDefaults(prof, DefaultMotionProfile()).Decel)
 	path.LimitRange(to, path.Length(), BacktrackKts, ro.BrakeDecel)
 	gear := moverGear(prof, model)
 	gear.Decel, gear.Jerk = ro.BrakeDecel, RolloutJerk
@@ -422,7 +516,7 @@ func endTurnOnPad(t *testing.T, landName, model string, pads map[string]airport.
 	// centreline (the main gear eases in behind the nose).
 	const dt, backOnM = 1.0 / 60, 40.0
 	m := NewGroundMoverFrom(path, gear, land.Heading, 30)
-	w := &turnWatch{t: t, rwy: rwy, thr: far.Threshold, hdg: far.Heading, gear: gear, model: model, guide: far.GuideLine()}
+	w := &turnWatch{t: t, rwy: rwy, thr: far.Threshold, hdg: far.Heading, gear: gear, model: model, guide: far.GuideLine(), path: path}
 	var p GroundPose
 	for range int(600 / dt) {
 		p = m.Step(dt)
@@ -437,6 +531,7 @@ func endTurnOnPad(t *testing.T, landName, model string, pads map[string]airport.
 	t.Logf("south %.1f north %.1f m (half width %.1f), radius %.1f, %.0f m past the turn %.1f m in, %.2f m off, heading %.1f° off, worst %.2f m/s²",
 		w.south, w.north, hw, sh.r, backOnM, alongHeading(far.Threshold, far.Heading, nose), off, headingDiff(far.Heading, p.Heading), w.worstAccel)
 	w.checkSides(hw)
+	w.checkSharp()
 	if math.Abs(off) > 0.5 || math.Abs(headingDiff(far.Heading, p.Heading)) > 1 {
 		t.Errorf("after the turn %.2f m off the centreline, heading %.1f (runway %.1f)", off, p.Heading, far.Heading)
 	}
@@ -461,6 +556,61 @@ func TestEndTurnOnThePad(t *testing.T) {
 	for _, model := range padModels {
 		for _, landName := range []string{"08", "26"} {
 			t.Run(model+"/"+landName, func(t *testing.T) { endTurnOnPad(t, landName, model, pads, false) })
+		}
+	}
+}
+
+// TestSmallTypeKeepsTheTeardrop: a C172 turns round in LOWI's width, so at
+// 08 and 26, guide line and pad or not, it backtracks and rolls to the end
+// exactly as without them: the same turn round, the same path, the same
+// time told.
+func TestSmallTypeKeepsTheTeardrop(t *testing.T) {
+	const model = "Asobo PassiveAircraft C172"
+	pads := lowiPads(t, true)
+	for _, endName := range []string{"08", "26"} {
+		t.Run(endName, func(t *testing.T) {
+			g := lowiGraph(t)
+			withPads(g, pads)
+			rwy, land, _ := g.Layout.RunwayEnd(endName)
+			plain := lowiGraph(t)
+			prwy, pland, _ := plain.Layout.RunwayEnd(endName)
+			a, b := endTurnShapeFor(rwy, land, model), endTurnShapeFor(prwy, pland, model)
+			if a.pad || a.guide || !reflect.DeepEqual(a, b) {
+				t.Fatalf("turn round with the pad %+v, without %+v", a, b)
+			}
+
+			ra := runBacktrack(t, endName, model, pads)
+			rb := runBacktrack(t, endName, model, nil)
+			if ra.told != rb.told {
+				t.Errorf("told %v, without %v", ra.told, rb.told)
+			}
+			const tail = 30 // the entry, the backtrack and the turn round
+			if len(ra.path) != len(rb.path) || len(ra.path) < tail {
+				t.Fatalf("%d path points, without %d", len(ra.path), len(rb.path))
+			}
+			for i := len(ra.path) - tail; i < len(ra.path); i++ {
+				if ra.path[i] != rb.path[i] {
+					t.Fatalf("path point %d: %v, without %v", i, ra.path[i], rb.path[i])
+				}
+			}
+		})
+	}
+}
+
+// TestTeardropFitByType: which types turn round in LOWI's 43.54 m width
+// (turnGear.fitsTeardrop) and which need the pad.
+func TestTeardropFitByType(t *testing.T) {
+	r, _ := endTurnRadius(airport.Runway{Width: 43.54})
+	for model, fits := range map[string]bool{
+		"Asobo PassiveAircraft C172": true,
+		"FSLTL_E190_KLM":             true,
+		"FSLTL_AT76_ABR":             false,
+		"FSLTL_A319_ACA":             false,
+		"FSLTL A320 Air France SL":   false,
+		"FSLTL_B738_RYR":             false,
+	} {
+		if got := turnGearFor(model).fitsTeardrop(r, 43.54); got != fits {
+			t.Errorf("%s: fits the teardrop %v, want %v", model, got, fits)
 		}
 	}
 }

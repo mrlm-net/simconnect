@@ -10,12 +10,13 @@
 // "code"}; code "unknown_handler" when the package has no such handler.
 // Hello when the handlers are loaded: {"kind": "hello", "version",
 // "handlers": {"<name>": <handler version>}, "failed": [names that did not
-// load]}. The handler "ping" answers {"version", "handlers"}.
+// load]}. The handler "ping" answers {"version", "handlers"}. An answer
+// over PART_SIZE goes in parts (send).
 //
 // Asks run one at a time, whatever their handler (a setup var such as BUS
 // LOOKUP INDEX is not changed by another ask half way). An ask heard again
 // with the same id is not run again: its answer, when there is one, is sent
-// again.
+// again (every part of it).
 (function () {
 	'use strict';
 	if (window.__mrlmInsim) return;
@@ -25,6 +26,13 @@
 	var ANSWER = 'mrlm.insim.answer';
 	var KEEP = 60000;
 	var LOAD_WAIT = 5000;
+	// ASK_WAIT: the longest one ask may run before it is answered as timed
+	// out, so a handler stuck on a sim call never holds up the asks after it.
+	var ASK_WAIT = 20000;
+	// PART_SIZE: the most answer JSON (characters) sent in one Coherent.call;
+	// a longer answer goes in parts (send). An estimate, not measured: small
+	// answers always arrived, 3.9 MB did not; nothing in between was tried.
+	var PART_SIZE = 16000;
 	// The handler files in handlers/, by name (a file may register several
 	// handlers): add a file, list it here.
 	var HANDLERS = ['simvar', 'weather', 'metar', 'facility'];
@@ -39,17 +47,56 @@
 		handlers[name] = fn;
 		versions[name] = version;
 	}
-	window.__mrlmInsim = { register: register, version: VERSION };
+	// once reports whether handler file name runs now: true the first time
+	// only (the EFB loads the app folder's scripts itself, the core too).
+	var ran = {};
+	function once(name) {
+		if (ran[name]) return false;
+		ran[name] = true;
+		return true;
+	}
+	window.__mrlmInsim = { register: register, version: VERSION, once: once };
 
 	register('ping', 1, function () {
 		return { version: VERSION, handlers: versions };
 	});
 
 	// Answers go out with Coherent.call: the listener's own call is never
-	// answered in this sim version (measured 2026-12-30).
+	// answered in this sim version (measured 2026-12-30). One call of
+	// several MB is lost (a 3.9 MB boundaries answer, measured live
+	// 2027-01-01), so an answer whose JSON is over PART_SIZE characters
+	// goes out in parts, one call each: {"kind": "part", "partOf": <id>,
+	// "handler", "version", "part": <0-based>, "parts": <n>, "data": <a
+	// slice of the answer's JSON>}. The parts carry no "id": a client
+	// that does not know them leaves them alone.
+	function call(s) {
+		Coherent.call('COMM_BUS_SIMCONNECT_CALLBACK', ANSWER, s);
+	}
 	function send(o) {
 		o.version = VERSION;
-		Coherent.call('COMM_BUS_SIMCONNECT_CALLBACK', ANSWER, JSON.stringify(o));
+		var s = JSON.stringify(o);
+		if (s.length <= PART_SIZE || !o.id) {
+			call(s);
+			return;
+		}
+		var parts = slices(s, PART_SIZE);
+		parts.forEach(function (d, i) {
+			call(JSON.stringify({ kind: 'part', partOf: o.id, handler: o.handler, version: VERSION, part: i, parts: parts.length, data: d }));
+		});
+	}
+	// slices cuts s into pieces of at most n characters, never between the
+	// two halves of a surrogate pair.
+	function slices(s, n) {
+		var out = [];
+		var at = 0;
+		while (at < s.length) {
+			var end = Math.min(at + n, s.length);
+			var c = s.charCodeAt(end - 1);
+			if (end < s.length && end - at > 1 && c >= 0xd800 && c <= 0xdbff) end--;
+			out.push(s.slice(at, end));
+			at = end;
+		}
+		return out;
 	}
 
 	// The handlers' folder: beside this script.
@@ -93,7 +140,14 @@
 		if (busy || !queue.length) return;
 		busy = true;
 		var q = queue.shift();
+		var over = false;
+		var watch = setTimeout(function () {
+			finish({ id: q.id, handler: q.handler, ok: false, code: 'timeout', error: 'handler ' + String(q.handler) + ' gave no answer in ' + ASK_WAIT + ' ms' });
+		}, ASK_WAIT);
 		function finish(a) {
+			if (over) return;
+			over = true;
+			clearTimeout(watch);
 			seen[q.id] = { at: Date.now(), answer: a };
 			busy = false;
 			send(a);

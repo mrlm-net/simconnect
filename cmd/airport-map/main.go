@@ -116,6 +116,7 @@ func main() {
 	scenes := flag.String("scenes", "", "directory of camera scenes (*.json), read on every play; the built-in ones otherwise")
 	dumpDir := flag.String("dump-dir", ".", "directory for -dump files")
 	file := flag.String("file", "", "serve airport data from a -dump JSON file instead of the simulator")
+	overlay := flag.String("overlay", "", "airport data root (simconnect-data: <ICAO>/layout.json) whose runway turning pads are added to every layout loaded (world.Options.Overlay)")
 	logDir := flag.String("log-dir", ".", "directory for the traffic control log (traffic-*.log)")
 	airways := flag.String("airways", "pkg/nav/testdata/LKPR-airways.json", "airway graph for flight plans (see examples/dump-airways); the airways around each loaded airport are read from the sim and added either way")
 	airspaceFlag := flag.String("airspace", "D", "class of the managed airports' control zones for VFR rules: C, D, E or G (#570)")
@@ -172,7 +173,7 @@ func main() {
 	}
 	var w *world.World
 	cameraCut = func(t traffic.Transmission) { w.HeardOnCamera(t) }
-	w = world.New(world.Options{ModelProviders: testProviders, LogDir: *logDir, Airways: graph, Airspace: zone, DataDir: *dumpDir, DumpDir: dumpTo, Scenes: *scenes,
+	w = world.New(world.Options{ModelProviders: testProviders, LogDir: *logDir, Airways: graph, Airspace: zone, DataDir: *dumpDir, DumpDir: dumpTo, Scenes: *scenes, Overlay: *overlay,
 		// The voice says what the radio carries; it cuts the camera as heard,
 		// and without it the camera cuts as it is said.
 		OnTransmission: func(t traffic.Transmission) {
@@ -199,7 +200,7 @@ func main() {
 		fmt.Printf("📂 Loaded %s from %s — offline mode\n", l, *file)
 	} else if *split {
 		// The actuator: the simulator side only, no front end, no log file.
-		act := world.New(world.Options{ModelProviders: testProviders, Airways: graph, Airspace: zone, DataDir: *dumpDir})
+		act := world.New(world.Options{ModelProviders: testProviders, Airways: graph, Airspace: zone, DataDir: *dumpDir, Overlay: *overlay})
 		world.Loopback(ctx, act, w)
 		fmt.Println("🔀 split: an actuator on the simulator, this map on its director")
 	} else {

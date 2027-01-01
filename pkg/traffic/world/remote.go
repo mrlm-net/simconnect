@@ -372,6 +372,12 @@ func (f *wireFeedOut) Traffic(scan []Traffic) { f.put("traffic", scan) }
 // feedIn hands a feed message from the wire to the director's feed, and to
 // its airport cache a layout loaded.
 func feedIn(m wireMsg, to simFeed, cache *airport.Cache) error {
+	return feedInOverlay(m, to, cache, "")
+}
+
+// feedInOverlay is feedIn with a layout given the airport data under
+// overlay first (Options.Overlay; "": none).
+func feedInOverlay(m wireMsg, to simFeed, cache *airport.Cache, overlay string) error {
 	arg := func(i int, v any) error {
 		if i >= len(m.Args) {
 			return fmt.Errorf("world: wire feed %s: argument %d missing", m.Method, i)
@@ -434,6 +440,7 @@ func feedIn(m wireMsg, to simFeed, cache *airport.Cache) error {
 		if e != "" {
 			err = wireError(e)
 		}
+		l = overlayLayout(overlay, l)
 		if l != nil && cache != nil {
 			cache.Put(l)
 		}
