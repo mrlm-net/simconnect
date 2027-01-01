@@ -164,7 +164,7 @@ func (t *towers) crewDecides(icao string, list []traffic.RunwayUser, ours map[st
 			why = runwayLightsOffWhy
 		case sheared:
 			why = "windshear"
-		case !checked && traffic.RandomFloat64() < crewUnstableShare:
+		case !checked && !it.calm && traffic.RandomFloat64() < crewUnstableShare:
 			why = "approach not stable"
 		}
 		if why == "" {
@@ -346,7 +346,7 @@ const (
 // holding point for a new clearance; the tower acknowledges (#621).
 func (t *towers) crewRejects(ours map[string]*controlled) {
 	for cs, it := range ours {
-		if it.dep == nil || it.gates.Load() {
+		if it.dep == nil || it.calm || it.gates.Load() {
 			continue
 		}
 		it.mu.Lock()
@@ -503,7 +503,7 @@ func crewIntersectionShare(model string) float64 {
 // does not ask (most), departs from an intersection already or the runway
 // has none. it.mu is held.
 func (it *controlled) crewEntry() string {
-	if it.dep == nil || it.view.Entry != "" || traffic.RandomFloat64() >= crewIntersectionShare(it.view.Model) {
+	if it.dep == nil || it.calm || it.view.Entry != "" || traffic.RandomFloat64() >= crewIntersectionShare(it.view.Model) {
 		return ""
 	}
 	return firstEntry(it.graph, it.ICAO, it.view.Runway, it.view.Model, it.view.Position, it.cc.surface(it.ICAO, it.view.Runway))

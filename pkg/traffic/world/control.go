@@ -259,6 +259,8 @@ type controlled struct {
 	// gates: the user gives every clearance ("hold at every clearance");
 	// otherwise the tower clears it onto and across runways (#393).
 	gates atomic.Bool
+	// calm: SpawnRequest.NoSurprises, set before it is started.
+	calm bool
 	// playerAt: when the player last gave it an instruction (unix ns), the
 	// safety net's deadline counted from it (#1096).
 	playerAt atomic.Int64
@@ -1329,6 +1331,11 @@ type SpawnRequest struct {
 	TugTitle string   `json:"tugTitle"` // ground vehicle title; "" = traffic.DefaultTugTitle
 	TugYaw   *float64 `json:"tugYaw"`   // tug heading against the aircraft, degrees (default traffic.TugYawDeg)
 	TugAhead *float64 `json:"tugAhead"` // tug reference point ahead of the nose gear, meters (default traffic.TugAheadMeters)
+	// NoSurprises: none of the crew's random events for this flight: no
+	// delay asked on the stand, no rejected take-off, no unstable approach
+	// going round, no other runway or intersection asked for, no weather
+	// asked (a scripted film or scenario). False: as before.
+	NoSurprises bool `json:"noSurprises,omitempty"`
 	// Turnaround (arrival): once parked the same aircraft departs again
 	// from its stand after DwellSec (±20 %, default 90 s; the "depart"
 	// action skips the wait), from the same runway (#296).
@@ -1651,7 +1658,7 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 			fixes = append(fixes, airFix{Ident: p.Ident, LatLon: p.Position})
 		}
 	}
-	it := &controlled{askedAt: spawnAt, approach: approach, fixes: fixes, defBase: defBase, ID: n, Kind: r.Kind, Tail: r.Tail, ICAO: g.Layout.ICAO, graph: g, stands: alloc, stand: r.Stand, other: r.Other, overnight: r.overnight, spoken: map[string]bool{}, removed: make(chan struct{}), cc: cc}
+	it := &controlled{askedAt: spawnAt, approach: approach, fixes: fixes, defBase: defBase, ID: n, Kind: r.Kind, Tail: r.Tail, ICAO: g.Layout.ICAO, graph: g, stands: alloc, stand: r.Stand, other: r.Other, overnight: r.overnight, calm: r.NoSurprises, spoken: map[string]bool{}, removed: make(chan struct{}), cc: cc}
 	if r.Kind == "departure" {
 		it.pushAt = r.pushAt
 	}
@@ -5520,7 +5527,7 @@ const queueSaidShare = 0.5
 // askWeather has the crew of it ask pos for the weather now and then, and
 // the controller answer with the wind and QNH.
 func (it *controlled) askWeather(pos traffic.Position) {
-	if traffic.RandomFloat64() >= weatherShare || it.gates.Load() {
+	if it.calm || traffic.RandomFloat64() >= weatherShare || it.gates.Load() {
 		return
 	}
 	p := it.cc.pending
