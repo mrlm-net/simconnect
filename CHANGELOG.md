@@ -9,6 +9,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.242.0] - 2027-01-01
+
+### Added
+
+- systems: Airbus cockpit controls by generic name (`airliner.go`): `battery`, `apuMaster`, `apuStart`, `apuAvailable`, `apuBleed`, `adirs`, `emerExit`, `fuelPumps`, `pack1`, `pack2`, `antiIceEng`, `antiIceWing`, `lightNose`, `lightRwyTurn`, `lightWing`, `engMode`, `EngMaster(n)`, `flapsHandle`, `autobrake`, `autobrakeRto`, `toConfig`, `ecam`, `tcas`, `xpdrMode`, `ndMode`, `ndRange`, `ndModeInc`/`Dec`, `ndRangeInc`/`Dec`, the FCU's buttons (`fcuAp1`, `fcuAp2`, `fcuAthr`, `fcuLoc`, `fcuAppr`, `fcuExped`, `fcuAltButton`, `fcuFd`, `fcuLs`) and knobs (`FCUKnob(knob, op)`: speed, heading, altitude, V/S and baro, each up, down, push and pull). The Fenix A320 family's profile gains them, and there are new profiles `FlyByWire A32NX` (on the A320 family base) and `FlyByWire A380X`, matched by package and title (assumed). Names that had an action before keep it. None of it is checked live. Sources: FSUIPC7's `events.txt` for the Fenix, FlyByWire's flight deck API pages for the A32NX and A380X ([Aircraft systems](docs/systems.md#airbus-cockpit-controls-and-named-positions))
+- systems: named positions. An action's `named` maps position names to values (`{"off": 0, "nav": 1}`). `Controls.SetNamed(name, position[, state])` sets one and `Controls.Positions(name)` lists them in the order of their values. `ErrNoPosition` for a name the control lacks, and `ReadProfile` checks the names against a `positions` switch. Numbers keep working through `SetValue`
+- systems: a `positions` entry `"L:<var>"` is a button pressed for that position. `Press` on an `encoder` action turns it `on` clicks (default 1) from its count. An event action's `also` sends further events with the same data. `Press` on a `press` action writes its `on` value, where it was always 1 (no shipped profile had both). `Controls.SetIDs(n)` gives more than `ControlIDs` (64) IDs to a host that keeps them free
+
 ## [0.241.0] - 2027-01-01
 
 ### Added
