@@ -9,6 +9,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.240.0] - 2027-01-01
+
+### Added
+
+- airport: runway-end turning pads from the data. `RawRunway.PrimaryTurnPad` / `SecondaryTurnPad` (JSON `primaryTurnPad` / `secondaryTurnPad`) become `RunwayEnd.TurnPad` (`TurnPad`: `pad`, the full-strength pavement outline in lat/lon; optional `guide`, the painted turn line in lat/lon, both ends on the runway; or a rectangle shorthand, `side` `left`, `right` or `both` as seen landing on the end, `startM` and `endM` in from its pavement end, `depthM` beyond the runway's edge; `PadPolygon`, `GuideLine`, `Left()`, `Right()`, `TurnPadLeft`, `TurnPadRight`, `TurnPadBoth`). `CheckTurnPads` reports the pads `Build` leaves out (`ErrBadTurnPad`). Without a pad nothing changes ([Airport layout](docs/airport-layout.md))
+- traffic: a backtracking departure and an arrival rolling to the end turn round on the end's turning pad when it has one, on the runway and pad only. With a guide line the nose wheel follows it off the centreline, round and back, then 40 m straight to line up (an estimate). With a pad only, the aircraft moves over to the side away from the pad, turns round onto it with the largest radius that keeps every wheel 5 m inside the pavement (up to 25 m, no tighter than the nose wheel steering allows), and comes back onto the centreline with a reverse curve. It lines up no further in than without the pad. The main gear track and the nose wheel steering angle per type come from the FSLTL models' `flight_model.cfg`; a type without them takes the A320's track scaled by its span (an estimate). `LineUpLeft` at the holding point and `ArrivalPlan.EndTurnMeters` count the way round. New `ArrivalOptions.Model` plans it for the type ("": an A320). A pad the turn does not fit, or no pad, keeps the teardrop exactly as before. Tested offline only, on the LOWI 08 and 26 pads measured in the simulator, with A320, A319 and ATR 72 ([Taxi](docs/traffic-taxi.md), [Arrivals](docs/traffic-arrival.md))
+
 ## [0.239.0] - 2027-01-01
 
 ### Added

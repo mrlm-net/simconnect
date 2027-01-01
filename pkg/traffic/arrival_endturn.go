@@ -34,6 +34,20 @@ func endTurnRadius(rwy airport.Runway) (r, a0 float64) {
 	return r, r + 5
 }
 
+// endTurnShapeFor is the turn round of model landing on land at rwy's far
+// end (endTurnAt): on that end's turning pad when it has one the turn
+// fits, else the teardrop of endTurnRadius.
+func endTurnShapeFor(rwy airport.Runway, land airport.RunwayEnd, model string) endTurnShape {
+	r, a0 := endTurnRadius(rwy)
+	return endTurnAt(rwy, oppositeEnd(rwy, land), model, r, a0)
+}
+
+// meters is the way on the runway past an exit back fromFar before the
+// far threshold: to the turn, round it and back (EndTurnMeters).
+func (sh endTurnShape) meters(fromFar float64) float64 {
+	return 2*math.Max(0, fromFar-sh.leave) + sh.extraM
+}
+
 // oppositeEnd is the end of rwy facing land.
 func oppositeEnd(rwy airport.Runway, land airport.RunwayEnd) airport.RunwayEnd {
 	if rwy.Primary.Name == land.Name {
@@ -43,16 +57,17 @@ func oppositeEnd(rwy airport.Runway, land airport.RunwayEnd) airport.RunwayEnd {
 }
 
 // endTurnExits are the exits of the direction opposite land on rwy far
-// enough from its threshold to leave after the turn round, nearest first.
-func endTurnExits(g *airport.Graph, rwy airport.Runway, land airport.RunwayEnd) []airport.RunwayExit {
+// enough from its threshold to leave after model's turn round, nearest
+// first.
+func endTurnExits(g *airport.Graph, rwy airport.Runway, land airport.RunwayEnd, model string) []airport.RunwayExit {
 	opposite := oppositeEnd(rwy, land)
 	exits, err := g.RunwayExits(opposite.Name)
 	if err != nil {
 		return nil
 	}
-	r, a0 := endTurnRadius(rwy)
+	sh := endTurnShapeFor(rwy, land, model)
 	exits = slices.DeleteFunc(slices.Clone(exits), func(x airport.RunwayExit) bool {
-		return landingAlong(g, opposite.Name, x) < a0+2.5*r+endTurnLeadM
+		return landingAlong(g, opposite.Name, x) < sh.join+endTurnLeadM
 	})
 	slices.SortStableFunc(exits, func(a, b airport.RunwayExit) int { return int(math.Copysign(1, a.Along-b.Along)) })
 	return exits
@@ -67,25 +82,25 @@ func endTurnPlan(g *airport.Graph, runwayEnd string, parking int, o ArrivalOptio
 	if !ok {
 		return airport.RunwayExit{}, nil, 0, false
 	}
-	r, a0 := endTurnRadius(rwy)
-	if reach.firmRollout(TurnSpeedKts) > math.Min(rwy.Length-land.DisplacedM, land.LandingDistance(rwy.Length))-(a0+2*r) {
+	sh := endTurnShapeFor(rwy, land, o.Model)
+	if reach.firmRollout(TurnSpeedKts) > math.Min(rwy.Length-land.DisplacedM, land.LandingDistance(rwy.Length))-sh.leave {
 		return airport.RunwayExit{}, nil, 0, false
 	}
-	for _, x := range endTurnExits(g, rwy, land) {
+	for _, x := range endTurnExits(g, rwy, land, o.Model) {
 		route, err := g.RouteFromRunway(x, parking, o.Route)
 		if err != nil || g.TurnsBack(route) {
 			continue
 		}
-		return x, route, endTurnMeters(rwy, x.Along), true
+		return x, route, sh.meters(x.Along), true
 	}
 	return airport.RunwayExit{}, nil, 0, false
 }
 
 // endTurnMeters is the way on runway rwy past an exit back, fromFar before
-// the far threshold: to the turn, round it and back.
-func endTurnMeters(rwy airport.Runway, fromFar float64) float64 {
-	r, a0 := endTurnRadius(rwy)
-	return 2*math.Max(0, fromFar-(a0+2*r)) + (math.Pi+0.5)*r
+// the far threshold, of model landing on land: to the turn, round it and
+// back.
+func endTurnMeters(rwy airport.Runway, land airport.RunwayEnd, model string, fromFar float64) float64 {
+	return endTurnShapeFor(rwy, land, model).meters(fromFar)
 }
 
 // endTurnoffInReach replans the arrival, its nose gear at nose rolling at
@@ -128,20 +143,12 @@ func (c *ArrivalController) endTurn(kts float64, nose airport.LatLon) []airport.
 	}
 	rwy, land := c.plan.Runway, c.plan.End
 	opposite := oppositeEnd(rwy, land)
-	r, a0 := endTurnRadius(rwy)
+	sh := endTurnShapeFor(rwy, land, c.req.Model)
 	thr, hdg := opposite.Threshold, opposite.Heading
-	at := func(x, y float64) airport.LatLon { return offsetHeading(offsetHeading(thr, hdg, x), hdg+90, y) }
-	if alongHeading(thr, hdg, nose) < a0+3*r {
+	if alongHeading(thr, hdg, nose) < sh.near {
 		return nil // at the end already
 	}
-	turn := func() []airport.LatLon {
-		pts := []airport.LatLon{at(a0+2*r, 0)}
-		for deg := 90.0; deg <= 270; deg += 15 {
-			phi := deg * math.Pi / 180
-			pts = append(pts, at(a0+r*math.Cos(phi), r*math.Sin(phi)))
-		}
-		return append(pts, at(a0+2.5*r, 0), at(a0+2.5*r+15, 0))
-	}
+	turn := func() []airport.LatLon { return sh.latLons(thr, hdg, 0) }
 	if c.plan.EndTurn {
 		return turn()
 	}
@@ -154,17 +161,17 @@ func (c *ArrivalController) endTurn(kts float64, nose airport.LatLon) []airport.
 	if !c.exitNamed && req.Exit == nil && c.endTurnoffInReach(kts, nose) {
 		return nil
 	}
-	for _, x := range endTurnExits(g, rwy, land) {
+	for _, x := range endTurnExits(g, rwy, land, req.Model) {
 		plan, err := PlanArrival(g, opposite.Name, req.Parking, ArrivalOptions{
 			SpawnNm: c.plan.SpawnNm, Exit: &x, Route: req.Options, GroundAGL: req.GroundAGL, NoseOffset: req.NoseOffset, StandSide: req.StandSide,
-			TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel,
+			TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel, Model: req.Model,
 		})
 		if err != nil || g.TurnsBack(plan.Route) {
 			continue
 		}
 		plan.Spawn, plan.End = c.plan.Spawn, land
 		plan.Backtrack, plan.ClearIndex = true, len(x.Path)-1
-		plan.EndTurn, plan.EndTurnMeters = true, 2*math.Max(0, x.Along-(a0+2*r))+(math.Pi+0.5)*r
+		plan.EndTurn, plan.EndTurnMeters = true, sh.meters(x.Along)
 		plan.Exit.Along = rwy.Length - x.Along
 		c.seq.add(c.now(), "no exit in reach: rolling to the end, back to "+x.Taxiway, 0, kts)
 		c.plan = plan

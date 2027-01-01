@@ -87,27 +87,24 @@ func (c *TaxiController) startBacktrack(pose GroundPose, prof MotionProfile) boo
 	}
 	thr, hdg := c.end.Threshold, c.end.Heading
 	at := func(x, y float64) airport.LatLon { return offsetHeading(offsetHeading(thr, hdg, x), hdg+90, y) }
-	along, r, a0 := c.backtrackShape(entry)
+	along, sh := c.backtrackShape(entry)
 	nose := NoseGear(pose.Position, pose.Heading, prof)
 	pts := append([]airport.LatLon{nose}, entry...)
-	// Back along the centreline, over to one side for the turn's start.
-	if along > a0+3*r {
-		pts = append(pts, at(a0+2*r, 0))
+	// Back along the centreline, over to one side for the turn's start
+	// (sh.pts[0]); then the turn round (endTurnShape: the teardrop from the
+	// right side of the runway as it faces the take-off through the
+	// threshold end to the left, or round on the turning pad), back onto
+	// the centreline and straight along it to the line-up point: aligned
+	// with the runway when it stops there.
+	first := 1
+	if along > sh.near {
+		first = 0
 	}
-	backStart := len(pts) - 1
-	// The teardrop: round from the right side of the runway (as it faces
-	// the take-off) through the threshold end to the left, then aligned.
-	for deg := 90.0; deg <= 270; deg += 15 {
-		phi := deg * math.Pi / 180
-		pts = append(pts, at(a0+r*math.Cos(phi), r*math.Sin(phi)))
-	}
-	turnEnd := len(pts) - 1
-	// Back onto the centreline on a gentle slope, then straight along it to
-	// the line-up point: aligned with the runway when it stops there.
-	join := at(a0+2.5*r, 0)
-	align := at(a0+2.5*r+15, 0)
-	far := at(math.Max(a0+2.5*r+65, c.runwayLength), 0)
-	pts = append(pts, join, align, far)
+	off := len(pts) - first // sh.pts[i] is pts[off+i]
+	pts = append(pts, sh.latLons(thr, hdg, first)...)
+	backStart, turnEnd := off, off+sh.turnEnd
+	far := at(math.Max(sh.join+65, c.runwayLength), 0)
+	pts = append(pts, far)
 	path, err := NewGroundPath(pts, prof)
 	if err != nil {
 		c.fail(err)
@@ -115,8 +112,8 @@ func (c *TaxiController) startBacktrack(pose GroundPose, prof MotionProfile) boo
 	}
 	cum := func(i int) float64 { return pathLen(pts[:i+1]) }
 	path.LimitRange(cum(backStart), cum(turnEnd), BacktrackKts, prof.Decel)
-	path.LimitRange(cum(backStart+1), cum(turnEnd), TurnSpeedKts, prof.Decel)
-	c.alignDist = cum(turnEnd + 2)
+	path.LimitRange(cum(off+sh.arcFrom), cum(turnEnd), TurnSpeedKts, prof.Decel)
+	c.alignDist = cum(off + sh.align)
 	alignKts := LineUpSpeedKts
 	if c.takeoffCleared {
 		alignKts = LineUpRollingKts
@@ -136,15 +133,15 @@ func (c *TaxiController) startBacktrack(pose GroundPose, prof MotionProfile) boo
 }
 
 // backtrackShape is the backtrack from entry (backtrackEntry): along, how
-// far down the runway from the threshold it comes onto it; r, the turn
-// round's radius; a0, the turn's centre down the runway from the
+// far down the runway from the threshold it comes onto it; the turn round
+// (endTurnAt): the teardrop's radius r centred a0 down the runway from the
 // threshold, from the take-off start when it is declared further in
-// (#1660).
-func (c *TaxiController) backtrackShape(entry []airport.LatLon) (along, r, a0 float64) {
+// (#1660), or round on the end's turning pad.
+func (c *TaxiController) backtrackShape(entry []airport.LatLon) (along float64, sh endTurnShape) {
 	along = alongHeading(c.end.Threshold, c.end.Heading, entry[len(entry)-1])
-	r = math.Min(math.Max(c.runway.Width/2-backtrackEdge, backtrackMinRadius), backtrackMaxRadius)
-	a0 = r + 5 + math.Max(0, c.end.TakeoffStartM)
-	return along, r, a0
+	r := math.Min(math.Max(c.runway.Width/2-backtrackEdge, backtrackMinRadius), backtrackMaxRadius)
+	a0 := r + 5 + math.Max(0, c.end.TakeoffStartM)
+	return along, endTurnAt(c.runway, c.end, c.req.Model, r, a0)
 }
 
 // backtrackLeft is how long the line-up with the backtrack takes from the
@@ -160,11 +157,11 @@ func (c *TaxiController) backtrackLeft(nose airport.LatLon) time.Duration {
 	if len(entry) == 0 {
 		return 0
 	}
-	along, r, a0 := c.backtrackShape(entry)
+	along, sh := c.backtrackShape(entry)
 	onto := pathLen(append([]airport.LatLon{nose}, entry...))
-	back := math.Max(0, along-a0)
-	turn := math.Pi * r
-	align := 2.5*r + 15
+	back := math.Max(0, along-sh.backTo) + sh.backExtra
+	turn := sh.turnM
+	align := sh.alignM
 	s := lineUpStartIn.Seconds() +
 		(onto+align)/(LineUpSpeedKts*knot) + back/(BacktrackKts*knot) + turn/(TurnSpeedKts*knot)
 	return time.Duration(s * float64(time.Second))

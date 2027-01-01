@@ -510,6 +510,10 @@ type ArrivalOptions struct {
 	// it can make and what its runway time costs (bestExit); 0: an
 	// airliner's (TouchdownSpeedKts, RolloutDecel).
 	TouchdownKts, BrakeDecel float64
+	// Model is the aircraft's (a title or type), for a turn round on a
+	// runway end's turning pad (airport.TurnPad; its gear, turnGearFor);
+	// "": an A320's. Without a pad it changes nothing.
+	Model string
 	// endTurn: Exit is the exit back of a roll to the end planned already
 	// (ArrivalPlan.EndTurn, #1658), planned so again.
 	endTurn bool
@@ -648,7 +652,7 @@ func PlanArrival(g *airport.Graph, runwayEnd string, parking int, o ArrivalOptio
 		// Planned again (#1658): still to the end and back, by another exit
 		// back where this one's way to the new stand turns back.
 		if o.endTurn {
-			turnM = endTurnMeters(rwy, rwy.Length-x.Along)
+			turnM = endTurnMeters(rwy, end, o.Model, rwy.Length-x.Along)
 			if g.TurnsBack(route) {
 				if tx, tr, m, ok := endTurnPlan(g, runwayEnd, parking, o, o.reach()); ok {
 					x, route, turnM = tx, tr, m
@@ -712,8 +716,7 @@ func PlanArrival(g *airport.Graph, runwayEnd string, parking int, o ArrivalOptio
 	toExit := x.Along - end.DisplacedM // Along is from the pavement end, s from t
 	if turnM >= 0 {
 		// Rolling to the end: slowing to the turn round there.
-		r, a0 := endTurnRadius(rwy)
-		toExit, exitKts = math.Min(rwy.Length-end.DisplacedM, end.LandingDistance(rwy.Length))-(a0+2*r), TurnSpeedKts
+		toExit, exitKts = math.Min(rwy.Length-end.DisplacedM, end.LandingDistance(rwy.Length))-endTurnShapeFor(rwy, end, o.Model).leave, TurnSpeedKts
 		vx = exitKts * knot
 	}
 	// At the exit speed by the end of a declared landing distance short of

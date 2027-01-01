@@ -167,7 +167,7 @@ func (c *ArrivalController) planExitClear(parking int, occ []airport.Occupied) f
 		return landingAlong(g, old.End.Name, x) >= reach.rollout(ExitSpeed(x))
 	}
 	o := ArrivalOptions{SpawnNm: old.SpawnNm, Route: opts, GroundAGL: req.GroundAGL, NoseOffset: req.NoseOffset, StandSide: req.StandSide,
-		TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel, shortRun: shortFieldRun(req)}
+		TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel, shortRun: shortFieldRun(req), Model: req.Model}
 	clear := func(x airport.RunwayExit, endTurn bool) bool {
 		xo := o
 		xo.Exit, xo.endTurn = &x, endTurn

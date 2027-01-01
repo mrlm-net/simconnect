@@ -131,6 +131,12 @@ type RawRunway struct {
 	// PreferredRunways where KnownLimits gives none.
 	PrimaryPreferred   bool `json:"primaryPreferred,omitempty"`
 	SecondaryPreferred bool `json:"secondaryPreferred,omitempty"`
+	// PrimaryTurnPad and SecondaryTurnPad are each end's turning pad and
+	// its guide line (TurnPad), from the data; the sim does not send them.
+	// nil: none, the turn round within the runway's width; one
+	// CheckTurnPads refuses is left out.
+	PrimaryTurnPad   *TurnPad `json:"primaryTurnPad,omitempty"`
+	SecondaryTurnPad *TurnPad `json:"secondaryTurnPad,omitempty"`
 }
 
 // RawParking is a TAXI_PARKING record: NAME, SUFFIX, NUMBER, TYPE, HEADING,
@@ -313,6 +319,8 @@ func buildRunway(i int, r RawRunway) Runway {
 	applyDeclared(&rw.Primary, p, r.Length)
 	applyDeclared(&rw.Secondary, s, r.Length)
 	rw.Primary.Preferred, rw.Secondary.Preferred = r.PrimaryPreferred, r.SecondaryPreferred
+	rw.Primary.TurnPad, _ = turnPad(r.PrimaryTurnPad, rw.Primary, r.Width, r.Length)
+	rw.Secondary.TurnPad, _ = turnPad(r.SecondaryTurnPad, rw.Secondary, r.Width, r.Length)
 	return rw
 }
 

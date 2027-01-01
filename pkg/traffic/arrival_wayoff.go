@@ -1,7 +1,6 @@
 package traffic
 
 import (
-	"math"
 	"slices"
 
 	"github.com/mrlm-net/simconnect/pkg/airport"
@@ -57,10 +56,10 @@ func (c *ArrivalController) PlanWayOff(parking int, occ []airport.Occupied) func
 	}
 	opts.Occupied = occ
 	from := oppositeEnd(old.Runway, old.End).Name
-	r, a0 := endTurnRadius(old.Runway)
+	sh := endTurnShapeFor(old.Runway, old.End, req.Model)
 	var exits []airport.RunwayExit
 	if old.EndTurn {
-		exits = endTurnExits(g, old.Runway, old.End)
+		exits = endTurnExits(g, old.Runway, old.End, req.Model)
 	} else {
 		from, exits = old.End.Name, []airport.RunwayExit{old.Exit}
 		opts.UseRunwayPaths = true // back along it, as it was planned (backtrackExit)
@@ -68,7 +67,7 @@ func (c *ArrivalController) PlanWayOff(parking int, occ []airport.Occupied) func
 	for _, x := range exits {
 		plan, err := PlanArrival(g, from, parking, ArrivalOptions{
 			SpawnNm: old.SpawnNm, Exit: &x, Route: opts, GroundAGL: req.GroundAGL, NoseOffset: req.NoseOffset, StandSide: req.StandSide,
-			TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel,
+			TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel, Model: req.Model,
 		})
 		if err != nil || g.TurnsBack(plan.Route) || g.PassesOccupied(plan.Route, 0, opts) || !old.EndTurn && !plan.Backtrack {
 			continue
@@ -77,7 +76,7 @@ func (c *ArrivalController) PlanWayOff(parking int, occ []airport.Occupied) func
 		plan.Spawn, plan.End, plan.Waypoints = old.Spawn, old.End, slices.Clone(old.Waypoints)
 		if old.EndTurn {
 			plan.Backtrack, plan.ClearIndex = true, len(x.Path)-1
-			plan.EndTurn, plan.EndTurnMeters = true, 2*math.Max(0, x.Along-(a0+2*r))+(math.Pi+0.5)*r
+			plan.EndTurn, plan.EndTurnMeters = true, sh.meters(x.Along)
 			plan.Exit.Along = old.Runway.Length - x.Along
 		}
 		return func() bool {

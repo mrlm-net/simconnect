@@ -1086,7 +1086,7 @@ func (c *ArrivalController) turnOffNearest(pose GroundPose) bool {
 		}
 		plan, err := PlanArrival(g, toward.Name, req.Parking, ArrivalOptions{
 			SpawnNm: c.plan.SpawnNm, Exit: &x, Route: req.Options, GroundAGL: req.GroundAGL, NoseOffset: req.NoseOffset, StandSide: req.StandSide,
-			TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel,
+			TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel, Model: req.Model,
 		})
 		if err != nil {
 			continue
