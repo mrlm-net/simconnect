@@ -135,6 +135,11 @@ type FlightPlanRequest struct {
 	// one each time (traffic passes a hash of its call sign, so one flow
 	// spreads over parallel airways as real traffic does).
 	Variant uint64 `json:"variant,omitempty"`
+	// Rules are the flight rules: RulesVFR plans a VFR flight (see
+	// VFROptions); "" or RulesIFR the IFR flight described at Plan.
+	Rules string `json:"rules,omitempty"`
+	// VFR is what a VFR plan is planned with; unused for IFR.
+	VFR VFROptions `json:"vfr,omitzero"`
 }
 
 // Waypoint is one point of a flight plan, in the order flown. Altitudes
@@ -227,13 +232,15 @@ type FuelPlan struct {
 // every waypoint with its planned altitude, the cruise level, time and
 // fuel. Build one with Plan.
 type FlightPlan struct {
-	Request         FlightPlanRequest `json:"request"`
-	DepartureRunway string            `json:"departureRunway,omitempty"`
-	ArrivalRunway   string            `json:"arrivalRunway,omitempty"`
-	SID             string            `json:"sid,omitempty"`
-	SIDTransition   string            `json:"sidTransition,omitempty"`
-	STAR            string            `json:"star,omitempty"`
-	STARTransition  string            `json:"starTransition,omitempty"`
+	Request FlightPlanRequest `json:"request"`
+	// Rules: RulesVFR for a VFR plan, "" for an IFR one.
+	Rules           string `json:"rules,omitempty"`
+	DepartureRunway string `json:"departureRunway,omitempty"`
+	ArrivalRunway   string `json:"arrivalRunway,omitempty"`
+	SID             string `json:"sid,omitempty"`
+	SIDTransition   string `json:"sidTransition,omitempty"`
+	STAR            string `json:"star,omitempty"`
+	STARTransition  string `json:"starTransition,omitempty"`
 	// Approach is the approach name ("ILS 06"), ApproachType its kind as
 	// a .pln file spells it ("ILS", "RNAV", "VORDME"…).
 	Approach           string `json:"approach,omitempty"`
@@ -295,7 +302,14 @@ func (a arrivalOption) points() []airport.NavPoint {
 // The cruise level follows the semicircular rule on the magnetic track
 // between the airports (CruiseLevel), the time and fuel the type's
 // Performance; winds are not taken into account.
+//
+// With req.Rules RulesVFR it plans a VFR flight instead (planVFR): direct
+// or through visual reporting points, no procedures or airways, a VFR
+// cruising level above the ground known; g is not used.
 func Plan(req FlightPlanRequest, g *AirwayGraph) (*FlightPlan, error) {
+	if IsVFR(req.Rules) {
+		return planVFR(req)
+	}
 	depPos, depElev := req.Departure.reference()
 	arrPos, arrElev := req.Arrival.reference()
 	if depPos == (airport.LatLon{}) {
@@ -441,7 +455,16 @@ func Plan(req FlightPlanRequest, g *AirwayGraph) (*FlightPlan, error) {
 	if fp.CruiseFL <= 0 {
 		fp.CruiseFL = CruiseLevelRule(perf, LevelRuleFor(req.Departure.ICAO), fp.MagneticTrack, total, depFt, arrFt)
 	}
-	cruiseFt := float64(fp.CruiseFL) * 100
+	fp.profileAndFuel(wps, perf, float64(fp.CruiseFL)*100, depFt, arrFt)
+	return fp, nil
+}
+
+// profileAndFuel gives wps (their DistanceNM set) the vertical profile to
+// cruiseFt and back, inserts the TOC and TOD, and sets fp's waypoints,
+// distances to them, time and fuel at perf.
+func (fp *FlightPlan) profileAndFuel(wps []Waypoint, perf Performance, cruiseFt, depFt, arrFt float64) {
+	req := fp.Request
+	total := wps[len(wps)-1].DistanceNM
 	climbNM, descNM := profileNM(perf, cruiseFt, depFt, arrFt)
 	peakFt := cruiseFt
 	if climbNM+descNM > total && total > 0 {
@@ -484,7 +507,6 @@ func Plan(req FlightPlanRequest, g *AirwayGraph) (*FlightPlan, error) {
 		Alternate: math.Round(req.AlternateFuelKg), Reserve: math.Round(perf.BurnKgH * FinalReserve.Hours())}
 	f.Total = f.Taxi + f.Trip + f.Contingency + f.Alternate + f.Reserve
 	fp.Fuel = f
-	return fp, nil
 }
 
 // CruiseLevel is CruiseLevelRule under the east/west rule with RVSM.

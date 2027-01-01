@@ -91,7 +91,9 @@ type plnICAO struct {
 // (ArrivalFP) and approach (ApproachTypeFP, RunwayNumberFP), and the
 // destination airport. Runway thresholds, computed points and TOC/TOD are
 // left out: the simulator rebuilds the procedures from their names.
-// Positions carry the planned altitudes.
+// Positions carry the planned altitudes. A VFR plan (Rules RulesVFR) is
+// written as FPType VFR, RouteType Direct, with its reporting points as
+// User waypoints between the airports.
 func (fp *FlightPlan) PLN() ([]byte, error) {
 	if len(fp.Waypoints) == 0 {
 		return nil, fmt.Errorf("nav: empty flight plan")
@@ -100,13 +102,17 @@ func (fp *FlightPlan) PLN() ([]byte, error) {
 	depPos, depElev := dep.reference()
 	arrPos, arrElev := arr.reference()
 	depID, arrID := strings.ToUpper(dep.ICAO), strings.ToUpper(arr.ICAO)
-	routeType := "LowAlt"
+	routeType, rules := "LowAlt", RulesIFR
 	if fp.CruiseFL >= 180 {
 		routeType = "HighAlt"
 	}
+	vfr := IsVFR(fp.Rules)
+	if vfr {
+		routeType, rules = "Direct", RulesVFR
+	}
 	doc := plnDocument{Type: "AceXML", Version: "1,1", Descr: "AceXML Document", FlightPlan: plnFlightPlan{
 		Title:             depID + " to " + arrID,
-		FPType:            "IFR",
+		FPType:            rules,
 		RouteType:         routeType,
 		CruisingAlt:       strconv.Itoa(fp.CruiseFL * 100),
 		DepartureID:       depID,
@@ -124,6 +130,10 @@ func (fp *FlightPlan) PLN() ([]byte, error) {
 	}
 	wps := []plnWaypoint{airportWP(depID, depPos, depElev)}
 	for _, w := range fp.Waypoints {
+		if vfr && w.Kind == PointUser {
+			wps = append(wps, plnWaypoint{ID: w.Ident, Type: "User", WorldPosition: FormatLLA(w.Position, w.AltFt)})
+			continue
+		}
 		if !w.Fix() {
 			continue
 		}

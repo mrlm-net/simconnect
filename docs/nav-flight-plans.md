@@ -25,6 +25,7 @@ import "github.com/mrlm-net/simconnect/pkg/nav"
 | `LevelRule`, `LevelRuleFor` | The cruising levels of an airspace, IFR and VFR |
 | `PerformanceFor` | Planning data of an ICAO type (speeds, rates, fuel flow, taxi fuel) |
 | `FormatLLA` | A position in the `.pln` coordinate format |
+| `FlightPlanRequest.Rules`, `VFROptions` | `RulesVFR` plans a VFR flight ([VFR plans](#vfr-plans)); "" or `RulesIFR` the IFR one |
 
 ## Planning a flight
 
@@ -104,7 +105,7 @@ The magnetic variation comes from the departure's procedures (`Procedures.MagVar
 
 `PLN()` writes the MSFS flight plan format (`SimBase.Document`, AceXML version 1,1):
 
-- header: `Title`, `FPType` IFR, `RouteType` (HighAlt from FL180, else LowAlt), `CruisingAlt`, departure and destination ID, position (`DepartureLLA`, `DestinationLLA`) and name, `DeparturePosition` (the runway), `AppVersion`;
+- header: `Title`, `FPType` IFR (VFR for a [VFR plan](#vfr-plans)), `RouteType` (HighAlt from FL180, else LowAlt), `CruisingAlt`, departure and destination ID, position (`DepartureLLA`, `DestinationLLA`) and name, `DeparturePosition` (the runway), `AppVersion`;
 - one `ATCWaypoint` for the departure airport, each charted fix, and the destination airport. SID fixes carry `DepartureFP` and `RunwayNumberFP` (with `RunwayDesignatorFP` for L/R/C), STAR fixes `ArrivalFP`, approach fixes `ApproachTypeFP` (ILS, RNAV, VORDME…; none for a GLS, which the simulator has none of) and the runway, enroute fixes their `ATCAirway`. Every fix has its `ICAORegion` and `ICAOIdent`;
 - positions in the `.pln` format with the planned altitude: `N50° 6' 3.13",E14° 15' 36.23",+001247.00` (`FormatLLA`).
 
@@ -123,6 +124,22 @@ Runway thresholds, computed points and TOC/TOD are left out: the simulator rebui
 A `.pln` has no alternate airport field, so none is read.
 
 **The active plan in MSFS 2024.** The `FlightPlan` system state is the active plan's path, and the `FlightLoaded` state is the flight's `.FLT`. Live, with no plan loaded, MSFS 2024 gave an empty `FlightPlan` and `…\MISSIONS\Custom\CustomFlight\CustomFlight.FLT`, with `[ATC_Aircraft.0] ActiveFlightPlan=False`. What 2024 reports for a plan made in the EFB or on the world map has not been checked yet.
+
+## VFR plans
+
+`FlightPlanRequest.Rules` `nav.RulesVFR` ("VFR", any case) plans a VFR flight instead; "" or `RulesIFR` is the IFR plan above, unchanged.
+
+- **Way:** from the departure runway (or airport) out through the departure's visual reporting point nearest the arrival, in through the arrival's nearest the departure, to the arrival runway. The points are `airport.VFRFor`'s (the shipped Czech VFR Manual points of LKPR, LKPD, LKTB, LKKV and LKMT, or the `airport.vfr` table), each used within `VFRPointRadiusNM` (30 NM) of its airport, and both left out when they stretch the way by more than `EnrouteMaxStretch`. An airport without points is flown direct: LKJI to LKKB is `DCT`. `VFROptions.NoReportingPoints` always flies direct. The points are waypoints of kind `PointUser`; `Route` reads `DCT ECHO DCT NOVEMBER`.
+- **No procedures:** no SID, STAR, approach or airway, even where the airports have them. A `SID`, `STAR`, `Approach` or `Route` in the request is not flown, and `Notes` says so.
+- **Cruising altitude:** the lowest VFR cruising level for the magnetic track at or above the highest ground known plus `VFROptions.MarginFt` (0: `DefaultVFRTerrainMarginFt`, 1,000 ft, an estimate). The levels are `LevelRule`'s with `vfr` set: magnetic track 000–179° odd thousands + 500 ft (3,500, 5,500), 180–359° even thousands + 500 ft (2,500, 4,500), below FL200, in the departure country's scheme (`LevelRuleFor`). The odd/even split by magnetic track is CAP 493's table of cruising levels (Manual of Air Traffic Services Part 1, section 1 chapter 2, table 5, 31 October 2025: FL30, 50, 70 for less than 180°, FL40, 60, 80 from 180°). The +500 ft for VFR is the common convention, not checked against a read source here, so take it as an estimate. A `CruiseFL` the player gives is flown as given, with a note when it is not a VFR level for the track or is below the safe altitude.
+- **Ground:** `nav` has no terrain data. The highest ground it knows is the two airports' elevation and `VFROptions.TerrainFt`, which the host gives (the highest terrain or obstacle along the way, feet above sea level).
+- **Controlled airspace:** `VFROptions.CeilingFt` (and `CeilingName`) is the base of the controlled airspace over the way. When the level is less than `VFRCeilingBufferFt` (500 ft, an estimate) below it, the plan cruises at the highest 500 ft step that far below, off the level rule, if that is still at or above the safe altitude. If it is not, the plan keeps the safe level and a note says that a clearance is needed.
+- **Below 3,000 ft:** where a state applies the level rule only higher up (CAP 493 asks for it above 3,000 ft amsl outside controlled airspace, and its note 7 lets UK VFR flights above 3,000 ft amsl fly other levels), `VFROptions.LevelRuleFromAGLFt` (for example 3000) lets a plan whose safe altitude, rounded up to 500 ft, is less than that above the ground cruise there without the rule (noted). 0, the default, always applies the rule.
+- **.pln:** `FPType` VFR, `RouteType` Direct, the departure airport, the reporting points as `User` waypoints (no ICAO ident), and the destination airport. No `DepartureFP`, `ArrivalFP`, approach or `ATCAirway`.
+
+The vertical profile, time and fuel are worked out as for IFR, at the type's `Performance`. There is no light-aircraft type in the table yet, so a C172 plans as the generic jet, which gives a jet's time and fuel.
+
+`world.PlanFlight` with `PlanRequest.Rules` "VFR" adds what the World knows. `TerrainFt` is raised to the highest airport of its list within 5 NM of the way, a lower bound of the ground (estimate). With `Options.Airspaces`, and no `CeilingFt` given, it takes the lowest floor of a class B, C or D airspace over the way that does not reach down to the ground (control zones are left out), sampled every NM. It reads no airways for a VFR plan.
 
 ## Performance
 

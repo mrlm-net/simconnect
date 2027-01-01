@@ -621,6 +621,8 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 				// The AI's errors and the user aircraft's violations
 				// (violationops.go).
 				safe("violations", func() { cc.violationsTick(now, sched.airports()) })
+				// VIP and military movements (specialops.go).
+				safe("special ops", func() { cc.specialTick(now, sched.airports()) })
 				safe("schedule", func() { sched.tick(now) })
 				safe("sequences", func() { seqs.tick(now) })
 				air := cc.world.Aircraft()
@@ -637,7 +639,15 @@ func (st *state) startWorld(cc *controlCenter) (stopWorld func()) {
 					sep.needed = cc.separationNeeded(air, sched.airports())
 					sep.tick(now, air)
 				})
-				safe("conflicts", func() { cw.tick(now, air) })
+				safe("conflicts", func() {
+					// The military crossings with no object too (specialops.go):
+					// other traffic, ours kept clear of them.
+					if jets := cc.specialAircraft(now); len(jets) > 0 {
+						cw.tick(now, append(slices.Clone(air), jets...))
+						return
+					}
+					cw.tick(now, air)
+				})
 				safe("tcas", func() { tcw.tick(now, air) })
 				safe("towers", func() { tw.tick(now) })
 				worked()
@@ -1448,6 +1458,7 @@ func (w *World) Register(mux *http.ServeMux) {
 	registerGroundOps(mux, w)      // ground disruptions: inspections, debris, birds (groundops.go)
 	registerRealismOps(mux, w)     // realism extras: noise runways, blocked transmissions, longer runways (realismops.go)
 	registerViolationOps(mux, w)   // the AI's errors and the user aircraft's violations (violationops.go)
+	registerSpecialOps(mux, w)     // VIP and military movements (specialops.go)
 	registerCorridor(mux, st)
 
 	mux.HandleFunc("GET /api/geojson", func(w http.ResponseWriter, r *http.Request) {
@@ -1639,6 +1650,7 @@ func (w *World) Register(mux *http.ServeMux) {
 			}
 			if sched != nil {
 				t = append(t, sched.virtualTraffic(cc.clock.Now())...) // and those with no object (#1482)
+				t = append(t, cc.specialTraffic(cc.clock.Now())...)    // the military crossings (specialops.go)
 			}
 		}
 		writeJSON(w, t)

@@ -98,6 +98,15 @@ func SelfPattern(field, cs, leg, runway string) Transmission {
 	return selfTx(field, cs, "pattern", map[string]string{ParamCircuit: leg, ParamRunway: runway}, leg+" runway "+runway)
 }
 
+// SelfBreakOff: a crew breaking off its final for traffic to the other end
+// and coming back onto it: "…, breaking off final runway 28 for opposite
+// direction traffic, will rejoin final, Saint Barth". The project's
+// wording: no source read gives one for a field without a tower.
+func SelfBreakOff(field, cs, runway string) Transmission {
+	return selfTx(field, cs, "pattern", map[string]string{ParamCircuit: "break off", ParamRunway: runway},
+		"breaking off final runway "+runway+" for opposite direction traffic, will rejoin final")
+}
+
 // SelfClear: "…, clear of runway 24, Henderson".
 func SelfClear(field, cs, runway string) Transmission {
 	return selfTx(field, cs, "clear", map[string]string{ParamRunway: runway}, "clear of runway "+runway)

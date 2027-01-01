@@ -432,6 +432,10 @@ func (t *towers) tick(now time.Time) {
 		c.Takeoff, c.LineUp = t.slotFilter(c.Takeoff, &c, ours), t.slotFilter(c.LineUp, &c, ours)
 		t.slotFilterBehind(c.LineUpBehind, &c, ours)
 		t.slotFilterBehind(c.LineUpBehindDeparting, &c, ours)
+		// A VIP's runway window, or a military crossing near (specialops.go).
+		c.Takeoff, c.LineUp = t.specialFilter(k.icao, k.rwy, c.Takeoff, &c, ours), t.specialFilter(k.icao, k.rwy, c.LineUp, &c, ours)
+		t.specialFilterBehind(k.icao, k.rwy, c.LineUpBehind, &c, ours)
+		t.specialFilterBehind(k.icao, k.rwy, c.LineUpBehindDeparting, &c, ours)
 		t.lineUpBehind(rc, k.icao, k.rwy, list, ours)
 		t.crewDecides(k.icao, list, ours)
 		t.crewRejects(ours)

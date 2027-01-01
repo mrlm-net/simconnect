@@ -130,9 +130,18 @@ type PlanRequest struct {
 	ApproachTransition string `json:"approachTransition,omitempty"`
 	CruiseFL           int    `json:"cruiseFL,omitempty"`
 	Route              string `json:"route,omitempty"`
+	// Rules "VFR" (nav.RulesVFR) plans a VFR flight (planVFRFlight): no
+	// SID, STAR, approach or airway; "" or "IFR" the IFR flight above.
+	Rules string `json:"rules,omitempty"`
+	// VFR is what a VFR plan is planned with (each optional); the World
+	// adds what it knows: the highest airport along the way to TerrainFt,
+	// and with Options.Airspaces the controlled airspace's base over it
+	// when CeilingFt is 0.
+	VFR nav.VFROptions `json:"vfr,omitzero"`
 }
 
-// PlanFlight plans an IFR flight the way the World plans its own traffic's
+// PlanFlight plans an IFR flight (or with Rules "VFR" a VFR one,
+// planVFRFlight) the way the World plans its own traffic's
 // (nav.Plan): both airports loaded from the simulator (waiting for it, at
 // most 30 s; an error without a connection), their SIDs, STARs and
 // approaches, the airways the World knows between (its -airways graph and
@@ -144,6 +153,9 @@ func (w *World) PlanFlight(ctx context.Context, r PlanRequest) (*nav.FlightPlan,
 	dep, arr := strings.ToUpper(strings.TrimSpace(r.Departure)), strings.ToUpper(strings.TrimSpace(r.Arrival))
 	if dep == "" || arr == "" {
 		return nil, fmt.Errorf("world: plan: departure and arrival needed")
+	}
+	if nav.IsVFR(r.Rules) {
+		return w.planVFRFlight(ctx, dep, arr, r)
 	}
 	if !r.NoRouteAirways {
 		w.st.routeAirways(ctx, dep, arr)

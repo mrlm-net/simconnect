@@ -102,7 +102,7 @@ A profile's own table and speed check:
 - `atcType`: the ATC TYPE.
 
 **Values.** Each value lists its `vars` in `unit` (default `number`, as L:vars are read), then:
-- `combine` joins several vars: `any` is true when any is not 0; `max` and `min` take the largest or smallest; no `combine` takes the first var;
+- `combine` joins several vars: `any` is true when any is not 0; `max` and `min` take the largest or smallest; `bits` adds 1 for the first var not 0, 2 for the second, 4 for the third (the magnetos right and left as 0–3); no `combine` takes the first var;
 - `trueAt` makes a var true only at those positions, e.g. a three-position switch on only at 2;
 - `scale` multiplies the result, e.g. kHz as MHz with 0.001 (applied before `atLeast`);
 - `atLeast` makes the result true at that value or more, e.g. volts as powered;
@@ -205,9 +205,38 @@ These are the default SimVars and have not been measured live yet. A model that 
 | `apLoc` | none by default | `Set`: `AP_LOC_HOLD_ON`/`OFF` |
 | `apApproachArmed`, `apGSArmed`, `apAltitudeArmed` | `…APPROACH ARM`, `…GLIDESLOPE ARM`, `…ALTITUDE ARM` | — |
 
-The flight controls are actions for a pilot flying by hand: `SetValue(Elevator, …)`, `Aileron` and `Rudder` take −100…100 (nose up, right roll, right yaw positive) as `AXIS_ELEVATOR_SET`, `AXIS_AILERONS_SET` and `AXIS_RUDDER_SET`. `Throttle` (all engines) or `ThrottleN(n)` take 0…100 as `AXIS_THROTTLE_SET` or `AXIS_THROTTLEn_SET`. `FlapsLever` takes 0…100 of its travel (`FLAPS_SET`, the nearest detent). `FlapsUp` and `FlapsDown` move one detent. `Set(GearDown, …)` sends `GEAR_DOWN` or `GEAR_UP`, and `Set(SpoilersArmed, …)` sends `SPOILERS_ARM_ON` or `SPOILERS_ARM_OFF`.
+The flight controls are actions for a pilot flying by hand: `SetValue(Elevator, …)`, `Aileron` and `Rudder` take −100…100 (nose up, right roll, right yaw positive) as `AXIS_ELEVATOR_SET`, `AXIS_AILERONS_SET` and `AXIS_RUDDER_SET`. `Throttle` (all engines) or `ThrottleN(n)` take 0…100, clamped, as `AXIS_THROTTLE_SET` or `AXIS_THROTTLEn_SET` −16383 (idle) to +16383 (full): `scale` 327.66, `offset` −16383, `min` 0, `max` 100. The axis range was measured live on the stock C172 (0 sent put the lever at 50 %). `FlapsLever` takes 0…100 of its travel (`FLAPS_SET`, the nearest detent). `FlapsUp` and `FlapsDown` move one detent. `Set(GearDown, …)` sends `GEAR_DOWN` or `GEAR_UP`, and `Set(SpoilersArmed, …)` sends `SPOILERS_ARM_ON` or `SPOILERS_ARM_OFF`.
 
 An action whose event carries a value has `"value": true`, with `"scale"` multiplying it. A negative value is sent as its two's complement. Not measured live yet: which slot means managed (2 as the stock Airbus uses it is assumed), negative vertical speeds, and the elevator axis's sign.
+
+### Cockpit controls
+
+Controls for a light aircraft's panel (Stream Deck keys), by generic name (`cockpit.go`). The default profile gives the generic actions on every aircraft. The stock C172 G1000 adds the magnetos, the standby battery and the take-off trim, and reads every value. The default reads none of these values: a SimVar the sim rejects would cost every aircraft its reading, and they are not checked live.
+
+| Name | Do | Operate | Read (`State.Values`, C172) |
+|---|---|---|---|
+| `magnetos` | `SetValue` 0 off, 1 right, 2 left, 3 both, 4 start; `Set` on = both, off = off; `Press` = both | C172: `MAGNETO1_OFF`, `_RIGHT`, `_LEFT`, `_BOTH`, `_START` (data 1) | `RECIP ENG RIGHT MAGNETO:1` + `RECIP ENG LEFT MAGNETO:1` as 0–3 (`"combine": "bits"`); start reads 3 with `starter1` on |
+| `battery` | `Set` | C172: `MASTER_BATTERY_ON` / `MASTER_BATTERY_OFF` | `battery` (the default's) |
+| `avionicsBus1`, `avionicsBus2` | `Set` | C172: `ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE` (6, 1) and (7, 1), toggled only when the bus' power differs | the bus volts ≥ 1 V (above) |
+| `fuelPump` | `Set` | C172: `FUELSYSTEM_PUMP_ON` / `_OFF` 1 | `fuelPump` |
+| `fuelSelector` | `SetValue` 1 all (BOTH, assumed), 2 left, 3 right | C172: `FUEL_SELECTOR_SET` | `fuelSelector` |
+| `mixture1` | `SetValue` 0…100 | C172: `MIXTURE_SET` 0…16383 | `mixture1` (percent) |
+| `xpdrState` | `Set` on ALT (4), off standby (1); `SetValue` 0–4 | C172: `TRANSPONDER STATE:1` written | `xpdrState` (the default's) |
+| `alternator` | `Set` | `ALTERNATOR_ON` / `ALTERNATOR_OFF` | `GENERAL ENG MASTER ALTERNATOR:1` |
+| `standbyBattery` | `Set` | C172: `TOGGLE_MASTER_BATTERY` 2, toggled when it differs | `ELECTRICAL MASTER BATTERY:2` |
+| `pitotHeat` | `Set` | `PITOT_HEAT_ON` / `PITOT_HEAT_OFF` | `PITOT HEAT` |
+| `elevatorTrim` | `SetValue` −100…100 (nose up positive) | `ELEVATOR_TRIM_SET` −16383…16383 | `ELEVATOR TRIM PCT` (percent) |
+| `elevatorTrimUp`, `elevatorTrimDown` | `Press` | `ELEV_TRIM_UP`, `ELEV_TRIM_DN` | — |
+| `elevatorTrimTakeoff` | `Press` | C172: `ELEVATOR_TRIM_SET` 0 | — |
+| `throttle` | `SetValue` 0…100 | `AXIS_THROTTLE_SET` −16383…16383 (as above; live) | `GENERAL ENG THROTTLE LEVER POSITION:1` (percent) |
+| `baro` | `SetValue` hPa | `KOHLSMAN_SET` (hPa × 16) | `KOHLSMAN SETTING MB:1` (millibars) |
+| `apHeadingSel`, `apAltitudeSel`, `apVSSel`, `apSpeedSel` | `SetValue` | as in the table above | as in the table above (the default's) |
+
+An action's `"args"` gives its event two to five data (`[6, 1]`), sent as `TransmitClientEventEx1` for on and off alike; with `toggle`, only when the state differs. The client needs `ControlClientEx1`, else `ErrNoEx1`.
+
+An action's `"positions"` is a rotary switch with one key event per position, each sent with `data` (default 1). `SetValue(name, v)` sends position v (`ErrNoPosition` outside them), `Set` sends position `on` (default 1) or `off` (default 0), and `Press` sends position `on`.
+
+Checked live on the stock C172: `MAGNETO1_OFF`, `MAGNETO1_BOTH`, `MAGNETO1_START` (2026-12-31); `MASTER_BATTERY_ON`/`OFF`, `ALTERNATOR_ON`/`OFF`, the avionics bus links, `FUELSYSTEM_PUMP_ON`/`OFF` 1, `MIXTURE_SET` and `TRANSPONDER STATE:1` = 4 (sim-remote, 2026-12-16). Not checked live: the fuel selector, `MAGNETO1_RIGHT` and `MAGNETO1_LEFT`, the standby battery as battery 2, the pitot heat, the trim events and the trim's sign, the take-off trim as neutral (0, assumed), `KOHLSMAN_SET` and every value read here, and the autopilot modes and values on the C172.
 
 ## EFB
 

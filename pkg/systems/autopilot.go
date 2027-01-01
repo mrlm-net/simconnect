@@ -151,7 +151,7 @@ func defaultAutopilot(v map[string]Value, a map[string]Action) {
 		Elevator:      value("AXIS_ELEVATOR_SET", -163.83), // assumed: the axis positive pushed forward (to verify live)
 		Aileron:       value("AXIS_AILERONS_SET", 163.83),
 		Rudder:        value("AXIS_RUDDER_SET", 163.83),
-		Throttle:      value("AXIS_THROTTLE_SET", 163.83),
+		Throttle:      throttle("AXIS_THROTTLE_SET"),
 		FlapsLever:    value("FLAPS_SET", 163.83),
 		FlapsUp:       {Event: "FLAPS_DECR"},
 		FlapsDown:     {Event: "FLAPS_INCR"},
@@ -161,8 +161,18 @@ func defaultAutopilot(v map[string]Value, a map[string]Action) {
 		a[k] = x
 	}
 	for n := 1; n <= 4; n++ {
-		a[ThrottleN(n)] = value("AXIS_THROTTLE"+string(rune('0'+n))+"_SET", 163.83)
+		a[ThrottleN(n)] = throttle("AXIS_THROTTLE" + string(rune('0'+n)) + "_SET")
 	}
+}
+
+// throttle is a throttle axis event set from 0…100 (clamped): the axis
+// runs −16383 (idle) to +16383 (full), as measured live on the stock C172
+// (0 sent put the lever at 50 %; pkg/flight's replay maps it the same
+// way, v0.236.1).
+func throttle(event string) Action {
+	scale, offset, lo, hi := 327.66, -16383.0, 0.0, 100.0
+	return Action{Event: event, Value: true, Scale: &scale, Offset: &offset, Min: &lo, Max: &hi,
+		Note: "−16383…16383 from 0…100 (live on the stock C172)"}
 }
 
 // AutopilotState is the autopilot as read (State.AP).

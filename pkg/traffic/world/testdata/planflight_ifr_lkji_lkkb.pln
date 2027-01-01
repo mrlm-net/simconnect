@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SimBase.Document Type="AceXML" version="1,1">
+    <Descr>AceXML Document</Descr>
+    <FlightPlan.FlightPlan>
+        <Title>LKJI to LKKB</Title>
+        <FPType>IFR</FPType>
+        <RouteType>LowAlt</RouteType>
+        <CruisingAlt>14000</CruisingAlt>
+        <DepartureID>LKJI</DepartureID>
+        <DepartureLLA>N49° 25' 11.00",E15° 38' 8.00",+001817.32</DepartureLLA>
+        <DestinationID>LKKB</DestinationID>
+        <DestinationLLA>N50° 7' 16.92",E14° 32' 37.10",+000920.76</DestinationLLA>
+        <Descr>LKJI, LKKB</Descr>
+        <DeparturePosition>28</DeparturePosition>
+        <DepartureName>Jihlava</DepartureName>
+        <DestinationName>Kbely</DestinationName>
+        <AppVersion>
+            <AppVersionMajor>11</AppVersionMajor>
+            <AppVersionBuild>282174</AppVersionBuild>
+        </AppVersion>
+        <ATCWaypoint id="LKJI">
+            <ATCWaypointType>Airport</ATCWaypointType>
+            <WorldPosition>N49° 25' 11.00",E15° 38' 8.00",+001817.32</WorldPosition>
+            <ICAO>
+                <ICAOIdent>LKJI</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="TABEM">
+            <ATCWaypointType>Intersection</ATCWaypointType>
+            <WorldPosition>N49° 14' 35.93",E15° 13' 17.30",+009890.00</WorldPosition>
+            <ICAO>
+                <ICAORegion>LK</ICAORegion>
+                <ICAOIdent>TABEM</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="USUPA">
+            <ATCWaypointType>Intersection</ATCWaypointType>
+            <WorldPosition>N49° 31' 13.96",E15° 7' 43.57",+014000.00</WorldPosition>
+            <ATCAirway>Z401</ATCAirway>
+            <ICAO>
+                <ICAORegion>LK</ICAORegion>
+                <ICAOIdent>USUPA</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="VLM">
+            <ATCWaypointType>VOR</ATCWaypointType>
+            <WorldPosition>N49° 42' 15.38",E15° 4' 0.27",+013380.00</WorldPosition>
+            <ATCAirway>Z401</ATCAirway>
+            <ICAO>
+                <ICAORegion>LK</ICAORegion>
+                <ICAOIdent>VLM</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+        <ATCWaypoint id="LKKB">
+            <ATCWaypointType>Airport</ATCWaypointType>
+            <WorldPosition>N50° 7' 16.92",E14° 32' 37.10",+000920.76</WorldPosition>
+            <ICAO>
+                <ICAOIdent>LKKB</ICAOIdent>
+            </ICAO>
+        </ATCWaypoint>
+    </FlightPlan.FlightPlan>
+</SimBase.Document>

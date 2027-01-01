@@ -42,6 +42,9 @@ type Occupant struct {
 	// Parked: a parked aircraft no flight of ours flies stands there
 	// (StandAllocator.Park); Owner is its ParkedAircraft.Owner.
 	Parked bool `json:"parked,omitempty"`
+	// User: the detected aircraft is the user aircraft; it keeps no stand
+	// from itself (PlayerStandOwner).
+	User bool `json:"user,omitempty"`
 }
 
 // StandRequirements describe the aircraft a stand is wanted for.
@@ -142,6 +145,7 @@ func StandWithSpread(share float64) StandOption {
 type scanned struct {
 	object uint32
 	data   standScanData
+	user   bool // the user aircraft
 }
 
 // standScanData is one aircraft of a scan, in definition order.
@@ -211,7 +215,7 @@ func (a *StandAllocator) occupant(stand int) (Occupant, bool) {
 	d, detected := a.detected[stand]
 	switch {
 	case reserved && detected:
-		o.Detected, o.ObjectID, o.HalfSpan = true, d.ObjectID, d.HalfSpan
+		o.Detected, o.ObjectID, o.HalfSpan, o.User = true, d.ObjectID, d.HalfSpan, d.User
 		return o, true
 	case reserved:
 		return o, true
@@ -281,6 +285,9 @@ func (a *StandAllocator) blockedByAny(stand int, halfSpan float64, owner string,
 		o, ok := a.occupant(i)
 		if ok && o.Parked && !parked {
 			return Occupant{}, false
+		}
+		if ok && owner == PlayerStandOwner && o.User && o.Owner == "" {
+			return Occupant{}, false // the user aircraft itself (live, LOWI N11)
 		}
 		return o, ok
 	}
@@ -838,7 +845,7 @@ func (a *StandAllocator) Handle(msg engine.Message) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if d.DwOutOf > 0 {
-		a.partial[req] = append(a.partial[req], scanned{object: uint32(d.DwObjectID), data: *engine.CastDataAs[standScanData](&d.DwData)})
+		a.partial[req] = append(a.partial[req], scanned{object: uint32(d.DwObjectID), data: *engine.CastDataAs[standScanData](&d.DwData), user: req == a.reqBase+standReqUser})
 	}
 	if d.DwOutOf == 0 || d.DwEntryNumber >= d.DwOutOf { // entries count from 1
 		a.lastScan[req] = a.partial[req]
@@ -878,7 +885,7 @@ func (a *StandAllocator) detect() {
 			if half <= 0 {
 				half = DefaultHalfSpanMeters
 			}
-			a.detected[best] = Occupant{Detected: true, ObjectID: s.object, HalfSpan: half}
+			a.detected[best] = Occupant{Detected: true, ObjectID: s.object, HalfSpan: half, User: s.user}
 		}
 	}
 }

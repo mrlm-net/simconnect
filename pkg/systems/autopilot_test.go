@@ -74,7 +74,7 @@ func TestAutopilotDefault(t *testing.T) {
 		{APVSSel, -1000, "AP_VS_VAR_SET_ENGLISH", uint32(0xFFFFFC18)},
 		{APSpeedSel, 250, "AP_SPD_VAR_SET", 250},
 		{APMachSel, 0.78, "AP_MACH_VAR_SET", 78},
-		{Throttle, 50, "AXIS_THROTTLE_SET", 8192},
+		{Throttle, 50, "AXIS_THROTTLE_SET", 0},
 		{ThrottleN(2), 100, "AXIS_THROTTLE2_SET", 16383},
 		{Aileron, -100, "AXIS_AILERONS_SET", uint32(0xFFFFC001)},
 	}

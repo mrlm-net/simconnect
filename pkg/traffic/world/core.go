@@ -98,6 +98,9 @@ type core struct {
 	// violX: the violations (violationops.go), made once.
 	violX    *violationOps
 	violOnce sync.Once
+	// specialX: the special flights (specialops.go), made once.
+	specialX    *specialOps
+	specialOnce sync.Once
 	// vehicleSw: the ground vehicles by kind on or off (vehicles.go).
 	vehicleSw    *vehicleSwitches
 	vehiclesOnce sync.Once

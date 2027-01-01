@@ -519,8 +519,8 @@ func (cc *controlCenter) flowRegister(it *controlled) string {
 	cfg := x.cfg
 	known := x.flights[strings.ToUpper(it.Tail)] != nil
 	x.mu.Unlock()
-	if cfg == nil || known || it.dep == nil {
-		return ""
+	if cfg == nil || known || it.dep == nil || cc.isVIP(it.Tail) {
+		return "" // a VIP has no slot (specialops.go)
 	}
 	taxi := it.flowTaxi(cfg)
 	now := cc.clock.Now()

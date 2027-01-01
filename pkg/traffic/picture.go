@@ -464,7 +464,7 @@ func (p *TrafficPicture) feedLocked(now time.Time) {
 			g.Report(id, a.Position, a.Heading, prof, now)
 		}
 		perAirport[a.Airport] = append(perAirport[a.Airport], scanned{object: id, data: standScanData{
-			Lat: a.Position.Lat, Lon: a.Position.Lon, OnGround: 1, GroundSpeedKt: a.GroundKts, WingSpanFt: a.SpanM / 0.3048}})
+			Lat: a.Position.Lat, Lon: a.Position.Lon, OnGround: 1, GroundSpeedKt: a.GroundKts, WingSpanFt: a.SpanM / 0.3048}, user: a.User})
 	}
 	for icao, s := range p.stands {
 		s.observe(perAirport[icao])

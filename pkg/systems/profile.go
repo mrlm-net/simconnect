@@ -159,7 +159,9 @@ type Value struct {
 	// ("number" when empty). With several, Combine joins them.
 	Vars []string `json:"vars"`
 	Unit string   `json:"unit,omitempty"`
-	// Combine: "any" (true when any is true), "max", "min"; "" the first.
+	// Combine: "any" (true when any is true), "max", "min"; "bits" each
+	// var that is true as a bit, the first 1, the second 2, the third 4
+	// (the magnetos right and left as 0–3); "" the first.
 	Combine string `json:"combine,omitempty"`
 	// TrueAt: a variable counts as true (1) only at these positions (a
 	// three-position strobe switch true only at 2); else true when not 0.
@@ -438,9 +440,9 @@ func ReadProfile(r io.Reader) (Profile, error) {
 			return Profile{}, fmt.Errorf("systems: profile %q value %s: no vars", p.Name, k)
 		}
 		switch v.Combine {
-		case "", "any", "max", "min":
+		case "", "any", "max", "min", "bits":
 		default:
-			return Profile{}, fmt.Errorf("systems: profile %q value %s: combine %q (any, max, min)", p.Name, k, v.Combine)
+			return Profile{}, fmt.Errorf("systems: profile %q value %s: combine %q (any, max, min, bits)", p.Name, k, v.Combine)
 		}
 	}
 	return p, nil
@@ -539,7 +541,7 @@ func sameValue(a, b Value) bool {
 func sameAction(a, b Action) bool {
 	sameData := a.Data == nil && b.Data == nil || a.Data != nil && b.Data != nil && *a.Data == *b.Data
 	return a.Press == b.Press && a.Set == b.Set && slices.Equal(a.Also, b.Also) && a.Event == b.Event && a.Toggle == b.Toggle &&
-		sameData && a.EFB == b.EFB && a.Counter == b.Counter
+		sameData && a.EFB == b.EFB && a.Counter == b.Counter && slices.Equal(a.Positions, b.Positions) && slices.Equal(a.Args, b.Args)
 }
 
 // withCounters reads each counted button's counter (Action.Counter) as
@@ -625,6 +627,12 @@ func (v Value) resolve(read map[varUnit]float64) float64 {
 		for _, x := range vals {
 			out = math.Min(out, x)
 		}
+	case "bits":
+		for i, x := range vals {
+			if x != 0 {
+				out += math.Ldexp(1, i)
+			}
+		}
 	default:
 		out = vals[0]
 	}
@@ -681,6 +689,10 @@ type Action struct {
 	Scale *float64 `json:"scale,omitempty"`
 	// Offset is added after Scale (an axis from −16383 for 0, the brakes).
 	Offset *float64 `json:"offset,omitempty"`
+	// Min and Max: SetValue clamps the value it is given to them before
+	// Scale and Offset (nil: no bound); the throttles 0…100.
+	Min *float64 `json:"min,omitempty"`
+	Max *float64 `json:"max,omitempty"`
 	// Encoder: SetValue turns a relative knob, a counter variable
 	// ("L:E_FCU_SPEED") a click per Step of the value shown (Display, a
 	// value of the profile: "N_FCU_SPEED" read), from its count now (the
@@ -691,7 +703,17 @@ type Action struct {
 	Display string  `json:"display,omitempty"`
 	Step    float64 `json:"step,omitempty"`
 	Wake    bool    `json:"wake,omitempty"`
-	Note    string  `json:"note,omitempty"`
+	// Positions: a rotary switch with a key event per position (the
+	// magnetos: MAGNETO1_OFF … MAGNETO1_START), each sent with Data (nil:
+	// 1). SetValue v sends position v; Set sends position On for on (nil:
+	// 1) and Off for off (nil: 0); Press sends position On.
+	Positions []string `json:"positions,omitempty"`
+	// Args: Event's data, two to five (the C172's avionics bus link
+	// ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE 6, 1), sent as
+	// TransmitClientEventEx1 for on and off alike (a toggle: with Toggle,
+	// only when the state differs); the client needs ControlClientEx1.
+	Args []uint32 `json:"args,omitempty"`
+	Note string   `json:"note,omitempty"`
 }
 
 // The actions a profile may give: the radios' swap (pkg/avionics), and

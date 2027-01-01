@@ -452,6 +452,12 @@ func (c *ArrivalController) onInjectedFrame() {
 	c.taxiLightDue() // TaxiLightDelay after the landing lights went off
 	switch c.state {
 	case ArrivalRollout:
+		// The landing roll over, slowed or turning to backtrack: ground
+		// spoilers stowed, still on the runway.
+		if c.req.InjectApproach && c.spoilers.target > 0 && (c.backtracking || pose.GroundSpeedKts < SpoilerStowKts) {
+			c.spoilers.target = 0
+			c.seq.add(c.now(), "landing roll over: spoilers stowed", 0, pose.GroundSpeedKts)
+		}
 		// Clear of the runway: taxi behaviour, landing lights and strobes off.
 		if pose.Distance >= c.clearDist {
 			if c.exitFastTo <= c.clearDist && !c.backtracking {

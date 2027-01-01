@@ -237,6 +237,11 @@ func (it *controlled) answer(req string) {
 	if (req == "pushback" || req == "start_up" && onStandNow) && it.holdForSlot(req) {
 		return
 	}
+	// A VIP's runway window (specialops.go): held on the stand till its
+	// take-off would come after it.
+	if (req == "pushback" || req == "start_up" && onStandNow) && it.holdForSpecial(req) {
+		return
+	}
 	// Traffic taxiing through what the push will sweep: held on the stand
 	// till it is by (pushpass.go).
 	if req == "pushback" && it.holdPushForPassing(req) {
@@ -430,7 +435,9 @@ func (it *controlled) clearance(clr traffic.Transmission) {
 			// correct, contact Ruzyne Ground 121.9" (#1425; CAP 413 2.68); already
 			// worked by a player's ground ahead of the clearance (#1308), the
 			// acknowledgement alone: no transfer to the position it is with.
-			if worked {
+			// Ground worked by delivery's own station on its frequency
+			// (LOWI's tower at night): nothing to transfer either.
+			if worked || it.sameStation(traffic.PosDelivery, traffic.PosGround) {
 				it.say(traffic.ReadbackCorrect(traffic.PosDelivery, it.Tail))
 			} else {
 				it.say(traffic.ReadbackCorrectAndHandoff(traffic.Handoff(it.Tail, traffic.PosDelivery, traffic.PosGround, station, freq)))

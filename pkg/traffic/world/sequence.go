@@ -87,6 +87,9 @@ type sequences struct {
 	// playerGaps: by runway end, who the gap for the user aircraft coming
 	// in to the other end is for, as last logged (player_opposite.go).
 	playerGaps map[string]string
+	// playerBreaks: by call sign, an arrival on its final looked at for a
+	// break-off for the user aircraft (playerBreakOff), once.
+	playerBreaks map[string]bool
 	// depHeld: by runway end, the departures waiting there, held at their
 	// most for depSlotsHold (heldSlots).
 	depHeld map[string]heldCount
@@ -287,6 +290,12 @@ func (q *sequences) absorb(now time.Time, icao string, seq []traffic.SequenceEnt
 		}
 		if q.settling(now, icao, e.Callsign, seq) {
 			continue // its prediction is not settled yet: nothing decided on it
+		}
+		// The user aircraft coming in to the other end: broken off its final
+		// to land after it when landing first would meet it
+		// (player_opposite.go).
+		if q.playerBreakOff(now, icao, it, e) {
+			continue
 		}
 		// Looking ahead: an established arrival (fixed, it keeps its time)
 		// acts only when predicted to land short of its spacing behind its
@@ -1240,7 +1249,13 @@ func (q *sequences) tick(now time.Time) {
 		s.SetDepartureSlots(held + q.cc.gaps.requested(k.icao, k.rwy, held+len(ready[k])))
 		s.SetDepartureBacktrack(backtrack[k])
 		s.SetDepartureReady(ready[k])
-		s.SetPriorities(q.cc.core.prio.all()) // emergencies: number one (emergency.go)
+		// Emergencies: number one (emergency.go); a VIP arrival too, its
+		// landing protected, a VIP departure's window closed to arrivals
+		// (specialops.go).
+		prio, protect, closed := q.cc.specialSequence(now, k.icao, k.rwy, q.cc.core.prio.all())
+		s.SetPriorities(prio)
+		s.SetProtections(protect)
+		s.SetClosedWindows(closed)
 		s.SetNotBefore(maxTime(q.runwayChangeGap(now, k.icao+" "+k.rwy, against[k]), maxTime(q.oppositeGap(now, k.icao+" "+k.rwy, opposite[k]), q.playerGap(now, k.icao, k.rwy))))
 		if wx != nil {
 			if g, err := q.cc.graph(k.icao); err == nil {
