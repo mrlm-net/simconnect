@@ -59,6 +59,16 @@ jobs:
       - name: Vet
         run: go vet -unsafeptr=false ./...
 
+      - name: 32-bit (FSX, Prepar3D v3)
+        # The 386 build passes wide arguments in two stack slots (internal/simconnect/args.go).
+        shell: bash
+        env:
+          GOARCH: '386'
+        run: |
+          go build ./...
+          go vet -unsafeptr=false ./internal/simconnect
+          go test ./internal/simconnect -count=1
+
       - name: Test
         shell: bash
         # bash runs with -eo pipefail: go test's failure fails the step.
