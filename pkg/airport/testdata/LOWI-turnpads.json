@@ -1,0 +1,74 @@
+{
+  "_source": "LOWI 08/26 turning pads measured in MSFS 2024 from straight above (160 m), 2027-01-01; error about 4 m along, 1.5 m across. pad: the full-strength pavement edge; guide: the yellow turn line; paved: the edge with the shoulder. Both pads lie south of the runway. A turnPad per runway end as a data repo gives it (RawRunway.PrimaryTurnPad / SecondaryTurnPad); paved is for the tests only. Each pad outline is the measured full-strength edge closed onto this layout's runway (two added points, computed from the measured ones): first on the layout's south edge at the pad's start, last at the layout runway's north corner at the end. The sim draws the runway wider (45.5 m measured, 43.54 in the layout) and its 08 end about 40 m further west than the layout's; without them the outline leaves gaps between the pad and the layout's runway.",
+  "08": {
+    "pad": [
+      {"lat": 47.2587507, "lon": 11.3322893},
+      {"lat": 47.2587283, "lon": 11.3322945},
+      {"lat": 47.2583511, "lon": 11.3319631},
+      {"lat": 47.2582418, "lon": 11.3307145},
+      {"lat": 47.2589615, "lon": 11.330557},
+      {"lat": 47.2590005, "lon": 11.3309202},
+      {"lat": 47.2590574, "lon": 11.3314523}
+    ],
+    "guide": [
+      {"lat": 47.2589812, "lon": 11.3327598},
+      {"lat": 47.2589447, "lon": 11.3324537},
+      {"lat": 47.2589083, "lon": 11.3323469},
+      {"lat": 47.2587928, "lon": 11.3322323},
+      {"lat": 47.258676, "lon": 11.3321389},
+      {"lat": 47.2585581, "lon": 11.3320354},
+      {"lat": 47.2584525, "lon": 11.3319132},
+      {"lat": 47.2584228, "lon": 11.3317366},
+      {"lat": 47.2584043, "lon": 11.3315312},
+      {"lat": 47.2583711, "lon": 11.3311562},
+      {"lat": 47.2583716, "lon": 11.3309621},
+      {"lat": 47.2584361, "lon": 11.3308002},
+      {"lat": 47.2585588, "lon": 11.3307506},
+      {"lat": 47.2586882, "lon": 11.3307623},
+      {"lat": 47.2587847, "lon": 11.3308657},
+      {"lat": 47.2588054, "lon": 11.3309919},
+      {"lat": 47.2588631, "lon": 11.331529}
+    ],
+    "paved": [
+      {"lat": 47.2586615, "lon": 11.3322682},
+      {"lat": 47.258329, "lon": 11.3319892},
+      {"lat": 47.2582177, "lon": 11.3306886},
+      {"lat": 47.259023, "lon": 11.3305007}
+    ]
+  },
+  "26": {
+    "pad": [
+      {"lat": 47.2612741, "lon": 11.3557592},
+      {"lat": 47.2612685, "lon": 11.3557605},
+      {"lat": 47.2609902, "lon": 11.3562502},
+      {"lat": 47.2611085, "lon": 11.3575492},
+      {"lat": 47.2618554, "lon": 11.3573801},
+      {"lat": 47.2618102, "lon": 11.3569922},
+      {"lat": 47.2618058, "lon": 11.3570134}
+    ],
+    "guide": [
+      {"lat": 47.2614166, "lon": 11.355317},
+      {"lat": 47.2614247, "lon": 11.3555249},
+      {"lat": 47.2613964, "lon": 11.3556258},
+      {"lat": 47.261359, "lon": 11.355708},
+      {"lat": 47.2612713, "lon": 11.3558857},
+      {"lat": 47.261168, "lon": 11.3560829},
+      {"lat": 47.2610896, "lon": 11.356248},
+      {"lat": 47.261074, "lon": 11.356367},
+      {"lat": 47.2610973, "lon": 11.3566499},
+      {"lat": 47.2611412, "lon": 11.3570591},
+      {"lat": 47.2611866, "lon": 11.3572163},
+      {"lat": 47.2613016, "lon": 11.3573258},
+      {"lat": 47.2614269, "lon": 11.3573333},
+      {"lat": 47.2615563, "lon": 11.3572454},
+      {"lat": 47.2616081, "lon": 11.3570655},
+      {"lat": 47.261605, "lon": 11.3570033}
+    ],
+    "paved": [
+      {"lat": 47.2612072, "lon": 11.3557854},
+      {"lat": 47.2609586, "lon": 11.3562209},
+      {"lat": 47.2610859, "lon": 11.3575702},
+      {"lat": 47.2619468, "lon": 11.3573693}
+    ]
+  }
+}

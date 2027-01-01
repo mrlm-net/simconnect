@@ -564,7 +564,7 @@ func (c *ArrivalController) Start(req ArrivalRequest) error {
 	}
 	plan, err := PlanArrival(req.Graph, req.Runway, req.Parking, ArrivalOptions{
 		SpawnNm: req.SpawnNm, Exit: req.Exit, Route: req.Options, GroundAGL: req.GroundAGL, NoseOffset: req.NoseOffset, StandSide: req.StandSide,
-		TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel, shortRun: shortFieldRun(req),
+		TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel, shortRun: shortFieldRun(req), Model: req.Model,
 	})
 	if err != nil {
 		return err
@@ -1279,7 +1279,7 @@ func (c *ArrivalController) ChangeStand(parking int) error {
 	plan, err := PlanArrival(g, req.Runway, parking, ArrivalOptions{
 		SpawnNm: c.plan.SpawnNm, Exit: &exit, Route: req.Options, GroundAGL: req.GroundAGL, NoseOffset: req.NoseOffset, StandSide: req.StandSide,
 		TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel, shortRun: shortFieldRun(req),
-		endTurn: c.plan.EndTurn,
+		endTurn: c.plan.EndTurn, Model: req.Model,
 	})
 	if err != nil {
 		return err
@@ -1491,7 +1491,7 @@ func (c *ArrivalController) planExit(x airport.RunwayExit, ai, endTurn bool) err
 	plan, err := PlanArrival(req.Graph, req.Runway, req.Parking, ArrivalOptions{
 		SpawnNm: c.plan.SpawnNm, Exit: &x, Route: req.Options, GroundAGL: req.GroundAGL, NoseOffset: req.NoseOffset, StandSide: req.StandSide,
 		TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel, shortRun: shortFieldRun(req),
-		endTurn: endTurn,
+		endTurn: endTurn, Model: req.Model,
 	})
 	if err != nil {
 		return err

@@ -321,7 +321,7 @@ func (c *ArrivalController) ChangeRunway(runway string, procedure, missed []airp
 	}
 	plan, err := PlanArrival(g, runway, req.Parking, ArrivalOptions{
 		SpawnNm: req.SpawnNm, Route: req.Options, GroundAGL: req.GroundAGL, NoseOffset: req.NoseOffset, StandSide: req.StandSide,
-		TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel,
+		TouchdownKts: approachProfileOf(req).TouchdownKts, BrakeDecel: req.Rollout.BrakeDecel, Model: req.Model,
 	})
 	if err != nil {
 		return err

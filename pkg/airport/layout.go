@@ -134,6 +134,9 @@ type RunwayEnd struct {
 	// APPROACH_LIGHTS and VASI records and runway light flags are not
 	// loaded).
 	Lights *RunwayLights `json:"lights,omitempty"`
+	// TurnPad is the end's turning pad as the data has it (RawRunway
+	// PrimaryTurnPad, SecondaryTurnPad); nil none.
+	TurnPad *TurnPad `json:"turnPad,omitempty"`
 }
 
 // RunwayLights are a runway end's lighting systems (Annex 14, Volume I,

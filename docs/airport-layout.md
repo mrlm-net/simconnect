@@ -108,6 +108,25 @@ Declared distances and use per end (#1660, #1661) come the same way, from the AI
 | `primaryUse` / `secondaryUse` | `Use`, `ForTakeoff()`, `ForLanding()` | 0 take-offs and landings, 1 take-offs only, 2 landings only, 3 not used |
 | `primaryPreferred` / `secondaryPreferred` | `Preferred` | `true`: the airport's preferential end (the AIP's preferred runway or QFU, e.g. TFFJ 10, AD 2 TFFJ 22.1.3). `LimitsFor` lists the marked ends as `PreferredRunways` where `KnownLimits` has none (see [Airport limits](#airport-limits)) |
 
+A **turning pad** per end comes the same way (the simulator sends none): `primaryTurnPad` / `secondaryTurnPad` on the raw record (`RawRunway.PrimaryTurnPad`, `SecondaryTurnPad`), read into `RunwayEnd.TurnPad` (`airport.TurnPad`, JSON `turnPad` in a layout). Absent: no pad, and everything is as before.
+
+| Field | Meaning |
+|---|---|
+| `pad` | the pad's full-strength pavement outline, `[{"lat", "lon"}, …]`, at least 3 points. It should meet or overlap the runway's edge, so the runway and pad together have no gap |
+| `guide` | optional: the painted turn line, `[{"lat", "lon"}, …]`, from where it leaves the centreline round to where it rejoins it. Both of its ends lie on the runway (within half its width, and up to 5 m past its end for measuring error); given either way round (`GuideLine()` gives it from the end nearer the runway's middle) |
+| `side`, `startM`, `endM`, `depthM` | a shorthand for `pad`: a rectangle on `side` (`"left"`, `"right"` or `"both"` as seen landing on that end; `TurnPadLeft`, `TurnPadRight`, `TurnPadBoth`; `Left()`, `Right()`), from `startM` to `endM` meters in from that end's pavement end (`Threshold`, not a displaced landing threshold), `depthM` beyond the runway's edge. Used only without `pad` |
+
+`PadPolygon(width)` gives the outline (the rectangle as one outline per side). LOWI 08 and 26, measured in the simulator, are in `pkg/airport/testdata/LOWI-turnpads.json`:
+
+```json
+"primaryTurnPad": {
+  "pad": [{"lat": 47.2587507, "lon": 11.3322893}, {"lat": 47.2583511, "lon": 11.3319631}, {"lat": 47.2582418, "lon": 11.3307145}, …],
+  "guide": [{"lat": 47.2589812, "lon": 11.3327598}, …]
+}
+```
+
+`airport.CheckTurnPads(raw)` reports a pad `Build` leaves out (`ErrBadTurnPad`): neither an outline nor a rectangle, an outline of fewer than 3 points, a guide of one point or with an end off the runway, or a rectangle with a side other than those three, a negative start, an end not past the start or past the runway's far end, or a depth that is not positive. How the traffic uses a pad: [Taxi: backtrack](traffic-taxi.md) and [Arrivals](traffic-arrival.md).
+
 A value the layout cannot take is left out (0) and reported by `airport.CheckDeclared(raw)` as `ErrBadDeclared`: a TORA or LDA past the runway's end, an ASDA shorter than the TORA, a use other than 0–3, and a **negative take-off start**. A paved start before the runway's end (NZQN) is not part of the runway the layout has, so it is refused rather than lined up on; give it as part of the runway (a longer runway with a displaced threshold) instead.
 
 The runway choice (`nav.ActiveRunways`, parallels in use together, the runway without weather) takes departures only from ends used for take-offs and arrivals only onto ends used for landings, so the sequencer, diversions and circuits get only those. A departure started for, or moved to, an end not used for take-offs, an arrival or circuit join onto one not used for landings, returns `airport.ErrRunwayEndUse`; a staffed controller's runway amendment to one is answered "unable". A circuit on an end used for landings only ends in a full stop: no touch-and-go. Conditional uses (by time or wind) and intersection-only ends are not covered.
