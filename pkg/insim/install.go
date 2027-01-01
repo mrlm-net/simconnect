@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -59,6 +60,47 @@ func Installed(packages string) string {
 	return m.Version
 }
 
+// compareVersions compares two dotted numeric versions ("1.2.0"): -1, 0
+// or 1 as a is older, the same or newer than b; ok false when either is
+// not of that form. Missing parts count as 0 ("1.2" = "1.2.0").
+func compareVersions(a, b string) (int, bool) {
+	pa, oka := versionParts(a)
+	pb, okb := versionParts(b)
+	if !oka || !okb {
+		return 0, false
+	}
+	for len(pa) < len(pb) {
+		pa = append(pa, 0)
+	}
+	for len(pb) < len(pa) {
+		pb = append(pb, 0)
+	}
+	for i := range pa {
+		switch {
+		case pa[i] < pb[i]:
+			return -1, true
+		case pa[i] > pb[i]:
+			return 1, true
+		}
+	}
+	return 0, true
+}
+
+func versionParts(v string) ([]int, bool) {
+	if v == "" {
+		return nil, false
+	}
+	var out []int
+	for _, s := range strings.Split(v, ".") {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 {
+			return nil, false
+		}
+		out = append(out, n)
+	}
+	return out, true
+}
+
 type manifest struct {
 	Title   string `json:"title"`
 	Version string `json:"package_version"`
@@ -75,10 +117,18 @@ func readManifest(packages string) (manifest, bool) {
 }
 
 // Install writes the package into the Community folder under packages
-// (addons.Find().Packages). A copy of another version (older or newer) is
-// replaced whole; the current version is left as it is. The sim loads the
-// package with its next start; install with the sim closed.
-func Install(packages string) error {
+// (addons.Find().Packages). An older copy, or one with no readable
+// version, is replaced whole; the current version and a newer one (another
+// program on a newer SDK installed it) are left as they are, so two
+// programs on different SDKs don't replace each other's copy at every
+// start. InstallForce replaces a newer one too. The sim loads the package
+// with its next start; install with the sim closed.
+func Install(packages string) error { return install(packages, false) }
+
+// InstallForce is Install that replaces a newer copy too.
+func InstallForce(packages string) error { return install(packages, true) }
+
+func install(packages string, force bool) error {
 	if packages == "" {
 		return errors.New("insim: no packages folder")
 	}
@@ -90,6 +140,9 @@ func Install(packages string) error {
 		}
 		if m.Version == PackageVersion {
 			return nil // current
+		}
+		if c, ok := compareVersions(m.Version, PackageVersion); ok && c > 0 && !force {
+			return nil // newer
 		}
 		if err := os.RemoveAll(dir); err != nil {
 			return err
