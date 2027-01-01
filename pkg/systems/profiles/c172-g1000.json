@@ -9,6 +9,8 @@
     "avionics2": { "vars": ["AVIONICS MASTER SWITCH:2"], "unit": "bool", "note": "assumed: avionics switch BUS 2" },
     "volts": { "vars": ["ELECTRICAL BUS VOLTAGE:1"], "unit": "volts", "note": "measured live 2026-12-31: ELECTRICAL MAIN BUS VOLTAGE reads 0 V on a powered C172, ELECTRICAL BUS VOLTAGE:n the real bus volts; the main bus as index 1 is to confirm live" },
     "powered": { "vars": ["ELECTRICAL BUS VOLTAGE:1"], "unit": "volts", "atLeast": 10, "note": "main bus at 10 V or more, as the default; index 1 to confirm live" },
+    "starterVolts": { "vars": ["ELECTRICAL BATTERY VOLTAGE:2"], "unit": "volts", "note": "the starter battery as battery 2: seen live by STREAMDECK 2027-01-01, 10.9 V flat after hours parked with the master on, and the engine would not crank; conflicts with standbyBattery on battery 2 (live 2027-01-01); to check live" },
+    "starterReady": { "vars": ["ELECTRICAL BATTERY VOLTAGE:2"], "unit": "volts", "atLeast": 22, "note": "22 V or more cranks: STREAMDECK's check from live 2027-01-01, an estimate, no read source" },
     "avionicsBus1": { "vars": ["ELECTRICAL BUS VOLTAGE:6"], "unit": "volts", "atLeast": 1,
       "inSim": [
         { "op": "set", "var": "A:BUS LOOKUP INDEX", "unit": "number", "value": 1 },
@@ -30,7 +32,7 @@
     "inst.busVolts": { "vars": ["ELECTRICAL BUS VOLTAGE:1"], "unit": "volts", "note": "the instrument feed's bus volts: ELECTRICAL MAIN BUS VOLTAGE reads 0 V here (live 2026-12-31)" },
     "magnetos": { "vars": ["RECIP ENG RIGHT MAGNETO:1", "RECIP ENG LEFT MAGNETO:1"], "unit": "bool", "combine": "bits", "note": "0 off, 1 right, 2 left, 3 both (start: both with starter1); not checked live" },
     "alternator": { "vars": ["GENERAL ENG MASTER ALTERNATOR:1"], "unit": "bool", "note": "not checked live" },
-    "standbyBattery": { "vars": ["ELECTRICAL MASTER BATTERY:2"], "unit": "bool", "note": "assumed: the standby battery as battery 2; not checked live" },
+    "standbyBattery": { "vars": ["ELECTRICAL MASTER BATTERY:2"], "unit": "bool", "note": "assumed: the standby battery as battery 2; not checked live; conflicts with starterVolts on battery 2 (live 2027-01-01); to check live" },
     "pitotHeat": { "vars": ["PITOT HEAT"], "unit": "bool", "note": "not checked live" },
     "elevatorTrim": { "vars": ["ELEVATOR TRIM PCT"], "unit": "percent", "note": "−100…100; the sign (nose up positive) not checked live" },
     "throttle": { "vars": ["GENERAL ENG THROTTLE LEVER POSITION:1"], "unit": "percent", "note": "0 idle, 100 full; not checked live" },
@@ -49,7 +51,7 @@
     "xpdrState": { "set": "TRANSPONDER STATE:1", "on": 4, "off": 1, "note": "written: on ALT (4), off standby (1), SetValue any state 0–4; ALT = 4 live (sim-remote, 2026-12-16)" },
     "magnetos": { "positions": ["MAGNETO1_OFF", "MAGNETO1_RIGHT", "MAGNETO1_LEFT", "MAGNETO1_BOTH", "MAGNETO1_START"], "on": 3, "off": 0,
       "note": "MAGNETO1_OFF, _BOTH and _START live on the stock C172 (2026-12-31); _RIGHT and _LEFT not checked live" },
-    "standbyBattery": { "event": "TOGGLE_MASTER_BATTERY", "toggle": true, "data": 2, "note": "assumed: the standby battery as battery 2, toggled when it differs; not checked live" },
+    "standbyBattery": { "event": "TOGGLE_MASTER_BATTERY", "toggle": true, "data": 2, "note": "assumed: the standby battery as battery 2, toggled when it differs; not checked live; conflicts with starterVolts on battery 2 (live 2027-01-01); to check live" },
     "elevatorTrimTakeoff": { "event": "ELEVATOR_TRIM_SET", "data": 0, "note": "assumed: the TAKEOFF mark as neutral trim (0); to measure live" }
   },
   "powerUp": [

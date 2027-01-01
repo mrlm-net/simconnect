@@ -9,6 +9,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.244.0] - 2027-01-01
+
+### Added
+
+- checklist: an item can name a position for its action (`"position": "tara"`), set through `systems.Controls.SetNamed` in place of on or off. `Item.Do` and `Runner.Do` take an item's action on a `Controller` (`*systems.Controls`); `ErrVerifyOnly` for an item without an action or with the pilot flying's. `Set.ValidateFor(profile)` checks the positions against the aircraft's profile (an error wrapping `systems.ErrNoPosition`). A position with `on`, or without an action, fails `Validate`. An item without a position works as before. An item with `"asRequired": true` has an action but no fixed position: `Do` returns `ErrNeedPosition`, and `Item.DoAt` / `Runner.DoAt(c, now, position)` set the position the caller chose for the flight, with the same checks. The A320 family set now sets TCAS `tara` (before take-off) and APU BLEED on (parking); ENG MODE SEL (before take-off, approach) and AUTOBRAKE (landing) are as required. All valid for the FlyByWire A32NX and Fenix profiles. Not checked live ([Checklists](docs/checklist.md))
+- systems: profile readings `starterVolts` (the volts of the battery that cranks the engine) and `starterReady` (enough to crank, `atLeast` like `powered`), in `State` as `StarterVolts` and `StarterReady`. `HasStarterVolts` and `HasStarterReady` say whether the profile reads them. Without them, as in the default, they are unknown, not false. The stock C172 G1000 reads `ELECTRICAL BATTERY VOLTAGE:2`, ready at 22 V or more. The index was seen live on 2027-01-01 (10.9 V, flat after hours parked with the master on; the engine did not crank). 22 V is an estimate from that check, with no read source. The C172's `standbyBattery` (reading and action) also assumes battery 2, which conflicts; noted in both, to check live ([Aircraft Systems Profiles](docs/systems.md#values))
+
+### Fixed
+
+- checklist: the APU's actions (`apuBleed`, `apuMaster`, `apuStart`) were refused as the autopilot's, because a checklist refuses every action starting with `ap`. Now only the autopilot's `ap…` actions are refused.
+
 ## [0.243.0] - 2027-01-01
 
 ### Added

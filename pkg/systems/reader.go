@@ -16,8 +16,14 @@ import (
 type State struct {
 	Battery, Powered, Avionics bool
 	Volts                      float64
-	ExtAvailable, ExtOn        bool
-	COM1, COM2                 bool // working
+	// StarterVolts: the starter battery's volts; StarterReady: enough to
+	// crank the engine. HasStarterVolts, HasStarterReady: the profile reads
+	// them; without, they are unknown (zero and false mean nothing).
+	StarterVolts                     float64
+	StarterReady                     bool
+	HasStarterVolts, HasStarterReady bool
+	ExtAvailable, ExtOn              bool
+	COM1, COM2                       bool // working
 	// COM frequencies in MHz (0 when the profile gives none).
 	COM1Active, COM1Standby, COM2Active, COM2Standby float64
 	Engines                                          int
@@ -211,6 +217,9 @@ func resolveStateWith(p Profile, read map[varUnit]float64, inSim map[string]floa
 	}
 	on := func(k string) bool { return s.Values[k] != 0 }
 	s.Battery, s.Powered, s.Avionics, s.Volts = on(Battery), on(Powered), on(Avionics), s.Values[Volts]
+	s.StarterVolts, s.StarterReady = s.Values[StarterVolts], on(StarterReady)
+	_, s.HasStarterVolts = s.Values[StarterVolts]
+	_, s.HasStarterReady = s.Values[StarterReady]
 	s.ExtAvailable, s.ExtOn, s.COM1, s.COM2 = on(ExtAvailable), on(ExtOn), on(COM1Power), on(COM2Power)
 	s.Engines = int(s.Values[EngineCount])
 	for i := range 4 {
