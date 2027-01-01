@@ -119,7 +119,7 @@ func (w *World) runDirector(ctx context.Context, l link) error {
 				}
 				continue
 			}
-			if err := feedIn(m, feed, st.cache); err != nil {
+			if err := feedInOverlay(m, feed, st.cache, st.core.hooks.Overlay); err != nil {
 				cc.log.printf("director: %v", err)
 			}
 		case <-tick.C:

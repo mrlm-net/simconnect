@@ -9,6 +9,24 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.243.0] - 2027-01-01
+
+### Added
+
+- world: `Options.Overlay`, an airport data root (simconnect-data, `<ICAO>/layout.json`) added to every layout the World takes in: from the simulator, the disk cache, `LoadFile` / `LoadAirportDir` and an actuator's wire feed. For now it adds each runway end's turning pad, onto the live end of the same number and designator that has none. A pad `airport.CheckTurnPads` refuses is left out and logged, and a runway the live layout lacks is skipped. It applies in memory only, so the disk cache (`simcache`) and dumps keep the simulator's records, and it is applied again after a cache hit. `""`, no file or no pads: as before. airport-map: `-overlay <dir>`. Tested offline only ([Traffic World](docs/traffic-world.md#airport-data-overlay))
+
+### Changed
+
+- traffic: only a type that needs more room than the teardrop turns on a runway-end turning pad. A type whose nose wheel steers the teardrop's radius and whose wingtip stays within 2.5 m past the runway edge (an estimate) keeps the teardrop, pad or not: at LOWI the C172 and E190 do; the ATR 72, A319, A320 and DHC-8-400 use the pad, and the B737-800 and CRJ-700 cannot steer the teardrop. Round a guide line or pad, traffic slows to `SharpTurnSpeedKts` (5 kt) where the turn is as sharp as a `SharpTurnAngleDeg` taxi turn, braking as taxi turns do (it kept 7 kt before, turning 11–12°/s). A backtrack lines up 15–35 s later; the time it is told follows. Tested offline only ([Taxi](docs/traffic-taxi.md))
+
+### Fixed
+
+- insim: the in-sim package answered no boundary search live. The EFB loads every script in the app folder itself, and the core loaded the handlers again, so each ran twice and the facility handler registered the sim's facility listener twice. Handler files now run only once (the core's new `once` guard).
+- insim: one ask stuck on a sim call held up every ask after it. The core now answers an ask that runs over 20 s with code `timeout`, and the boundaries search times its session call too; `facility.Boundaries` waits 12 s for the script (was 6 s).
+- insim: large answers were lost. One `Coherent.call` of several MB never reached Go: the 231 boundaries of a 20 km search near LOWI, 3.9 MB, ended in `ErrTimeout`.
+- insim: the `boundaries` answer is about half the size. Positions are rounded to 5 decimals (about 1 m), empty fields (`originId` 0, `radius` 0, `""`) are left out, and the sim's `__Type` is dropped. `pkg/airspace` decodes it unchanged.
+- insim: `PackageVersion` 1.0.1, so hosts replace the 1.0.0 package.
+
 ## [0.242.0] - 2027-01-01
 
 ### Added

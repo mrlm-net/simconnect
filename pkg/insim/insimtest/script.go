@@ -5,7 +5,8 @@
 // of hosts and wrappers without the simulator: a Bus that hears asks (a
 // listener that can go deaf until Listen), runs them one at a time, runs
 // an ID once and repeats its answer, answers "unknown_handler" for a
-// handler it lacks, and answers through the Client.
+// handler it lacks, sends an answer over a size in parts, and answers
+// through the Client.
 package insimtest
 
 import (
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"maps"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/mrlm-net/simconnect/pkg/insim"
 	"github.com/mrlm-net/simconnect/pkg/types"
@@ -41,6 +43,9 @@ type Script struct {
 	seen        map[string]*insim.Answer
 	heard       []string
 	subscribed  []string
+	partSize    int
+	partFilter  func([]insim.Answer) []insim.Answer
+	partsSent   int
 	work        chan insim.Ask
 	done        chan struct{}
 }
@@ -112,6 +117,31 @@ func (s *Script) DropAnswers(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.dropAnswers = n
+}
+
+// SetPartSize: an answer whose JSON is over n bytes goes in parts of at
+// most n bytes (cut between characters), as the core does above
+// insim.PartSize (the default, n 0).
+func (s *Script) SetPartSize(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.partSize = n
+}
+
+// SetPartFilter: fn gets the parts of each answer sent in parts and gives
+// the parts that go out, in that order (reordered, repeated, some lost);
+// nil sends them all in order.
+func (s *Script) SetPartFilter(fn func([]insim.Answer) []insim.Answer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.partFilter = fn
+}
+
+// PartsSent is the number of parts sent, repeats too.
+func (s *Script) PartsSent() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.partsSent
 }
 
 // Heard are the ask IDs heard, repeats too.
@@ -227,11 +257,53 @@ func (s *Script) answer(a insim.Answer) {
 		s.mu.Unlock()
 		return
 	}
-	c, id := s.client, s.eventID
+	c, id, size, filter := s.client, s.eventID, s.partSize, s.partFilter
 	s.mu.Unlock()
 	if c == nil {
 		return
 	}
+	if size <= 0 {
+		size = insim.PartSize
+	}
 	b, _ := json.Marshal(a)
-	go c.HandleData(id, string(b))
+	if a.ID == "" || len(b) <= size {
+		go c.HandleData(id, string(b))
+		return
+	}
+	parts := Split(a, string(b), size)
+	if filter != nil {
+		parts = filter(parts)
+	}
+	s.mu.Lock()
+	s.partsSent += len(parts)
+	s.mu.Unlock()
+	msgs := make([]string, len(parts))
+	for i, p := range parts {
+		pb, _ := json.Marshal(p)
+		msgs[i] = string(pb)
+	}
+	go func() {
+		for _, m := range msgs {
+			c.HandleData(id, m)
+		}
+	}()
+}
+
+// Split cuts answer a, whose JSON is js, into parts of at most n bytes of
+// js each (never inside a character), as the core sends them.
+func Split(a insim.Answer, js string, n int) []insim.Answer {
+	var cuts []string
+	for at := 0; at < len(js); {
+		end := min(at+n, len(js))
+		for end < len(js) && end > at+1 && !utf8.RuneStart(js[end]) {
+			end--
+		}
+		cuts = append(cuts, js[at:end])
+		at = end
+	}
+	parts := make([]insim.Answer, len(cuts))
+	for i, d := range cuts {
+		parts[i] = insim.Answer{Kind: insim.KindPart, PartOf: a.ID, Handler: a.Handler, Version: a.Version, Part: i, Parts: len(cuts), Data: d}
+	}
+	return parts
 }

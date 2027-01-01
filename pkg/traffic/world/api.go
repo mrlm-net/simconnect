@@ -67,6 +67,15 @@ type Options struct {
 	// everything the simulator gives about it (<ICAO>/layout.json,
 	// procedures.json, airways.json, ils.json), for LoadAirportDir.
 	AirportDumpDir string
+	// Overlay, when set, is an airport data root (simconnect-data: an
+	// <ICAO>/layout.json per airport) whose data is added to every layout
+	// the World takes in, from the simulator, the disk cache, a file or an
+	// actuator (overlay.go): each runway end's turning pad
+	// (RawRunway.PrimaryTurnPad, SecondaryTurnPad) onto the live end of the
+	// same number and designator that has none, a pad
+	// airport.CheckTurnPads refuses left out and logged. Only in memory:
+	// the disk cache and dumps keep the simulator's records. "": none.
+	Overlay string
 	// SimlessAI: no simulator behind the client given RunOn (Vector, a
 	// loopback): what MSFS AI would fly — arrivals down their STAR and
 	// approach to the final, departures on their SID, en-route traffic — is
@@ -238,6 +247,7 @@ func (w *World) LoadFile(path string) (string, error) {
 	for _, e := range airport.CheckDeclared(raw) {
 		tlog.printf("%s: %v", path, e)
 	}
+	l = w.st.overlay(l)
 	w.st.cache.Put(l)
 	w.st.mu.Lock()
 	w.st.placeRunwayFixesLocked(l.ICAO) // procedures loaded first

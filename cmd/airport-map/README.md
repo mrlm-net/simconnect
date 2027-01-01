@@ -44,6 +44,7 @@ Open <http://127.0.0.1:8080/?icao=LKPR>. Click the airport at the top left and t
 | `-dump` | `false` | Write each fetched airport's raw facility records (`airport.RawAirport`) to `<ICAO>.json`; the same format as `pkg/airport/testdata` |
 | `-dump-dir` | `.` | Directory for `-dump` files |
 | `-file` | | Serve a `-dump` file instead of connecting to the simulator |
+| `-overlay` | | Airport data root (a simconnect-data checkout: `<ICAO>/layout.json`) added to every layout loaded, from the simulator, its disk cache or `-file` (`world.Options.Overlay`): each runway end's turning pad, on the live end of the same name that has none; a pad `airport.CheckTurnPads` refuses is left out and logged. The disk cache and dumps keep the simulator's records |
 | `-log-dir` | `.` | Directory for the traffic control log, `traffic-<YYYYMMDD-HHMMSS>.log` (one file per run) |
 | `-piper` | `bin/piper/piper.exe` | piper executable for the voice (see [Voice](#voice)) |
 | `-voices` | | Folder of piper voice models; empty: voice-goio's user data folder |

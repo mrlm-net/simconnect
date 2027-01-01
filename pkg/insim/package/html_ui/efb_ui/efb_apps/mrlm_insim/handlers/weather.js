@@ -10,6 +10,9 @@
 // {"index", "name"}.
 (function () {
 	'use strict';
+	// The EFB loads every script in its app folder itself, and the core
+	// loads this file too: it runs once, and only once the core is there.
+	if (!window.__mrlmInsim || !window.__mrlmInsim.once('weather')) return;
 	var WAIT = 3000;
 
 	// The weather listener, from the sim's UI library: the export that

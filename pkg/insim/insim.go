@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"maps"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -71,10 +72,46 @@ type Answer struct {
 	Res      json.RawMessage `json:"res,omitempty"`
 	Error    string          `json:"error,omitempty"`
 	Code     string          `json:"code,omitempty"`
+	// A part (Kind KindPart) of the answer to ask PartOf: the Part-th
+	// (from 0) of Parts slices of that answer's JSON, Data. A part has no
+	// ID, so a client that does not know parts leaves it alone.
+	PartOf string `json:"partOf,omitempty"`
+	Part   int    `json:"part,omitempty"`
+	Parts  int    `json:"parts,omitempty"`
+	Data   string `json:"data,omitempty"`
 }
 
 // CodeUnknownHandler is Answer.Code for a handler the package lacks.
 const CodeUnknownHandler = "unknown_handler"
+
+// KindPart is Answer.Kind of one part of an answer sent in parts.
+const KindPart = "part"
+
+// PartSize is the core's limit (PART_SIZE in the script): an answer whose
+// JSON is longer goes out in parts of this many characters, each one
+// Coherent.call. An estimate, not measured: one call of 3.9 MB was lost
+// live, small ones arrive; nothing in between was tried.
+const PartSize = 16000
+
+// The limits of joining parts: an answer over MaxAnswerBytes or
+// maxParts parts is dropped (the ask ends in ErrTimeout), and at most
+// maxJoins answers are joined at once. Only parts of an ask still waiting
+// are kept; an ask's parts are forgotten when it ends.
+const (
+	MaxAnswerBytes = 32 << 20
+	maxParts       = 8192
+	maxJoins       = 16
+)
+
+// join collects the parts of one answer.
+type join struct {
+	data []string
+	got  []bool
+	have int
+	size int
+	at   time.Time // the last part heard
+	over bool      // too large: its parts are dropped
+}
 
 // Bus is what Client needs of a connection (engine.Engine has it).
 type Bus interface {
@@ -135,6 +172,7 @@ type Client struct {
 	bus      Bus
 	seq      int
 	wait     map[string]chan Answer
+	joins    map[string]*join // answers arriving in parts, by ask ID
 	heard    bool
 	version  int
 	handlers map[string]int // nil: not known yet (no hello, no ping)
@@ -145,7 +183,7 @@ type Client struct {
 // subscription takes (any ID of the host's not used for another CommBus
 // event).
 func New(bus Bus, eventID uint32, opt Options) *Client {
-	return &Client{bus: bus, eventID: eventID, opt: opt.withDefaults(), wait: map[string]chan Answer{}}
+	return &Client{bus: bus, eventID: eventID, opt: opt.withDefaults(), wait: map[string]chan Answer{}, joins: map[string]*join{}}
 }
 
 // Start subscribes to the script's answers. Call it once per connection
@@ -310,6 +348,7 @@ func (c *Client) ask(ctx context.Context, q Ask, extra time.Duration) (Answer, e
 	defer func() {
 		c.mu.Lock()
 		delete(c.wait, q.ID)
+		delete(c.joins, q.ID)
 		c.mu.Unlock()
 	}()
 	if bus == nil {
@@ -337,6 +376,15 @@ func (c *Client) ask(ctx context.Context, q Ask, extra time.Duration) (Answer, e
 		case a := <-ch:
 			return a, nil
 		case <-resend.C:
+			// Parts still coming in: no resend, which would have the core
+			// send every part again.
+			c.mu.Lock()
+			j := c.joins[q.ID]
+			coming := j != nil && !j.over && time.Since(j.at) < c.opt.Resend
+			c.mu.Unlock()
+			if coming {
+				continue
+			}
 			if err := send(); err != nil {
 				return Answer{}, fmt.Errorf("insim: sending: %w", err)
 			}
@@ -355,7 +403,9 @@ func (c *Client) ask(ctx context.Context, q Ask, extra time.Duration) (Answer, e
 }
 
 // HandleData takes one whole CommBus call on eventID (Handle joins the
-// parts): false when it is not the client's.
+// SimConnect parts of it): false when it is not the client's. An answer
+// the core sent in parts (KindPart, one call each) is joined here and
+// handed on once whole.
 func (c *Client) HandleData(eventID uint32, data string) bool {
 	if eventID != c.eventID {
 		return false
@@ -375,8 +425,18 @@ func (c *Client) HandleData(eventID uint32, data string) bool {
 		}
 		return true
 	}
-	if a.ID == "" {
+	if a.Kind == KindPart {
+		c.partLocked(a)
 		return true
+	}
+	c.deliverLocked(a)
+	return true
+}
+
+// deliverLocked hands answer a to its waiting ask.
+func (c *Client) deliverLocked(a Answer) {
+	if a.ID == "" {
+		return
 	}
 	if ch := c.wait[a.ID]; ch != nil {
 		select {
@@ -384,7 +444,54 @@ func (c *Client) HandleData(eventID uint32, data string) bool {
 		default: // a repeated answer: the first is taken
 		}
 	}
-	return true
+}
+
+// partLocked adds part p to its answer's join, and hands the answer on
+// once every part is there. Parts of an ask not waiting, duplicates, and
+// parts out of range are dropped; a part that says another count of parts
+// starts the join again (another split of the answer).
+func (c *Client) partLocked(p Answer) {
+	id := p.PartOf
+	if id == "" || c.wait[id] == nil || p.Parts < 1 || p.Parts > maxParts || p.Part < 0 || p.Part >= p.Parts {
+		return
+	}
+	j := c.joins[id]
+	if j != nil && !j.over && len(j.data) != p.Parts {
+		delete(c.joins, id)
+		j = nil
+	}
+	if j == nil {
+		if len(c.joins) >= maxJoins {
+			return
+		}
+		j = &join{data: make([]string, p.Parts), got: make([]bool, p.Parts)}
+		c.joins[id] = j
+	}
+	j.at = time.Now()
+	if j.over || j.got[p.Part] {
+		return
+	}
+	if j.size+len(p.Data) > MaxAnswerBytes {
+		j.over, j.data, j.got = true, nil, nil
+		return
+	}
+	j.data[p.Part], j.got[p.Part] = p.Data, true
+	j.have++
+	j.size += len(p.Data)
+	if j.have < len(j.data) {
+		return
+	}
+	delete(c.joins, id)
+	var b strings.Builder
+	b.Grow(j.size)
+	for _, d := range j.data {
+		b.WriteString(d)
+	}
+	var a Answer
+	if json.Unmarshal([]byte(b.String()), &a) != nil || a.ID != id || a.Kind != "" {
+		return
+	}
+	c.deliverLocked(a)
 }
 
 // Handle takes msg when it is the client's answer (a CommBus message on

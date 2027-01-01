@@ -248,9 +248,8 @@ func (c *ArrivalController) takeover(m arrivalMonitor, pos airport.LatLon, onRun
 			// Rolling to the end (endTurn): one even deceleration to the
 			// turn speed at the turn round, then back along the runway and
 			// off it at the slower of the backtrack and turn-off speeds.
-			vt := TurnSpeedKts * ktsToMS
-			evenT := (v0*v0 - vt*vt) / (2 * math.Max(turnFrom, 1))
-			path.LimitRange(turnFrom, turnTo, TurnSpeedKts, math.Min(math.Max(evenT, rolloutMinDecel), ro.BrakeDecel))
+			sh := endTurnShapeFor(c.plan.Runway, c.plan.End, c.req.Model)
+			endTurnSpeeds(path, sh, turnFrom, turnTo, v0, ro.BrakeDecel, prof.Decel)
 			path.LimitRange(turnTo, fast, math.Min(BacktrackKts, c.turnOffKts()), ro.BrakeDecel)
 		} else if c.plan.Backtrack && clear > exitAt {
 			// Turning round off the exit and back along the runway at

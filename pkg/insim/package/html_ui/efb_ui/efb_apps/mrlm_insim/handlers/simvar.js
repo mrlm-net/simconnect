@@ -8,6 +8,9 @@
 // bool reads as 1 or 0. A failed step rejects with "step N: ...".
 (function () {
 	'use strict';
+	// The EFB loads every script in its app folder itself, and the core
+	// loads this file too: it runs once, and only once the core is there.
+	if (!window.__mrlmInsim || !window.__mrlmInsim.once('simvar')) return;
 	var MAX_WAIT = 10000;
 
 	function num(x) {

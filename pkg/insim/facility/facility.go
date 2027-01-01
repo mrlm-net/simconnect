@@ -36,10 +36,10 @@ const DefaultRadiusM = 20000
 const MaxBoundaries = 500
 
 // The script's own waits: an airport up to 4 s, a nearest search up to
-// 5 s, the facility listener up to 1 s.
+// 10 s (its session 5 s, its answer 5 s), the facility listener up to 1 s.
 const (
 	airportExtra = 5 * time.Second
-	searchExtra  = 6 * time.Second
+	searchExtra  = 12 * time.Second
 )
 
 // Airport is an airport's facility data as the sim's JS gives it. The

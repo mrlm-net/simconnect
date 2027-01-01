@@ -20,7 +20,7 @@ import (
 const Folder = "mrlm-simconnect-insim"
 
 // PackageVersion is the package's version; Install replaces another.
-const PackageVersion = "1.0.0"
+const PackageVersion = "1.0.1"
 
 // packageTitle is the manifest's title: Install replaces only a folder
 // holding it.

@@ -13,9 +13,13 @@
 // "boundaries" req {"lat", "lon", "radius" (metres, 20000 when left out)}:
 //   res {"boundaries": [the sim's boundary records: id, name, designation,
 //   type, minAlt, maxAlt, minAltType, maxAltType, topLeft, bottomRight,
-//   vectors]}, at most 500, each id once.
+//   vectors]}, at most 500, each id once; positions rounded to 5
+//   decimals, empty fields (0, "") left out.
 (function () {
 	'use strict';
+	// The EFB loads every script in its app folder itself, and the core
+	// loads this file too: it runs once, and only once the core is there.
+	if (!window.__mrlmInsim || !window.__mrlmInsim.once('facility')) return;
 	var NONE = -2147483648;
 	var AIRPORT_WAIT = 4000;
 	var SEARCH_WAIT = 5000;
@@ -163,7 +167,7 @@
 	function boundariesAt(lat, lon, radius) {
 		return listening
 			.then(function () {
-				return Coherent.call('START_NEAREST_SEARCH_SESSION', 5);
+				return timed(Coherent.call('START_NEAREST_SEARCH_SESSION', 5), SEARCH_WAIT, 'no nearest search session');
 			})
 			.then(function (session) {
 				return new Promise(function (resolve, reject) {
@@ -207,22 +211,68 @@
 			});
 	}
 
+	// timed is p, or a rejection with what after ms: a sim call that is never
+	// answered does not hold the ask.
+	function timed(p, ms, what) {
+		return new Promise(function (resolve, reject) {
+			var t = setTimeout(function () {
+				reject(new Error(what));
+			}, ms);
+			Promise.resolve(p).then(
+				function (v) {
+					clearTimeout(t);
+					resolve(v);
+				},
+				function (e) {
+					clearTimeout(t);
+					reject(e);
+				}
+			);
+		});
+	}
+
+	// at5 is x rounded to 5 decimals (about 1 m of latitude), null when x is
+	// no number. The sim's doubles carry 15 digits: a 231-boundary answer
+	// near LOWI was 3.9 MB of JSON before.
+	function at5(x) {
+		return num(x) === null ? null : Math.round(x * 1e5) / 1e5;
+	}
+
+	// put sets out[k] to v unless v is empty (null, 0, ''): the Go side
+	// reads a missing field as its zero, the same value, in fewer bytes.
+	function put(out, k, v) {
+		if (v === null || v === undefined || v === 0 || v === '') return;
+		out[k] = v;
+	}
+
+	function latLongOut(p) {
+		var o = {};
+		put(o, 'lat', at5(p && p.lat));
+		put(o, 'long', at5(p && p.long));
+		return o;
+	}
+
+	// boundaryOut is a boundary record as pkg/airspace reads it: positions
+	// to 5 decimals, empty fields left out, the sim's "__Type" dropped.
 	function boundaryOut(b) {
-		return {
-			id: b.id,
-			name: b.name,
-			designation: b.designation,
-			type: b.type,
-			minAlt: b.minAlt,
-			maxAlt: b.maxAlt,
-			minAltType: b.minAltType,
-			maxAltType: b.maxAltType,
-			topLeft: b.topLeft,
-			bottomRight: b.bottomRight,
-			vectors: (b.vectors || []).map(function (v) {
-				return { type: v.type, originId: v.originId, lat: v.lat, lon: v.lon, radius: v.radius };
-			}),
-		};
+		var o = { id: b.id };
+		put(o, 'name', typeof b.name === 'string' ? b.name : null);
+		put(o, 'designation', typeof b.designation === 'string' ? b.designation : null);
+		['type', 'minAlt', 'maxAlt', 'minAltType', 'maxAltType'].forEach(function (k) {
+			put(o, k, num(b[k]));
+		});
+		o.topLeft = latLongOut(b.topLeft);
+		o.bottomRight = latLongOut(b.bottomRight);
+		o.vectors = (b.vectors || []).map(function (v) {
+			var w = {};
+			put(w, 'type', num(v.type));
+			put(w, 'originId', num(v.originId));
+			put(w, 'lat', at5(v.lat));
+			put(w, 'lon', at5(v.lon));
+			put(w, 'radius', num(v.radius));
+			return w;
+		});
+		return o;
 	}
 
 	var reg = window.__mrlmInsim.register;

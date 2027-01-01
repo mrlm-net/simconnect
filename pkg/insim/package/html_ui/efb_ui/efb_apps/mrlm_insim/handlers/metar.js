@@ -10,6 +10,9 @@
 // METAR has no value.
 (function () {
 	'use strict';
+	// The EFB loads every script in its app folder itself, and the core
+	// loads this file too: it runs once, and only once the core is there.
+	if (!window.__mrlmInsim || !window.__mrlmInsim.once('metar')) return;
 	// The simulator's "no value" in a METAR's numbers.
 	var NONE = -2147483648;
 
