@@ -247,6 +247,7 @@ controls.SetInSim(sv)
   - Any other error, `ErrUpdatePackage` included, is returned, and no blind toggle is sent.
 - `"inSim"`: simvar steps that operate the control in the sim. A set step with `"arg": true` writes the value wanted: `Set` writes `on` or 1 / `off` or 0; `SetValue` writes the value after `min`, `max`, `scale` and `offset`; `Press` writes `on` or 1.
   - Without the client, or without the package, the action's other way is used (`set`, `event`, …). An action with no other way gives `insim.ErrNotInstalled`.
+  - `Controls.SetNamed(name, position)` on such an action writes the named position's value as the arg (see [named positions](systems.md#airbus-cockpit-controls-and-named-positions)).
 
 `ReadProfile` checks the steps. A value's steps need a get, and `arg` is allowed only on an action's set steps.
 

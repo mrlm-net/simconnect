@@ -268,6 +268,69 @@ A relative encoder (for example the Fenix's `E_FCU_SPEED`, a counter turned a cl
 
 `Set(Reversers, on)` puts the thrust reversers out or stows them on all engines (`SET_REVERSE_THRUST_ON` / `_OFF`). The throttles then set the reverse thrust. `SetValue(ReverseThrust, v)` sets it 0…100 (reverse idle to full; the default writes the throttles); the pilot uses it, never the throttles, while the reversers are out, so an aircraft whose lever is both (the Fenix: 1 reverse idle, 0 full) maps it on its own (`"set"` with `"scale": -0.01, "offset": 1`). Pressing a `set` action writes its `on` value. The value reads as any engine's `GENERAL ENG REVERSE THRUST ENGAGED`. `SetValue(BrakeLeft, v)` and `SetValue(BrakeRight, v)` set the wheel brakes 0…100 (`AXIS_LEFT/RIGHT_BRAKE_SET`, −16383 for none to +16383 for full: `scale` 327.66 and `offset` −16383). An action's `offset` is added after its `scale`. A `set` action takes them too: `SetValue` writes the value times `scale` plus `offset`, and `also` lists further variables it writes the same value to. For example, the Fenix's thrust levers are one L:var each (0 max reverse, 1 reverse idle, 2 idle, 3 CL, 4 FLX/MCT, 5 TOGA): `{"set": "L:A_FC_THROTTLE_LEFT_INPUT", "also": ["L:A_FC_THROTTLE_RIGHT_INPUT"], "scale": 0.03, "offset": 2}` maps throttle 0…100 to idle…TOGA.
 
+## Airbus cockpit controls and named positions
+
+Controls for an airliner's overhead, pedestal and FCU, as a tablet or a Stream Deck presses them, by generic name (`airliner.go`). The default and the A320 family base give none, so `Can` is false on other aircraft. Three profiles give them: the Fenix A320 family (`fenix-a320.json`, new names added), and two new ones, `flybywire-a32nx.json` ("FlyByWire A32NX": package `flybywire-aircraft-a320-neo`, or a title with `A320neo FlyByWire` or `A32NX`; it extends "A320 family") and `flybywire-a380x.json` ("FlyByWire A380X": package `flybywire-aircraft-a380`, or a title with `A380X`, `A380 FlyByWire` or `A380-800 FlyByWire`; no base). The packages and titles are assumed.
+
+**Nothing in this section is checked live.** Sources: the Fenix mappings come from FSUIPC7's `events.txt` (third party). The earlier Fenix measurements were on the A319 only. The FlyByWire mappings come from FlyByWire's [A32NX](https://docs.flybywiresim.com/aircraft/a32nx/a32nx-api/a32nx-flightdeck-api/) and [A380X](https://docs.flybywiresim.com/aircraft/a380x/a380x-api/a380x-flight-deck-api/) flight deck API pages, which describe the development versions.
+
+Names that already had an action keep it on every profile: `apMaster`, `fd`, `athr`, `apLoc`, `apApproach`, the managed pushes, `gearDown`, `flapsUp`/`flapsDown`, `spoilersArmed`, `pitotHeat`, `lightLanding`, and the base's `extPower` and `seatbelts`. The FCU's keys are new names of their own.
+
+| Name | Do | Fenix (L:vars) | A32NX | A380X |
+|---|---|---|---|---|
+| `battery` | `Set` | `S_OH_ELEC_BAT1`, `BAT2` | `A32NX_OVHD_ELEC_BAT_1_PB_IS_AUTO`, `_2_` | also `_ESS_`, `_APU_` |
+| `extPower` | `Set` | (as before) | (the base's) | `A32NX_OVHD_ELEC_EXT_PWR_1_PB_IS_ON` to `_4_` |
+| `seatbelts` | `Set` | (as before) | (the base's) | `CABIN_SEATBELTS_ALERT_SWITCH_TOGGLE` |
+| `apuMaster`, `apuBleed` | `Set` | `S_OH_ELEC_APU_MASTER`, `S_OH_PNEUMATIC_APU_BLEED` | `A32NX_OVHD_APU_MASTER_SW_PB_IS_ON`, `A32NX_OVHD_PNEU_APU_BLEED_PB_IS_ON` | as A32NX |
+| `apuStart` | `Press` | `S_OH_ELEC_APU_START` counted | `A32NX_OVHD_APU_START_PB_IS_ON` 1 | as A32NX |
+| `apuAvailable` | read | — | `A32NX_OVHD_APU_START_PB_IS_AVAILABLE` | as A32NX |
+| `adirs` | named `off` 0, `nav` 1 | `S_OH_NAV_IR1_MODE` to `IR3` | `A32NX_OVHD_ADIRS_IR_1_MODE_SELECTOR_KNOB` to `_3_` | as A32NX |
+| `emerExit` | named `arm`, `off` | `S_OH_INT_LT_EMER` 1, 0 | `XMLVAR_SWITCH_OVHD_INTLT_EMEREXIT_POSITION` 1, 2 | as A32NX |
+| `fuelPumps` | `Set` | `S_OH_FUEL_LEFT_1`, `_2`, `CENTER_1`, `_2`, `RIGHT_1`, `_2` | — | — |
+| `pack1`, `pack2` | `Set` | `S_OH_PNEUMATIC_PACK_1`, `_2` | `A32NX_OVHD_COND_PACK_1_PB_IS_ON`, `_2_` | as A32NX |
+| `antiIceEng` | `Set` | `S_OH_PNEUMATIC_ENG1_ANTI_ICE`, `ENG2` | — | `ANTI_ICE_SET_ENG1` to `4` |
+| `antiIceWing` | `Set` | `S_OH_PNEUMATIC_WING_ANTI_ICE` | — | — |
+| `lightNose` | named `takeoff`, `taxi`, `off` | `S_OH_EXT_LT_NOSE` 2, 1, 0 | `LIGHTING_LANDING_1` 0, 1, 2 | — |
+| `lightRwyTurn`, `lightWing` | `Set` | `S_OH_EXT_LT_RWY_TURNOFF`, `S_OH_EXT_LT_WING` | — | — |
+| `engMode` | named `start` 2, `norm` 1 | `S_ENG_MODE` | `TURBINE_IGNITION_SWITCH_SET1`, `SET2` | `SET1` to `SET4` |
+| `engMaster1` … `4` | `Set` | `S_ENG_MASTER_1`, `_2` | `FUELSYSTEM_VALVE_OPEN` / `_CLOSE` with the engine's number | as A32NX; 3 and 4 are not on the page (to check) |
+| `flapsHandle` | named `zero` … `full` | `S_FC_FLAPS` 0–4 | — | — |
+| `autobrake` | named | `lo`, `med`, `max`: `S_MIP_AUTOBRAKE_LO`, `_MED`, `_MAX` pressed | `lo`, `med`, `max`: `A32NX.AUTOBRAKE_BUTTON_LO`, `_MED`, `_MAX` | `off` 0, `btv` 1, `lo` 2, `hi` 5: `A32NX_AUTOBRAKES_SELECTED_MODE` |
+| `autobrakeRto` | `Press` | — | — | `A32NX_OVHD_AUTOBRK_RTO_ARM_IS_PRESSED` |
+| `toConfig` | `Press` | `S_ECAM_TO` | `A32NX_BTN_TOCONFIG` | as A32NX |
+| `ecam` | named `eng`, `bleed`, `elec`, `hyd`, `fuel`, `apu`, `door`, `wheel` | `S_ECAM_BLEED` … `S_ECAM_WHEEL` pressed; no `eng` (`S_ECAM_ENGINE` is counted) | `A32NX_ECAM_SD_CURRENT_PAGE_INDEX` 0, 1, 3, 4, 5, 6, 8, 9 | the same L:var, 0, 2, 6 (AC), 10, 8, 1, 5, 9 |
+| `tcas` | named `tara` 2, `ta` 1, `standby` 0 | `S_XPDR_MODE` | `A32NX_SWITCH_TCAS_POSITION` | — |
+| `xpdrMode` | named `standby` 0 | `S_XPDR_OPERATION` | `A32NX_TRANSPONDER_MODE` | — |
+| `ndMode`, `ndRange` | named `ils` … `plan` (0–4), `10` … `320` (0–5) | `S_FCU_EFIS1_ND_MODE`, `_ND_ZOOM` | `A32NX_FCU_EFIS_L_EFIS_MODE`, `_RANGE` | — |
+| `ndModeInc`/`Dec`, `ndRangeInc`/`Dec` | `Press` | — | — | `A32NX.FCU_EFIS_L_MODE_INC`, `_DEC`, `_RANGE_INC`, `_DEC` |
+
+The mode and range names follow the knobs' order, which is assumed.
+
+**FCU keys** (`Press`; `Set` follows the lamp read as a value of the same name where there is one):
+
+| Name | Fenix | FlyByWire |
+|---|---|---|
+| `fcuAp1`, `fcuAp2`, `fcuAthr`, `fcuLoc`, `fcuAppr` | `S_FCU_AP1` … counted; lamps `I_FCU_AP1` … | `A32NX.FCU_AP_1_PUSH` …; lamps `A32NX_FCU_AP_1_LIGHT_ON` … (named by the page's pattern) |
+| `fcuExped` | `S_FCU_EXPED` counted | A32NX `A32NX.FCU_EXPED_PUSH` |
+| `fcuAltButton` | — | A380X `A32NX.FCU_ALT_PUSH`, lamp `A32NX_FCU_ALT_LIGHT_ON` |
+| `fcuFd`, `fcuLs` | `S_FCU_EFIS1_FD`, `_LS` counted | `A32NX.FCU_EFIS_L_FD_PUSH` (A380X `A32NX.FCU_FD_PUSH`), `A32NX.FCU_EFIS_L_LS_PUSH` |
+| `FCUKnob(knob, op)`: `fcuSpdInc` … `fcuBaroPull` | up and down: a click on `E_FCU_SPEED`, `_HEADING`, `_ALTITUDE`, `_VS`, `E_FCU_EFIS1_BARO` from its count; push −1, pull +1 on `S_FCU_SPEED`, `_HEADING`, `_ALTITUDE`, `_VERTICAL_SPEED`, `S_FCU_EFIS1_BARO_STD` (pull is STD) | `A32NX.FCU_SPD_INC`, `_DEC`, `_PUSH`, `_PULL`, the same for `HDG`, `ALT`, `VS`, and `A32NX.FCU_EFIS_L_BARO_INC`, `_DEC`, `_PUSH`, `_PULL` |
+
+The knob-push values here (−1 push, +1 pull) come from FSUIPC7's list. They are the reverse of the "+1 push" example under "Knobs" above, and neither is measured.
+
+Not mapped, with no way that reads or sets their state: the FlyByWire fuel pumps (the A32NX's `FUELSYSTEM_PUMP_TOGGLE` and `FUELSYSTEM_VALVE_TOGGLE`, the A380X's circuit toggles), the A32NX's engine and wing anti-ice toggles, the A32NX's runway turn-off and wing lights, and the A380X's lights (input events). Also not mapped: the Fenix ECAM ENG key (counted), which Fenix `A_FC_SPEEDBRAKE` value means armed, and the Fenix's own gear and flap L:vars, since those names keep their standard events.
+
+**Named positions.** An action's `"named"` maps position names to the values `SetValue` takes: `{"off": 0, "nav": 1}`. `Controls.SetNamed(name, position)` sets one, and an optional state can follow for a toggle or a counted button. `Controls.Positions(name)` lists the names in the order of their values. `ErrNoPosition` means the control has no such name; its message lists the names it has. Numbers keep working through `SetValue`. On a `positions` switch, each named value must be one of its positions, and `ReadProfile` checks that. A named action with `inSim` steps writes the position's value as the arg.
+
+Also new in the actions:
+
+- A `positions` entry `"L:<var>"` is a button of its own, pressed (1, then 0).
+- `Press` on a `press` action writes its `on` value (before: always 1).
+- `Press` on an `encoder` action moves the counter `on` clicks (default 1) from its count (`<name>Encoder`).
+- An event action's `also` lists further events sent with the same data (not with `offEvent`).
+
+`Controls.SetIDs(n)` gives Controls more than 64 IDs. Operating every control of one of these cockpits maps more than 64 events and variables. Keep `base … base+n-1` free.
+
 ## Power-up
 
 `Controls.PowerUp(now)` powers the aircraft up by its profile's `powerUp`: key events in order, each sent only in the state it says, and returns the events sent. Call it with a fresh state (a `Reader`'s) until it sends nothing: a step that waits for another's effect goes on a later call. `ErrNoControl`: the profile has none.

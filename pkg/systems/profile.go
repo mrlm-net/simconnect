@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"path"
 	"slices"
@@ -460,8 +461,28 @@ func ReadProfile(r io.Reader) (Profile, error) {
 		if err := checkInSim(a.InSim, false); err != nil {
 			return Profile{}, fmt.Errorf("systems: profile %q action %s: inSim: %w", p.Name, k, err)
 		}
+		if err := checkNamed(a); err != nil {
+			return Profile{}, fmt.Errorf("systems: profile %q action %s: named: %w", p.Name, k, err)
+		}
 	}
 	return p, nil
+}
+
+// checkNamed reports a named position that cannot be set: a name without
+// a number, or on a switch of positions one it does not have.
+func checkNamed(a Action) error {
+	for name, v := range a.Named {
+		if name == "" || math.IsNaN(v) || math.IsInf(v, 0) {
+			return fmt.Errorf("position %q: %v", name, v)
+		}
+		if len(a.Positions) > 0 {
+			i := int(math.Round(v))
+			if i < 0 || i >= len(a.Positions) || a.Positions[i] == "" {
+				return fmt.Errorf("position %q: %v is no switch position (0–%d)", name, v, len(a.Positions)-1)
+			}
+		}
+	}
+	return nil
 }
 
 // checkInSim reports in-sim steps that cannot run; a value's must read
@@ -582,7 +603,7 @@ func sameAction(a, b Action) bool {
 	sameData := a.Data == nil && b.Data == nil || a.Data != nil && b.Data != nil && *a.Data == *b.Data
 	return a.Press == b.Press && a.Set == b.Set && slices.Equal(a.Also, b.Also) && a.Event == b.Event && a.Toggle == b.Toggle &&
 		sameData && a.EFB == b.EFB && a.Counter == b.Counter && slices.Equal(a.Positions, b.Positions) && slices.Equal(a.Args, b.Args) &&
-		a.Exact == b.Exact && slices.Equal(a.InSim, b.InSim)
+		a.Exact == b.Exact && slices.Equal(a.InSim, b.InSim) && maps.Equal(a.Named, b.Named)
 }
 
 // withCounters reads each counted button's counter (Action.Counter) as
@@ -716,7 +737,9 @@ type Action struct {
 	Press string `json:"press,omitempty"` // e.g. "L:S_PED_RMP1_XFER"
 	Set   string `json:"set,omitempty"`
 	// Also: further variables Set writes the same value to (the Fenix's
-	// thrust levers, one variable each).
+	// thrust levers, one variable each); on an Event action, further key
+	// events sent after Event with the same data (one per engine), not
+	// with OffEvent.
 	Also   []string `json:"also,omitempty"`
 	Event  string   `json:"event,omitempty"`
 	Toggle bool     `json:"toggle,omitempty"`
@@ -752,6 +775,8 @@ type Action struct {
 	// value name+"Encoder", read). Wake: a display reading 0 is dashed
 	// (the Fenix's managed heading): one click shows it, and SetValue
 	// returns ErrEncoderWoken to be called again with a fresh state.
+	// Press turns it On clicks (nil: 1; −1 down) from its count now: an
+	// FCU knob's up and down keys.
 	Encoder string  `json:"encoder,omitempty"`
 	Display string  `json:"display,omitempty"`
 	Step    float64 `json:"step,omitempty"`
@@ -759,8 +784,15 @@ type Action struct {
 	// Positions: a rotary switch with a key event per position (the
 	// magnetos: MAGNETO1_OFF … MAGNETO1_START), each sent with Data (nil:
 	// 1). SetValue v sends position v; Set sends position On for on (nil:
-	// 1) and Off for off (nil: 0); Press sends position On.
+	// 1) and Off for off (nil: 0); Press sends position On. An entry
+	// "L:<var>" is a button of its own for that position, pressed (1, then
+	// 0): the Fenix's autobrake LO, MED and MAX.
 	Positions []string `json:"positions,omitempty"`
+	// Named: the control's positions by name, each the value SetValue is
+	// given (Controls.SetNamed, Controls.Positions): an ADIRS knob's
+	// {"off": 0, "nav": 1}, a Positions switch's indexes. Numbers keep
+	// working through SetValue.
+	Named map[string]float64 `json:"named,omitempty"`
 	// Args: Event's data, two to five (the C172's avionics bus link
 	// ELECTRICAL_BUS_TO_BUS_CONNECTION_TOGGLE 6, 1), sent as
 	// TransmitClientEventEx1 for on and off alike (a toggle: with Toggle,

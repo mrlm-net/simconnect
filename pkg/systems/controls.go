@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -52,6 +53,7 @@ type Controls struct {
 	events  map[string]uint32 // event name → mapped client event ID
 	defs    map[string]uint32 // variable → data definition ID
 	next    uint32
+	ids     uint32 // SetIDs; 0 ControlIDs
 	// powerUp: the profile's power-up steps (PowerUp); onceSent the Once
 	// steps sent since Use or Reset, by index.
 	powerUp  []PowerStep
@@ -98,12 +100,26 @@ func (c *Controls) Reset(client ControlClient) {
 // takes from its base.
 const ControlIDs = 64
 
-// ErrNoIDs: Controls has used all its IDs (ControlIDs).
+// ErrNoIDs: Controls has used all its IDs (ControlIDs, or SetIDs').
 var ErrNoIDs = errors.New("systems: no control IDs left")
+
+// SetIDs gives Controls n IDs from its base instead of ControlIDs (0:
+// ControlIDs), for a cockpit operated key by key (an airliner's overhead
+// and FCU take more than 64 events and variables). The host keeps base …
+// base+n-1 free of its other client event and data definition IDs.
+func (c *Controls) SetIDs(n uint32) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ids = n
+}
 
 // nextID takes the next ID; c.mu held.
 func (c *Controls) nextID() (uint32, error) {
-	if c.next >= ControlIDs {
+	limit := uint32(ControlIDs)
+	if c.ids > 0 {
+		limit = c.ids
+	}
+	if c.next >= limit {
 		return 0, ErrNoIDs
 	}
 	id := c.base + c.next
@@ -212,9 +228,20 @@ func (c *Controls) set(name string, a Action, on bool, now State) error {
 		if !on && a.OffEvent != "" {
 			return c.event(a.OffEvent, data) // its own event for off
 		}
-		return c.event(a.Event, data)
+		return c.sendAll(a, data)
 	}
 	return fmt.Errorf("%w: %s (an empty action)", ErrNoControl, name)
+}
+
+// sendAll sends a's Event with data, then each of Also with the same data
+// (an event per engine: TURBINE_IGNITION_SWITCH_SET1, SET2).
+func (c *Controls) sendAll(a Action, data uint32) error {
+	for _, ev := range append([]string{a.Event}, a.Also...) {
+		if err := c.event(ev, data); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Request asks for ground service name (Jetway, Stairs, Baggage, Catering,
@@ -354,11 +381,17 @@ func (c *Controls) Press(name string, now State) error {
 	case a.Counter != "":
 		return c.count(a.Counter, now.Values[name+"Counter"])
 	case a.Press != "":
-		if err := c.setVar(a.Press, 1); err != nil {
+		// Pressed with On where given: a knob pushed (−1) or pulled (+1)
+		// on one variable, each its own control (the Fenix's FCU).
+		if err := c.setVar(a.Press, press); err != nil {
 			return err
 		}
 		time.Sleep(pressHold)
 		return c.setVar(a.Press, 0)
+	case a.Encoder != "":
+		// A click of a relative knob from its count now: On clicks (nil: 1;
+		// −1 turns it down).
+		return c.setVar(a.Encoder, now.Values[name+"Encoder"]+press)
 	case a.Event != "":
 		if len(a.Args) > 0 {
 			return c.eventEx(a.Event, a.Args)
@@ -367,7 +400,7 @@ func (c *Controls) Press(name string, now State) error {
 		if a.Data != nil {
 			data = *a.Data
 		}
-		return c.event(a.Event, data)
+		return c.sendAll(a, data)
 	case a.EFB != "":
 		return c.efbWrite(a.EFB, true)
 	}
@@ -424,7 +457,7 @@ func (c *Controls) SetValue(name string, v float64, now State) error {
 		return c.turn(name, a, v, now)
 	}
 	if a.Event != "" && a.Value {
-		return c.event(a.Event, eventData(v, a.Scale, a.Offset))
+		return c.sendAll(a, eventData(v, a.Scale, a.Offset))
 	}
 	return c.Set(name, v != 0, now)
 }
@@ -434,11 +467,21 @@ func (c *Controls) SetValue(name string, v float64, now State) error {
 var ErrNoPosition = errors.New("systems: no such switch position")
 
 // position turns switch name (Action.Positions) to position p, rounded:
-// that position's key event, with Data (nil: 1).
+// that position's key event, with Data (nil: 1), or an "L:" entry's
+// button pressed.
 func (c *Controls) position(name string, a Action, p float64) error {
 	i := int(math.Round(p))
 	if i < 0 || i >= len(a.Positions) || a.Positions[i] == "" {
 		return fmt.Errorf("%w: %s %v (0–%d)", ErrNoPosition, name, p, len(a.Positions)-1)
+	}
+	if ev := a.Positions[i]; strings.HasPrefix(ev, "L:") {
+		// A button per position (the Fenix's autobrake LO, MED, MAX):
+		// pressed, 1 then 0.
+		if err := c.setVar(ev, 1); err != nil {
+			return err
+		}
+		time.Sleep(pressHold)
+		return c.setVar(ev, 0)
 	}
 	data := uint32(1)
 	if a.Data != nil {
