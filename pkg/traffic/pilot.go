@@ -87,6 +87,13 @@ func RequestStartUp(station, cs, stand, info string) Transmission {
 	return firstCall(IntentRequestStartUp, station, cs, stand, info, "request start up")
 }
 
+// RequestTaxiFirst is a light aircraft's first call to ground, from where
+// it is parked: "Innsbruck Ground, OKLUX, stand 14, information Alpha,
+// request taxi". No start-up and no pushback to ask for (CAP 413 4.12).
+func RequestTaxiFirst(station, cs, stand, info string) Transmission {
+	return firstCall(IntentRequestTaxi, station, cs, stand, info, "request taxi")
+}
+
 // firstCall is "[station, ]cs[, stand (stand)][, information (info)], req".
 func firstCall(in Intent, station, cs, stand, info, req string) Transmission {
 	p := map[string]string{ParamStation: station, ParamStand: stand, ParamInfo: info}

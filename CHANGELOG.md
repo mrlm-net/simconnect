@@ -9,6 +9,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- traffic: a light aircraft no longer gets a pushback. Live at LOWI, a C172 on GA stand 14 (facing 088, its taxilane behind) asked "request pushback and start up" and was pushed round on the spot to face west. Pushback is for large aircraft; a light aircraft calls for taxi and taxis out (CAP 413 4.11-4.12). A light aircraft is a piston type (`AircraftProfile.Light`). Its first call to ground is now "stand 14, request taxi" (`TaxiEvent.Request` "taxi" on the stand), and ground answers with the taxi clearance alone. The World lets it leave any stand but a gate under its own power. Where the usual loop out does not fit, it turns round on its own stand on a tight rolling turn (a centre half a track beyond the inner main wheel; C172: 2.6 m at the nose gear, about 20°/s), then taxis on. On a gate, or where that turn would cross a taken stand, it is still pushed. Airliners and every other type are unchanged. Tested offline only ([Departure Taxi](docs/traffic-taxi.md))
+
 ## [0.243.0] - 2027-01-01
 
 ### Added
