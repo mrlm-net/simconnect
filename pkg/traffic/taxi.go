@@ -152,6 +152,8 @@ type TaxiRequest struct {
 	// tug: forward, a loop round to the side and back past the stand onto
 	// the taxilane (planPowerOut), where the loop stays on the pavement and
 	// off any stand StandOccupied reports taken; else it is pushed as usual.
+	// A light aircraft (AircraftProfile.Light) where the loop does not fit
+	// turns round on its own stand on a tight rolling turn (lightTurn).
 	PowerOut bool
 	// Fuel refuels the aircraft on its stand before the tug comes (#582):
 	// e.g. NewSimObjectFuelTruck. Nil: no refuelling shown. The controller
@@ -220,8 +222,9 @@ type TaxiEvent struct {
 	Steps int
 	// Request is what the crew asks for while HoldForClearances holds the
 	// aircraft and it is ready (its own wait is over): "pushback",
-	// "start_up" (once the tug has gone), "taxi"; "" when it asks for
-	// nothing (#462). A controller answers with the clearance
+	// "start_up" (once the tug has gone), "taxi" (a light aircraft's first
+	// call on a stand it taxis out of, AircraftProfile.Light); "" when it
+	// asks for nothing (#462). A controller answers with the clearance
 	// (ClearPushback, ClearStartUp, ClearToTaxi).
 	Request string
 	// Turnaround is where a departure on its stand is in the end of its
@@ -428,6 +431,9 @@ type TaxiController struct {
 	faceOut            bool             // a self-manoeuvring stand (standFacesOut, at the start)
 	powerOut           []airport.LatLon // the loop out of the stand under its own power (PowerOut)
 	taxiThrough        bool             // left straight ahead off a taxi-through stand (planTaxiThrough)
+	// powerOutArc: powerOut is a light aircraft's tight turn on its stand
+	// (lightTurnArc), already smooth: kept as it is in the taxi path.
+	powerOutArc bool
 	// pushFacing: the heading a push ends facing, asked for with the
 	// pushback (ClearPushbackFacing).
 	pushFacing     float64
