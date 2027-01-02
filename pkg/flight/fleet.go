@@ -73,6 +73,11 @@ type GhostFleet struct {
 	player *Player
 	opt    FleetOptions
 
+	// send: one goroutine at a time sends the fleet's calls to the client
+	// (Tick's and Handle's), as a SimConnect connection needs: two at once
+	// dropped the pipe live (0xC00000B0). Taken before mu, never inside it.
+	send sync.Mutex
+
 	mu    sync.Mutex
 	live  map[string]*fleetGhost // by aircraft key
 	byReq map[uint32]string
@@ -117,13 +122,19 @@ func (f *GhostFleet) Live() int {
 
 // Tick brings the fleet to now: the aircraft due created, those no longer
 // due removed, the rest placed. Handle calls it each frame; call it after
-// a Seek for an immediate change.
+// a Seek for an immediate change. Tick and Handle may run on different
+// goroutines: their sends to the client never overlap, and a Tick counts
+// as the frame's, so Handle does not place the fleet again before the
+// next frame.
 func (f *GhostFleet) Tick(now time.Time) {
+	f.send.Lock()
+	defer f.send.Unlock()
 	f.mu.Lock()
 	if f.stopped {
 		f.mu.Unlock()
 		return
 	}
+	f.placed = now
 	due := f.dueLocked(now)
 	want := map[string]SceneSample{}
 	for _, d := range due {
@@ -244,6 +255,8 @@ func (f *GhostFleet) Handle(msg engine.Message) bool {
 			return false
 		}
 		req, obj := uint32(m.DwRequestID), uint32(m.DwObjectID)
+		f.send.Lock()
+		defer f.send.Unlock()
 		f.mu.Lock()
 		made := f.asked[req]
 		delete(f.asked, req)
@@ -270,9 +283,6 @@ func (f *GhostFleet) Handle(msg engine.Message) bool {
 	now := time.Now()
 	f.mu.Lock()
 	due := now.Sub(f.placed) >= ghostFrame
-	if due {
-		f.placed = now
-	}
 	f.mu.Unlock()
 	if due {
 		f.Tick(now)
@@ -331,6 +341,8 @@ func (f *GhostFleet) Objects() []uint32 {
 
 // Stop removes every aircraft of the fleet.
 func (f *GhostFleet) Stop() {
+	f.send.Lock()
+	defer f.send.Unlock()
 	f.mu.Lock()
 	f.stopped = true
 	var objs []uint32
