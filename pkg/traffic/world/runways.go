@@ -339,6 +339,15 @@ func (t *towers) tick(now time.Time) {
 	for k, list := range playerUsers(pc, ua, t.s.mgr.Airports(), layout) {
 		users[key{k[0], k[1]}] = append(users[key{k[0], k[1]}], list...)
 	}
+	// Its uses a crossing or close parallel runway waits for, as ours':
+	// at the fields ours are at too (none scheduled: spawned by hand).
+	fieldsNow := slices.Clone(t.s.mgr.Airports())
+	for _, it := range items {
+		if !slices.Contains(fieldsNow, it.ICAO) {
+			fieldsNow = append(fieldsNow, it.ICAO)
+		}
+	}
+	cross = append(cross, playerCrossUses(pc, ua, fieldsNow, layout)...)
 	// On the ground: where it is going, for ours to give way (#739).
 	t.mu.Lock()
 	prev := t.userPrev

@@ -192,6 +192,94 @@ func playerUsers(p *PlayerClearance, ua *traffic.TrackedAircraft, airports []str
 	return out
 }
 
+// playerCrossUses are the user aircraft's uses of a runway that a runway
+// crossing it, or close beside it (besideAlong: under
+// nav.ParallelSegregatedM), waits for, counted as ours are (crossUseOf,
+// crossBlocked): cleared for take-off by its ATC; as seen, on a runway
+// (rolling, or landed and not yet off it; lined up only once cleared to
+// take off), on a final within crossArrivalNM or over the runway in its
+// flare (take-offs wait, landings do not), or airborne ahead of a runway
+// end until past its far end and besideTrailNM from it. LOWI, offline:
+// OKLUX was cleared for take-off on 26 with the player on a 1 NM final to
+// the grass 26R, 197 m beside it, and rolled 0.1 NM from it (CAP 493
+// Sect 2 Ch 1 2.1(1)(b), 7A.1).
+func playerCrossUses(p *PlayerClearance, ua *traffic.TrackedAircraft, airports []string, layout func(string) *airport.Layout) []crossUse {
+	name := "Player"
+	if p != nil && p.Callsign != "" {
+		name = p.Callsign
+	}
+	var out []crossUse
+	seen := map[string]bool{}
+	add := func(icao, end string, pos airport.LatLon, final bool) {
+		if k := icao + " " + end; !seen[k] {
+			seen[k] = true
+			out = append(out, crossUse{icao: icao, end: end, tail: name, pos: pos, final: final})
+		}
+	}
+	crossing := p != nil && p.Phase == PlayerCrossing
+	if ua != nil && !crossing {
+		for _, icao := range airports {
+			l := layout(icao)
+			if l == nil || calc.HaversineNM(l.Latitude, l.Longitude, ua.Position.Lat, ua.Position.Lon) > 15 {
+				continue
+			}
+			// Airborne: on the final or climb-out of the runway end it is
+			// nearest the centreline of (parallels: one, not both).
+			best, bestX, bestFinal := "", math.Inf(1), false
+			for _, r := range l.Runways {
+				if (ua.OnGround || ua.AGLFt < 100) && onRunway(r, ua.Position) {
+					// Lined up without a take-off clearance: not yet (ours
+					// the same, crossUseOf).
+					if p == nil || p.Phase != PlayerLineUp {
+						end := r.Primary
+						if math.Abs(headingDiff(ua.Heading, r.Secondary.Heading)) < math.Abs(headingDiff(ua.Heading, r.Primary.Heading)) {
+							end = r.Secondary
+						}
+						add(l.ICAO, end.Name, ua.Position, false)
+					}
+					continue
+				}
+				// Below 100 ft short of the runway: still on its final.
+				if ua.OnGround || ua.AGLFt > playerFinalFt {
+					continue
+				}
+				for _, ends := range [][2]airport.RunwayEnd{{r.Primary, r.Secondary}, {r.Secondary, r.Primary}} {
+					end, far := ends[0], ends[1]
+					d := toLandingNM(ua.Position, end)
+					final := overRunway(ua.Position, ua.Heading, end, r.Length) || d <= crossArrivalNM && onFinalNear(ua.Position, ua.Heading, d, end)
+					// Climbing out ahead of it (a take-off, a go-around).
+					t := end.Threshold
+					dt := calc.HaversineMeters(t.Lat, t.Lon, ua.Position.Lat, ua.Position.Lon)
+					from := calc.BearingDegrees(t.Lat, t.Lon, ua.Position.Lat, ua.Position.Lon)
+					climb := dt > r.Length && dt < r.Length+(besideTrailNM+0.5)*1852 && math.Abs(headingDiff(end.Heading, from)) <= 20 && math.Abs(headingDiff(end.Heading, ua.Heading)) <= 45
+					if !final && !climb {
+						continue
+					}
+					if x := math.Abs(calc.CrossTrackMeters(t.Lat, t.Lon, far.Threshold.Lat, far.Threshold.Lon, ua.Position.Lat, ua.Position.Lon)); x < bestX {
+						best, bestX, bestFinal = end.Name, x, final
+					}
+				}
+			}
+			if best != "" {
+				add(l.ICAO, best, ua.Position, bestFinal)
+			}
+		}
+	}
+	// Cleared for take-off, not seen rolling yet.
+	if p != nil && p.Phase == PlayerTakeoff {
+		if l := layout(p.ICAO); l != nil {
+			if _, e, ok := l.RunwayEnd(p.Runway); ok {
+				pos := e.Threshold
+				if ua != nil {
+					pos = ua.Position
+				}
+				add(l.ICAO, e.Name, pos, false)
+			}
+		}
+	}
+	return out
+}
+
 // playerBlocks reports whether the host's clearance of the user aircraft
 // keeps ours off icao's runway rwy: cleared onto it, or onto a runway
 // crossing it.
