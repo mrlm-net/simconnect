@@ -3,6 +3,8 @@
 package checklist
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"slices"
 
@@ -69,6 +71,56 @@ func (it Item) Verify(s systems.State) Status {
 		return NotDone
 	}
 	return Done
+}
+
+// Controller is what Do needs to take an item's action: systems.Controls.
+type Controller interface {
+	Set(name string, on bool, now systems.State) error
+	SetNamed(name, position string, now ...systems.State) error
+}
+
+// ErrVerifyOnly: the item has no action a checklist may take.
+var ErrVerifyOnly = errors.New("checklist: item is verify only")
+
+// ErrNeedPosition: the item is AsRequired, so the caller chooses its
+// position (DoAt).
+var ErrNeedPosition = errors.New("checklist: item needs a position (as required)")
+
+// Do takes the item's action on c, now the aircraft's state: its control
+// to Position (SetNamed) where it names one, else on or off by On. An
+// unknown position wraps systems.ErrNoPosition, a control the aircraft
+// lacks systems.ErrNoControl; no action, or the pilot flying's,
+// ErrVerifyOnly; an AsRequired item ErrNeedPosition.
+func (it Item) Do(c Controller, now systems.State) error {
+	if it.Action == "" || !actionAllowed(it.Action) {
+		return fmt.Errorf("%w: %q", ErrVerifyOnly, it.Challenge)
+	}
+	if it.AsRequired {
+		return fmt.Errorf("%w: %q", ErrNeedPosition, it.Challenge)
+	}
+	if it.Position != "" {
+		return it.DoAt(c, now, it.Position)
+	}
+	if err := c.Set(it.Action, it.On == nil || *it.On, now); err != nil {
+		return fmt.Errorf("checklist: %q: %w", it.Challenge, err)
+	}
+	return nil
+}
+
+// DoAt puts the item's control to position, the caller's choice (an
+// AsRequired item's: an autobrake "med" for this flight), with Do's
+// checks; "" ErrNeedPosition.
+func (it Item) DoAt(c Controller, now systems.State, position string) error {
+	if it.Action == "" || !actionAllowed(it.Action) {
+		return fmt.Errorf("%w: %q", ErrVerifyOnly, it.Challenge)
+	}
+	if position == "" {
+		return fmt.Errorf("%w: %q", ErrNeedPosition, it.Challenge)
+	}
+	if err := c.SetNamed(it.Action, position, now); err != nil {
+		return fmt.Errorf("checklist: %q: %w", it.Challenge, err)
+	}
+	return nil
 }
 
 // Result is an item with its status.
@@ -175,6 +227,26 @@ func (r *Runner) Current() (Item, bool) {
 func (r *Runner) Responder(copilotPF bool) Actor {
 	it, _ := r.Current()
 	return Resolve(it.Role, copilotPF)
+}
+
+// Do takes the current item's action (Item.Do) on c, now the state; the
+// caller then checks it with Next on a fresh state. ErrVerifyOnly also
+// when the list is through.
+func (r *Runner) Do(c Controller, now systems.State) error {
+	it, ok := r.Current()
+	if !ok {
+		return fmt.Errorf("%w: the list is through", ErrVerifyOnly)
+	}
+	return it.Do(c, now)
+}
+
+// DoAt puts the current item's control to position (Item.DoAt).
+func (r *Runner) DoAt(c Controller, now systems.State, position string) error {
+	it, ok := r.Current()
+	if !ok {
+		return fmt.Errorf("%w: the list is through", ErrVerifyOnly)
+	}
+	return it.DoAt(c, now, position)
 }
 
 // Next checks the current item against s, records it and moves on; false

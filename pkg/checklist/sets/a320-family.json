@@ -2,7 +2,7 @@
   "name": "A320 family",
   "base": true,
   "match": { "atcType": ["A318", "A319", "A320", "A321", "A20N", "A21N"], "titleContains": ["A318", "A319", "A320", "A321"] },
-  "note": "The A320 family's normal checklist as the Airbus FCOM lays it out (challenge, response, who responds), checked by the generic values of pkg/systems where the state shows them. Actions only for what the PM may set (signs, lights, spoilers armed); gear, flaps, autopilot and thrust are verify only.",
+  "note": "The A320 family's normal checklist as the Airbus FCOM lays it out (challenge, response, who responds), checked by the generic values of pkg/systems where the state shows them. Actions only for what the PM may set (signs, lights, spoilers armed, APU bleed; the TCAS by position; the engine mode and autobrake as required, their position chosen per flight); gear, flaps, autopilot and thrust are verify only.",
   "lists": [
     { "name": "before-start", "title": "Before start", "stages": ["before-start"], "items": [
       { "challenge": "COCKPIT PREP", "response": "COMPLETED", "role": "both" },
@@ -32,8 +32,8 @@
       { "challenge": "ECAM MEMO", "response": "TO NO BLUE", "role": "PF" },
       { "challenge": "TAKEOFF RWY", "response": "___ CONFIRMED", "role": "both" },
       { "challenge": "CABIN CREW", "response": "ADVISED", "role": "PM" },
-      { "challenge": "TCAS", "response": "TA OR TA/RA", "role": "PM", "check": { "value": "xpdrState", "min": 3 } },
-      { "challenge": "ENG MODE SEL", "response": "AS RQRD", "role": "PF" },
+      { "challenge": "TCAS", "response": "TA OR TA/RA", "role": "PM", "check": { "value": "xpdrState", "min": 3 }, "action": "tcas", "position": "tara" },
+      { "challenge": "ENG MODE SEL", "response": "AS RQRD", "role": "PF", "action": "engMode", "asRequired": true },
       { "challenge": "PACKS", "response": "AS RQRD", "role": "PF" },
       { "challenge": "LANDING LIGHTS", "response": "ON", "role": "PM", "check": { "value": "lightLanding", "is": true }, "action": "lightLanding" },
       { "challenge": "STROBE", "response": "ON", "role": "PM", "check": { "value": "lightStrobe", "is": true }, "action": "lightStrobe" }
@@ -50,12 +50,12 @@
       { "challenge": "SEAT BELTS", "response": "ON", "role": "both", "check": { "value": "seatbelts", "is": true }, "action": "seatbelts" },
       { "challenge": "BARO REF", "response": "___ SET", "role": "both" },
       { "challenge": "MINIMUM", "response": "___ SET", "role": "both" },
-      { "challenge": "ENG MODE SEL", "response": "AS RQRD", "role": "PF" }
+      { "challenge": "ENG MODE SEL", "response": "AS RQRD", "role": "PF", "action": "engMode", "asRequired": true }
     ]},
     { "name": "landing", "title": "Landing", "phases": ["landing"], "stages": ["landing"], "items": [
       { "challenge": "CABIN CREW", "response": "ADVISED", "role": "PM" },
       { "challenge": "A/THR", "response": "SPEED/OFF", "role": "PF" },
-      { "challenge": "AUTOBRAKE", "response": "AS RQRD", "role": "PF" },
+      { "challenge": "AUTOBRAKE", "response": "AS RQRD", "role": "PF", "action": "autobrake", "asRequired": true },
       { "challenge": "LDG GEAR", "response": "DOWN", "role": "PF", "check": { "value": "gearDown", "is": true } },
       { "challenge": "SIGNS", "response": "ON", "role": "PF", "check": { "value": "seatbelts", "is": true }, "action": "seatbelts" },
       { "challenge": "SPLRS", "response": "ARM", "role": "PF", "check": { "value": "spoilersArmed", "is": true }, "action": "spoilersArmed" },
@@ -69,7 +69,7 @@
       { "challenge": "LANDING LIGHTS", "response": "OFF", "role": "PM", "check": { "value": "lightLanding", "is": false }, "action": "lightLanding", "on": false }
     ]},
     { "name": "parking", "title": "Parking", "stages": ["parking"], "items": [
-      { "challenge": "APU BLEED", "response": "ON", "role": "PF" },
+      { "challenge": "APU BLEED", "response": "ON", "role": "PF", "action": "apuBleed" },
       { "challenge": "ENGINES", "response": "OFF", "role": "PF", "check": { "value": "enginesRunning", "max": 0 } },
       { "challenge": "SEAT BELTS", "response": "OFF", "role": "PF", "check": { "value": "seatbelts", "is": false }, "action": "seatbelts", "on": false },
       { "challenge": "EXT LT", "response": "AS RQRD", "role": "PF" },

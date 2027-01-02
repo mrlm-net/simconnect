@@ -16,7 +16,9 @@
 package checklist
 
 import (
+	"cmp"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -49,8 +51,16 @@ type Item struct {
 	Check     *Check `json:"check,omitempty"`  // nil: confirmed by the crew only
 	Action    string `json:"action,omitempty"` // a systems action the PM may take to make it so; "" verify only
 	// On: what Action sets (systems Controls.Set on); nil true.
-	On   *bool  `json:"on,omitempty"`
-	Note string `json:"note,omitempty"`
+	On *bool `json:"on,omitempty"`
+	// Position: the named position Action puts its control to (systems
+	// Controls.SetNamed: an ADIRS "nav", a TCAS "tara") instead of on or
+	// off; "" Set with On. Not with On.
+	Position string `json:"position,omitempty"`
+	// AsRequired: the response is "as required" and the position the
+	// flight's (the caller's) choice: Do refuses (ErrNeedPosition), DoAt
+	// sets the one given. Not with On or Position.
+	AsRequired bool   `json:"asRequired,omitempty"`
+	Note       string `json:"note,omitempty"`
 	// Remove drops the item with this challenge (in an override).
 	Remove bool `json:"remove,omitempty"`
 }
@@ -102,9 +112,12 @@ var actionsNever = []string{systems.GearDown, systems.FlapsLever, systems.FlapsU
 	systems.Throttle, systems.ReverseThrust, systems.Reversers, systems.TOGA, systems.Elevator, systems.Aileron,
 	systems.Rudder, systems.BrakeLeft, systems.BrakeRight, systems.ATHR, systems.FD}
 
-// actionAllowed reports whether a checklist may take action a.
+// actionAllowed reports whether a checklist may take action a: not the
+// pilot flying's, nor the autopilot's ("ap…", but the APU's "apu…" are
+// allowed) or a throttle's.
 func actionAllowed(a string) bool {
-	return !slices.Contains(actionsNever, a) && !strings.HasPrefix(a, "ap") && !strings.HasPrefix(a, "throttle")
+	autopilot := strings.HasPrefix(a, "ap") && !strings.HasPrefix(a, "apu")
+	return !slices.Contains(actionsNever, a) && !autopilot && !strings.HasPrefix(a, "throttle")
 }
 
 // Validate checks s: names given, lists named once, actions allowed.
@@ -122,12 +135,64 @@ func (s Set) Validate() error {
 			if it.Action != "" && !actionAllowed(it.Action) {
 				return fmt.Errorf("checklist: %s %q: action %s is the pilot flying's, verify only", l.Name, it.Challenge, it.Action)
 			}
+			if it.Position != "" && it.Action == "" {
+				return fmt.Errorf("checklist: %s %q: position %q without an action", l.Name, it.Challenge, it.Position)
+			}
+			if it.Position != "" && it.On != nil {
+				return fmt.Errorf("checklist: %s %q: position %q and on together", l.Name, it.Challenge, it.Position)
+			}
+			if it.AsRequired && (it.Action == "" || it.On != nil || it.Position != "") {
+				return fmt.Errorf("checklist: %s %q: asRequired needs an action and no on or position", l.Name, it.Challenge)
+			}
 			if c := it.Check; c != nil && c.Value == "" {
 				return fmt.Errorf("checklist: %s %q: a check without a value", l.Name, it.Challenge)
 			}
 		}
 	}
 	return nil
+}
+
+// ValidateFor is Validate, then each item's Position against the
+// aircraft's profile p (systems.For): a control p operates must name that
+// position (an error wrapping systems.ErrNoPosition). A control p lacks is
+// not checked: the aircraft cannot take that action (Controls.Can). An
+// AsRequired item's control must have named positions to choose from.
+func (s Set) ValidateFor(p systems.Profile) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	for _, l := range s.Lists {
+		for _, it := range l.Items {
+			if it.Position == "" && !it.AsRequired {
+				continue
+			}
+			a, ok := p.Actions[it.Action]
+			if !ok || reflect.DeepEqual(a, systems.Action{}) {
+				continue
+			}
+			if it.AsRequired && len(a.Named) == 0 {
+				return fmt.Errorf("checklist: %s %q: %w: %s has no named positions on %s", l.Name, it.Challenge, systems.ErrNoPosition,
+					it.Action, p.Name)
+			}
+			if _, ok := a.Named[it.Position]; !ok && !it.AsRequired {
+				return fmt.Errorf("checklist: %s %q: %w: %s %q on %s (%v)", l.Name, it.Challenge, systems.ErrNoPosition,
+					it.Action, it.Position, p.Name, positions(a))
+			}
+		}
+	}
+	return nil
+}
+
+// positions are a's named positions by value (ties by name).
+func positions(a systems.Action) []string {
+	out := make([]string, 0, len(a.Named))
+	for k := range a.Named {
+		out = append(out, k)
+	}
+	slices.SortFunc(out, func(x, y string) int {
+		return cmp.Or(cmp.Compare(a.Named[x], a.Named[y]), strings.Compare(x, y))
+	})
+	return out
 }
 
 // Merge is base with over on top: over's lists replace base's fields they
@@ -189,7 +254,7 @@ func mergeItems(base, over []Item) []Item {
 				it.Check = o.Check
 			}
 			if o.Action != "" {
-				it.Action, it.On = o.Action, o.On
+				it.Action, it.On, it.Position, it.AsRequired = o.Action, o.On, o.Position, o.AsRequired
 			}
 			if o.Note != "" {
 				it.Note = o.Note

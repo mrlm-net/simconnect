@@ -76,6 +76,15 @@ const (
 	FuelQty = "fuelGal"
 )
 
+// StarterVolts: the volts of the battery that cranks the engine;
+// StarterReady: enough of them to crank (atLeast, as powered). Not in the
+// default: a profile without them reads as unknown (State.HasStarterVolts,
+// HasStarterReady), not as false.
+const (
+	StarterVolts = "starterVolts"
+	StarterReady = "starterReady"
+)
+
 // Light aircraft values (the stock C172 G1000's profile; not in the
 // default): avionics bus 1's volts (electrical bus 6 in the stock C172
 // G1000), the second avionics switch and its bus' volts (avionics bus 2,

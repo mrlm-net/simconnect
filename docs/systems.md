@@ -45,6 +45,9 @@ After a reconnect, call `Reset`. When another aircraft loads, call `Use` with it
 | `v1Kt`, `vrKt`, `v2Kt`, `mdaFt` | V1Kt, VRKt, V2Kt, MDAFt | none: a model whose FMS gives them (its L:vars) |
 | `daFt`, `dhFt` | DAFt, DHFt | DECISION ALTITUDE MSL, DECISION HEIGHT |
 | `fuelGal` | (Values; pkg/pilot.Ready) | FUEL TOTAL QUANTITY (gallons) |
+| `starterVolts`, `starterReady` | StarterVolts, StarterReady (HasStarterVolts, HasStarterReady) | none: a model that reads its starter battery (the C172) |
+
+`starterVolts` is the volts of the battery that cranks the engine. `starterReady` is true when they are enough to crank (`atLeast`, like `powered`). The default has neither. So the app reads `HasStarterReady` first: false means unknown, not a flat battery. `StarterReady` and `StarterVolts` count only when their `Has…` field is true.
 
 `State.Values` holds every resolved value by name, including any that a profile adds.
 
@@ -225,7 +228,7 @@ Controls for a light aircraft's panel (Stream Deck keys), by generic name (`cock
 | `mixture1` | `SetValue` 0…100 | C172: `MIXTURE_SET` 0…16383 | `mixture1` (percent) |
 | `xpdrState` | `Set` on ALT (4), off standby (1); `SetValue` 0–4 | C172: `TRANSPONDER STATE:1` written | `xpdrState` (the default's) |
 | `alternator` | `Set` | `ALTERNATOR_ON` / `ALTERNATOR_OFF` | `GENERAL ENG MASTER ALTERNATOR:1` |
-| `standbyBattery` | `Set` | C172: `TOGGLE_MASTER_BATTERY` 2, toggled when it differs | `ELECTRICAL MASTER BATTERY:2` |
+| `standbyBattery` | `Set` | C172: `TOGGLE_MASTER_BATTERY` 2, toggled when it differs (assumed; conflicts with `starterVolts` on battery 2, live 2027-01-01; to check live) | `ELECTRICAL MASTER BATTERY:2` |
 | `pitotHeat` | `Set` | `PITOT_HEAT_ON` / `PITOT_HEAT_OFF` | `PITOT HEAT` |
 | `elevatorTrim` | `SetValue` −100…100 (nose up positive) | `ELEVATOR_TRIM_SET` −16383…16383 | `ELEVATOR TRIM PCT` (percent) |
 | `elevatorTrimUp`, `elevatorTrimDown` | `Press` | `ELEV_TRIM_UP`, `ELEV_TRIM_DN` | — |
@@ -357,6 +360,8 @@ The default: `MASTER_BATTERY_SET 1` unless `battery`, then `AVIONICS_MASTER_SET 
 | `avionics2` | AVIONICS MASTER SWITCH:2 (avionics switch BUS 2; assumed) |
 | `volts` | ELECTRICAL BUS VOLTAGE:1 (over the default: ELECTRICAL MAIN BUS VOLTAGE reads 0 V on a powered C172, live 2026-12-31; the main bus as index 1 is to confirm live) |
 | `powered` | ELECTRICAL BUS VOLTAGE:1 ≥ 10 V (as `volts`) |
+| `starterVolts` | ELECTRICAL BATTERY VOLTAGE:2 (the starter battery as battery 2: seen live 2027-01-01 at 10.9 V, flat after hours parked with the master on, and the engine did not crank; to check live) |
+| `starterReady` | ELECTRICAL BATTERY VOLTAGE:2 ≥ 22 V (an estimate from that live check; no read source) |
 | `avionicsBus1` | ELECTRICAL BUS VOLTAGE:6 ≥ 1 V (avionics bus 1 is electrical bus 6, live 2026-12-31) |
 | `avionicsBus2` | ELECTRICAL BUS VOLTAGE:7 ≥ 1 V (avionics bus 2 is electrical bus 7; BUS VOLTAGE:n is rejected, exception 7) |
 | `apPowered` | CIRCUIT AUTOPILOT ON (assumed) |
