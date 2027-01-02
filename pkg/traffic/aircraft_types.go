@@ -269,6 +269,14 @@ func (p AircraftProfile) EngineCount() int {
 	return 2
 }
 
+// Light reports a light aircraft (CategoryPiston: a C172, PA-28, DA42):
+// it never gets a pushback. Pushback is for large aircraft parked nose-in;
+// a light aircraft calls for taxi from where it is parked and taxis out
+// under its own power (CAP 413 4.11-4.12).
+func (p AircraftProfile) Light() bool {
+	return p.Category == CategoryPiston
+}
+
 // MotionProfileFor is the ground motion of an aircraft model title (e.g.
 // "FSLTL B77W Emirates") by its family (see ProfileFor): wheelbase, span,
 // the tail behind the main gear and taxi figures; titles that match none

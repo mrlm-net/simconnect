@@ -744,13 +744,14 @@ func (cc *controlCenter) flowReallocate(all bool) {
 const flowEvery = 15 * time.Second
 
 // holdForSlot is whether ground holds the start-up of a departure asking
-// for it (req "pushback", or "start_up" on a stand it taxis out of) for
-// its slot (CAP 493 S1 Ch4 §14.1): told "expect start up at time 35" (CAP
-// 413 §4.10) and looked at again every flowEvery; at its time the crew
-// calls again, and is approved. A slot it can no longer make (ATFCM Users
-// Manual 8.2.2.1 e: start-up denied until a revised CTOT is issued) is
-// revised ("slot revised, new slot time 1512, expect start up at time
-// 58") or cancelled ("slot cancelled", then approved).
+// for it (req "pushback", or "start_up" or a light aircraft's "taxi" on a
+// stand it taxis out of) for its slot (CAP 493 S1 Ch4 §14.1): told
+// "expect start up at time 35" (CAP 413 §4.10) and looked at again every
+// flowEvery; at its time the crew calls again, and is approved. A slot it
+// can no longer make (ATFCM Users Manual 8.2.2.1 e: start-up denied until
+// a revised CTOT is issued) is revised ("slot revised, new slot time
+// 1512, expect start up at time 58") or cancelled ("slot cancelled", then
+// approved).
 func (it *controlled) holdForSlot(req string) bool {
 	x := it.cc.flowops()
 	if x == nil {
@@ -847,6 +848,8 @@ func (it *controlled) flowRecall(req string) traffic.Transmission {
 	switch {
 	case req == "start_up":
 		return traffic.RequestStartUp("", it.Tail, "", "")
+	case req == "taxi":
+		return traffic.RequestTaxi(it.Tail)
 	case both:
 		return traffic.RequestPushbackAndStartUp("", it.Tail, "", "")
 	}

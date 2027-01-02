@@ -145,6 +145,17 @@ func (it *controlled) onRequest(req string) {
 		}
 		it.say(traffic.RequestStartUp("", it.Tail, "", ""))
 	case "taxi":
+		if it.dep != nil && it.view.State == traffic.TaxiAwaitingPushback.String() {
+			// A light aircraft on its stand: taxi is its first call to
+			// ground, no start-up or pushback (CAP 413 4.12).
+			info := ""
+			if !it.atisSaid && it.cc.atisLetter != nil {
+				info, it.atisSaid = it.cc.atisLetter(it.ICAO), true
+			}
+			station, _ := it.station(traffic.PosGround)
+			it.say(it.initial(traffic.RequestTaxiFirst(station, it.Tail, it.view.Stand, info)))
+			break
+		}
 		// A crew asking for a longer runway (realismops.go): answered as
 		// any runway asked for (grantRunway).
 		if r, why := it.longerRunway(); r != "" {
@@ -234,12 +245,12 @@ func (it *controlled) answer(req string) {
 	it.mu.Unlock()
 	// Its slot first (flowops.go): held on the stand till its start-up
 	// time, or its missed slot revised or cancelled.
-	if (req == "pushback" || req == "start_up" && onStandNow) && it.holdForSlot(req) {
+	if (req == "pushback" || (req == "start_up" || req == "taxi") && onStandNow) && it.holdForSlot(req) {
 		return
 	}
 	// A VIP's runway window (specialops.go): held on the stand till its
 	// take-off would come after it.
-	if (req == "pushback" || req == "start_up" && onStandNow) && it.holdForSpecial(req) {
+	if (req == "pushback" || (req == "start_up" || req == "taxi") && onStandNow) && it.holdForSpecial(req) {
 		return
 	}
 	// Traffic taxiing through what the push will sweep: held on the stand

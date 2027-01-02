@@ -1728,7 +1728,7 @@ func (cc *controlCenter) spawn(g *airport.Graph, r SpawnRequest) (*controlled, e
 			Aircraft: &ac, Departure: procRoute, VFR: r.Circuit, Airport: &lim, Deice: deice,
 			// The push may swing through a neighbouring stand nobody holds.
 			StandOccupied: func(stand int) bool { _, taken := alloc.Occupant(stand); return taken },
-			PowerOut:      powerOut(g.Layout.Parking[r.Stand], ac.WingspanM)})
+			PowerOut:      powerOut(g.Layout.Parking[r.Stand], ac)})
 		startTook = traffic.Since(startAt)
 		if err != nil {
 			return nil, err
@@ -6663,10 +6663,19 @@ var gaRamps = []types.SIMCONNECT_FACILITY_TAXI_PARKING_TYPE{
 // its loop out fits; else it is pushed.
 const powerOutMaxSpanM = 25.0
 
-// powerOut reports whether a departure of span spanM from stand st taxis
-// out under its own power: a small aircraft on a general aviation ramp.
-func powerOut(st airport.Parking, spanM float64) bool {
-	if spanM <= 0 || spanM > powerOutMaxSpanM || st.IsGate() {
+// powerOut reports whether a departure of type ac from stand st taxis out
+// under its own power: a small aircraft on a general aviation ramp, or a
+// light aircraft (AircraftProfile.Light) on any stand but a gate. Pushback
+// is for large aircraft; a light aircraft just taxis (CAP 413 4.11-4.12).
+func powerOut(st airport.Parking, ac traffic.AircraftProfile) bool {
+	spanM := ac.WingspanM
+	if st.IsGate() {
+		return false
+	}
+	if ac.Light() {
+		return true
+	}
+	if spanM <= 0 || spanM > powerOutMaxSpanM {
 		return false
 	}
 	switch st.Type {

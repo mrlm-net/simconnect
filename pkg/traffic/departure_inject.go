@@ -120,6 +120,10 @@ func (c *TaxiController) setRequest(now time.Time) {
 		// On its stand, once its doors are closed (crewReady): the call
 		// comes with "ready", never during boarding or closing (#117).
 		case c.state == TaxiAwaitingPushback && !c.pushCleared && !c.crewReady(now):
+		case c.state == TaxiAwaitingPushback && !c.pushCleared && !c.taxiCleared && c.facesOut() && c.aircraft().Light():
+			// A light aircraft: its first call is for taxi, no start-up
+			// request (CAP 413 4.12).
+			req = "taxi"
 		case c.state == TaxiAwaitingPushback && !c.pushCleared && c.facesOut():
 			req = "start_up" // taxis straight out: no pushback to ask for
 		case c.state == TaxiAwaitingPushback && !c.pushCleared:
@@ -1797,10 +1801,14 @@ func (c *TaxiController) startTaxiOut() error {
 	}
 	// Out under its own power: the loop round to the side and back past the
 	// stand, then the route from its first junction, behind the stand.
+	smooth := 0
 	if len(c.powerOut) > 0 && !c.fromHere {
 		pts = append(pts, c.powerOut...)
 		start = c.pushJunction
-		c.powerOut = nil
+		if c.powerOutArc {
+			smooth = len(pts)
+		}
+		c.powerOut, c.powerOutArc = nil, false
 	}
 	apron := apronSpans{g: c.req.Graph}
 	for i := start; i < len(route.Points); i++ {
@@ -1816,7 +1824,7 @@ func (c *TaxiController) startTaxiOut() error {
 	// stop there cannot be lost when crossing holds are cleared: along the
 	// path, not only off its last segment (#1570).
 	pts = trimPathEnd(pts, HoldShortStopMeters)
-	path, err := NewGroundPath(pts, prof)
+	path, err := newGroundPathSmoothStart(pts, min(smooth, len(pts)), prof)
 	if err != nil {
 		return err
 	}
@@ -3107,6 +3115,7 @@ const powerOutAheadDeg = 100.0
 // pavement (taxiways and its own stand) and clear of the stands StandOccupied
 // reports taken. False when neither side fits.
 func (c *TaxiController) planPowerOut() ([]airport.LatLon, bool) {
+	c.powerOutArc = false
 	if len(c.route.Points) < 2 || c.inj == nil {
 		return nil, false
 	}
@@ -3124,12 +3133,78 @@ func (c *TaxiController) planPowerOut() ([]airport.LatLon, bool) {
 	}
 	all := pavementAround(g, nose, 4*r)
 	own := pavement{segs: all.segs, stands: []airport.Parking{stand}}
+	loop, ok := c.powerOutLoop(own, stand, func(side float64) []airport.LatLon {
+		at := func(u, v float64) airport.LatLon { return offsetHeading(offsetHeading(nose, h, u*r), h+90, v*r*side) }
+		return []airport.LatLon{at(0.5, 0), at(1.4, 0.4), at(1.9, 1.2), at(1.6, 2.0), at(0.8, 2.3), at(0, 2.2)}
+	})
+	if ok || !c.aircraft().Light() {
+		return loop, ok
+	}
+	// A light aircraft where the loop does not fit turns round on its own
+	// stand (LOWI stand 14: nose-in, its taxilane behind, no pavement
+	// mapped ahead; live, a C172 was pushed round on the spot).
+	wb, d := lightTurn(c.req.Model)
+	j := c.route.Points[min(c.pushJunction, len(c.route.Points)-1)]
+	loop, ok = c.powerOutLoop(own, stand, func(side float64) []airport.LatLon {
+		return lightTurnArc(nose, h, wb, d, side, j)
+	})
+	c.powerOutArc = ok
+	return loop, ok
+}
+
+// lightTurn is the tight turn a light aircraft (AircraftProfile.Light)
+// taxis round on its stand with: its mover's wheelbase wb and the turn's
+// centre d off the centreline on the main gear's axle, a half track
+// beyond the inner main wheel (turnGearFor). Both main wheels roll, the
+// inner at a third of the outer's speed: a rolling turn, not a pivot. The
+// nose gear turns on hypot(wb, d) (C172: 1.16 m and 2.37 m, 2.6 m).
+func lightTurn(model string) (wb, d float64) {
+	g := turnGearFor(model)
+	return g.wheelbase, 2 * g.halfTrack
+}
+
+// lightTurnArcMaxDeg: lightTurnArc turns at most this far round.
+const lightTurnArcMaxDeg = 270.0
+
+// lightTurnArc is the nose gear's way round lightTurn from nose (heading
+// h) on side (+1 right, -1 left): points every 5° on the circle about
+// the turn's centre, wb behind the nose and d to the side, from the nose
+// round until it has turned to head for j, the route's first junction
+// (looked at from 90° round); nil if it does not within
+// lightTurnArcMaxDeg. The points are already smooth: the taxi path keeps
+// them as they are (newGroundPathSmoothStart).
+func lightTurnArc(nose airport.LatLon, h, wb, d, side float64, j airport.LatLon) []airport.LatLon {
+	r := math.Hypot(wb, d)
+	at := func(u, v float64) airport.LatLon { return offsetHeading(offsetHeading(nose, h, u), h+90, v*side) }
+	a0 := math.Atan2(-d, wb)
+	prev := nose
+	var pts []airport.LatLon
+	for deg := 5.0; deg <= lightTurnArcMaxDeg; deg += 5 {
+		a := a0 + deg*math.Pi/180
+		p := at(-wb+r*math.Cos(a), d+r*math.Sin(a))
+		pts = append(pts, p)
+		if deg >= 90 && side*headingDiff(localBearing(prev, p), localBearing(p, j)) <= 0 {
+			return pts
+		}
+		prev = p
+	}
+	return nil
+}
+
+// powerOutLoop is the way out of planPowerOut that shape gives for a side
+// (+1 right, -1 left): the one within PowerOutOffPavementMeters of the
+// pavement own and the closer to it, clear of the stands StandOccupied
+// reports taken.
+func (c *TaxiController) powerOutLoop(own pavement, stand airport.Parking, shape func(side float64) []airport.LatLon) ([]airport.LatLon, bool) {
+	g := c.req.Graph
 	half := c.halfSpan()
 	var best []airport.LatLon
 	bestOff := math.Inf(1)
 	for _, side := range []float64{1, -1} {
-		at := func(u, v float64) airport.LatLon { return offsetHeading(offsetHeading(nose, h, u*r), h+90, v*r*side) }
-		loop := []airport.LatLon{at(0.5, 0), at(1.4, 0.4), at(1.9, 1.2), at(1.6, 2.0), at(0.8, 2.3), at(0, 2.2)}
+		loop := shape(side)
+		if loop == nil {
+			continue
+		}
 		off := offPavement(own, loop)
 		if off > PowerOutOffPavementMeters || off >= bestOff {
 			continue

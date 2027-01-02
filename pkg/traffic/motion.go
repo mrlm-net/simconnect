@@ -79,6 +79,20 @@ func NewGroundPath(points []airport.LatLon, p MotionProfile) (*GroundPath, error
 type firmZone struct{ meters, decel, lateral float64 }
 
 func newGroundPath(points []airport.LatLon, p MotionProfile, firm firmZone) (*GroundPath, error) {
+	return newGroundPathKept(points, 0, p, firm)
+}
+
+// newGroundPathSmoothStart is NewGroundPath whose first n points are
+// already smooth (a light aircraft's tight turn on its stand,
+// lightTurnArc): kept as they are, the rest merged and rounded as
+// NewGroundPath does, from the last of them on. Below 2, NewGroundPath.
+func newGroundPathSmoothStart(points []airport.LatLon, n int, p MotionProfile) (*GroundPath, error) {
+	return newGroundPathKept(points, n, p, firmZone{})
+}
+
+// newGroundPathKept is newGroundPath with points[:kept] kept as they are
+// (kept < 2: none).
+func newGroundPathKept(points []airport.LatLon, kept int, p MotionProfile, firm firmZone) (*GroundPath, error) {
 	decelAt := func(d float64) float64 {
 		if d < firm.meters {
 			return math.Max(firm.decel, p.Decel)
@@ -91,19 +105,34 @@ func newGroundPath(points []airport.LatLon, p MotionProfile, firm firmZone) (*Gr
 		}
 		return p.LateralAccel
 	}
-	pts := make([]airport.LatLon, 0, len(points))
-	for _, q := range points {
-		if len(pts) == 0 || localDist(pts[len(pts)-1], q) > 0.01 {
-			pts = append(pts, q)
+	dedupe := func(points []airport.LatLon) []airport.LatLon {
+		pts := make([]airport.LatLon, 0, len(points))
+		for _, q := range points {
+			if len(pts) == 0 || localDist(pts[len(pts)-1], q) > 0.01 {
+				pts = append(pts, q)
+			}
 		}
+		return pts
 	}
-	if len(pts) < 2 {
+	var head []airport.LatLon
+	if kept >= 2 {
+		kept = min(kept, len(points))
+		head = dedupe(points[:kept])
+		points = points[kept-1:]
+	}
+	pts := dedupe(points)
+	if len(pts) < 2 && len(head) < 2 {
 		return nil, ErrPathTooShort
 	}
 	// Merge route points a few meters apart first (taxiway nodes near
 	// junctions often are): corner rounding reaches at most half a segment, so
 	// short segments turn corners into pivots on the spot.
-	pts = chaikin(cornerZones(mergeClose(pts, MergeMeters), CornerMeters), GroundPathSmoothingPasses)
+	if len(pts) >= 2 {
+		pts = chaikin(cornerZones(mergeClose(pts, MergeMeters), CornerMeters), GroundPathSmoothingPasses)
+	}
+	if len(head) >= 2 {
+		pts = append(head[:len(head)-1], pts...)
+	}
 	g := &GroundPath{pts: pts, cum: make([]float64, len(pts))}
 	for i := 1; i < len(pts); i++ {
 		g.cum[i] = g.cum[i-1] + localDist(pts[i-1], pts[i])
