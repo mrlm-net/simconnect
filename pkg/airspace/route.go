@@ -150,24 +150,36 @@ func (s *Store) Route(path []PathPoint, opts ...RouteOption) ([]Entry, error) {
 			in[i] = now
 		}
 	}
+	walk(path, o.stepM, visit)
+	return out, nil
+}
+
+// walk samples path every stepM metres along it, the first point included:
+// visit gets each sample, its distance along the path and whether it is
+// the first.
+func walk(path []PathPoint, stepM float64, visit func(p PathPoint, along float64, first bool)) {
 	visit(path[0], 0, true)
 	along := 0.0
 	for i := 1; i < len(path); i++ {
 		a, b := path[i-1], path[i]
 		b.Lon = near(b.Lon, a.Lon)
 		d := distM(a, b)
-		n := max(1, int(math.Ceil(d/o.stepM)))
+		n := max(1, int(math.Ceil(d/stepM)))
 		for k := 1; k <= n; k++ {
 			f := float64(k) / float64(n)
-			p := PathPoint{
-				Lat: a.Lat + (b.Lat-a.Lat)*f, Lon: wrapLon(a.Lon + (b.Lon-a.Lon)*f),
-				AltM: a.AltM + (b.AltM-a.AltM)*f, GroundM: a.GroundM + (b.GroundM-a.GroundM)*f,
-			}
-			visit(p, along+d*f, false)
+			visit(lerp(a, b, f), along+d*f, false)
 		}
 		along += d
 	}
-	return out, nil
+}
+
+// lerp is the point f of the way from a to b (b.Lon within 180° of
+// a.Lon), its longitude in -180..180.
+func lerp(a, b PathPoint, f float64) PathPoint {
+	return PathPoint{
+		Lat: a.Lat + (b.Lat-a.Lat)*f, Lon: wrapLon(a.Lon + (b.Lon-a.Lon)*f),
+		AltM: a.AltM + (b.AltM-a.AltM)*f, GroundM: a.GroundM + (b.GroundM-a.GroundM)*f,
+	}
 }
 
 func entryOf(a *Airspace, p PathPoint, along float64, start bool, needs map[BoundaryType]Need) Entry {
@@ -200,7 +212,14 @@ func frequencyOf(raw json.RawMessage) string {
 // altitude and ground kept: a look-ahead for a flight without a plan
 // (a VFR player).
 func Ahead(p PathPoint, trackDeg, gsKts float64, d time.Duration) []PathPoint {
-	distM := gsKts * 1852 * d.Hours()
+	return Straight(p, trackDeg, gsKts*d.Hours())
+}
+
+// Straight is the straight (great-circle) path from p on trackDeg (true)
+// for nm nautical miles, altitude and ground kept: the track a VFR flight
+// holds, for Zones.
+func Straight(p PathPoint, trackDeg, nm float64) []PathPoint {
+	distM := nm * 1852
 	const earthR = 6371000.0
 	lat1, lon1, brg, dr := p.Lat*math.Pi/180, p.Lon*math.Pi/180, trackDeg*math.Pi/180, distM/earthR
 	lat2 := math.Asin(math.Sin(lat1)*math.Cos(dr) + math.Cos(lat1)*math.Sin(dr)*math.Cos(brg))

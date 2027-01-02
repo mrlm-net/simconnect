@@ -9,6 +9,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.245.0] - 2027-01-02
+
+### Added
+
+- traffic: zone transit phrases, worded as CAP 413 6.71 and 9.8. `RequestZoneTransit` (`TransitRequest`) covers the first call and the details call (6.75, with "VFR"). `PassYourMessage`, `ZoneTransitClearance` (`ZoneTransit`: "cleared to cross the Greenfield Zone, routing via Hampton and Littletown, VFR not above altitude 2500 feet, Greenfield QNH 1002", optional squawk and "report at") is read back in full, and `CheckReadback` checks altitude, QNH and squawk. `RemainOutside` ("remain outside controlled airspace, expect joining clearance at 45, time is 40", answered "Wilco") and `LeavingControlledAirspace` ("roger, leaving controlled airspace, Traffic Service, Portland 1000") complete it. Not checked live ([VFR Traffic](docs/traffic-vfr.md#zone-transits))
+- airspace: `Store.Zones(path, airports)` lists the class B–D zones a path enters at its altitude, in order. Each crossing has its entry and exit points along the path, found to within a metre, `Surface` (a CTR), floor and ceiling, and the station, frequency and visual reporting points of the caller's `ZoneAirport` inside it, with the nearest entry and exit points. `Straight(p, trackDeg, nm)` is a straight track to check, and `Ahead` now uses it. Not checked live ([Airspaces](docs/airspace.md#zones-on-a-path))
+
 ## [0.244.3] - 2027-01-02
 
 ### Fixed
