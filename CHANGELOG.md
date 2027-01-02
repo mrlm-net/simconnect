@@ -9,6 +9,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.244.3] - 2027-01-02
+
+### Fixed
+
+- traffic: the user aircraft on a close parallel runway now holds take-offs beside it. Offline at LOWI, with the player on a 1 NM final to the grass 26R (197 m beside 26), the tower cleared OKLUX, a VFR C172, for take-off on 26, and it rolled 0.1 NM from the player. The player on a runway under 760 m (`nav.ParallelSegregatedM`) beside ours now holds ours as one of ours there already did (#1561). Rolling on it, landed and not yet off it, cleared for take-off, or climbing out until past its far end and 3 NM from it, it holds take-offs and landings beside it. On a final within 3 NM, or in its flare, it holds take-offs. Ours may still line up and wait. Wider parallels are unchanged. VFR flights in class D get traffic information rather than separation, but the tower still prevents collisions between aircraft taking off and landing (CAP 493 Sect 2 Ch 1 2.1(1)(b)) and gives instructions where needed (7A.1). Tested offline only ([Traffic World](docs/traffic-world.md#beside-the-hosts-own-atc))
+
 ## [0.244.2] - 2027-01-02
 
 ### Fixed
