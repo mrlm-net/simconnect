@@ -189,6 +189,41 @@ d.Handle(msg)
 
 The director acquires the camera on the first `Tick` with a shot to play, and asks again every `AcquireRetry` (5 s) while it is not given (`ErrNotAcquired` meanwhile); a camera held by someone else or disabled by the user is not asked for again until `Release`. It sets the current shot's pose on every tick and moves to the next shot when one ends; with nothing queued it holds the last pose. After each cut the new shot holds its first pose for `CutSettle` (600 ms) while the picture settles. `OnShot` hears each shot as it starts; `Current` and `Remaining` tell what plays, `Pose` the last pose set (where the camera is, for a shot that starts from there). After a reconnect call `Reset(api)` (nil keeps the client). `Release` gives the camera back and deletes the world locker. Always release it: a camera left acquired stays stuck for the user.
 
+## Saved views
+
+`camera.Views` saves the simulator's own camera (not the add-on camera) and sets it back later, e.g. a Stream Deck key held to save and pressed to go back. A `camera.View` is plain data, kept as JSON (in key settings, say) and still valid after the simulator restarts.
+
+```go
+views := camera.NewViews(engine, 7400) // definitions 7400–7402, request 7400
+// key held, on the connection's goroutine:
+views.Save(func(v camera.View, err error) {
+	js, _ := json.Marshal(v) // store it
+})
+// for every message, and on a timer:
+views.Handle(msg)
+views.Tick(time.Now())
+// key pressed, after Director.Release if the add-on camera was ours:
+err := views.Restore(v)
+```
+
+`Save` reads `CAMERA STATE`, `CAMERA SUBSTATE` and `CAMERA VIEW TYPE AND INDEX:0` and `:1` of the user aircraft once. For the drone and the environment camera it also asks `CameraGet` (world) for the camera's place, and `Tick` gives the view without it after `ViewPoseWait` (2 s) when no answer comes. `Restore` writes `CAMERA STATE`, then `CAMERA VIEW TYPE AND INDEX:1`, each as INT32 with no unit. `View.Restorable` says in advance what `Restore` will do. After a reconnect call `Reset(client)`.
+
+| State | Saved | Set back |
+|-------|-------|----------|
+| 2 cockpit, 3 chase, 5 fixed on plane | state, substate, view type and index | state and view index |
+| 4 drone, 6 environment | also the place: position, heading, pitch, field of view (`View.Free`) | no: `ErrViewPose`, nothing written. `View.Pose()` gives the place as an add-on camera pose, for a Director to hold |
+| anything else (7 add-on camera, menus, 0/1) | given with `ErrViewState` | no: `ErrViewState`, nothing written |
+
+A `View` with `Version` 0 or above `ViewVersion` (1) is refused with `ErrViewVersion`.
+
+What is known and what is not:
+
+- Measured live: states 2–6 are taken when written as INT32; writing `:1` selects the view within the state; `CameraGet` answers without the camera taken, with the heading in the member named Bank and the pitch (positive looking down) in the one named Pitch.
+- The simulator cannot be told where its own drone is: `CameraSet` needs the add-on camera (the state reads 7 while an add-on holds it), and after it is released the simulator falls back to chase or the cockpit.
+- The SimVar table marks these camera vars read-only; the live writes above contradict it.
+- Not checked live: the whole `Save`/`Restore` cycle, whether the view index holds when written just after the state (the airport map sets the state again about 1.2 s later when it does not hold), whether `:0` (view type) and `CAMERA SUBSTATE` matter for the same view coming back (neither is written), and whether `View.Pose` frames a drone view the same way.
+- `COCKPIT CAMERA ZOOM` and the pilot's head position are not in the SDK's tables and are not saved; `CAMERA GAMEPLAY PITCH YAW` does not follow the drone (live) and is not used.
+
 ## Shots on a replay
 
 For a shot designer over a recorded flight:
