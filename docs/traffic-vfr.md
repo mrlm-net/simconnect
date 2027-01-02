@@ -152,6 +152,25 @@ An arrival's `ReportAt` comes after its first call (`VFRForLanding`) and before 
 
 The points and the information station come from `airport.VFRFor(icao)`: the zone's entry and exit points and route points (`Point(name)`, `EntryNearest(pos)`), and `FIS`/`FISFreq`. Shipped for LKPR (Czech VFR Manual, WEF 01 OCT 26) and LKPD (06 AUG 26), with Praha Information 126.100 (AIP ČR ENR 2.1); a host replaces or adds airports through the dict table `airport.vfr` (merged by ICAO).
 
+### Zone transits
+
+A VFR flight crossing a control zone, worded as CAP 413 (1 July 2026) 6.71 "Clearance to enter Control Zones (CTR)" and 9.8 (a transit on a track). The details call follows 6.75 and says the flight rules, which its note asks for on crossings of class C, D and E airspace. Not yet checked live.
+
+| Who | Phrase | Said | Read back |
+|---|---|---|---|
+| Pilot | `RequestZoneTransit(pos, station, cs, TransitRequest{})` | "Greenfield Approach, OKABC, request zone transit" | (a request) |
+| Controller | `PassYourMessage(pos, cs, station)` | "OKABC, Greenfield Approach, pass your message" | none |
+| Pilot | `RequestZoneTransit(pos, "", cs, r)` | "OKABC, Cessna 172, from Seaton to Borton, overhead Selden, altitude 2500 feet Wessex 998 hectopascals, VFR, estimating Hampton 03, request zone transit" | (a request) |
+| Controller | `RemainOutside(pos, cs, expect, now)` | "OKABC, remain outside controlled airspace, expect joining clearance at 45, time is 40" | "Wilco, OKABC" |
+| Controller | `ZoneTransitClearance(pos, cs, ZoneTransit{…})` | "OKABC, cleared to cross the Greenfield Zone, routing via Hampton and Littletown, VFR not above altitude 2500 feet, Greenfield QNH 1002" | the clearance in full, then "OKABC" |
+| Controller | `LeavingControlledAirspace(pos, cs, service, pressure)` | "OKABC, roger, leaving controlled airspace, Traffic Service, Portland 1000" | "Traffic Service, Portland 1000, OKABC" (nothing without them) |
+
+- `TransitRequest` fields are as said and each may be empty. With only the station it is the first call. With a position or level it is the details call, said after "pass your message" (station "") or at once. `Via` adds "via NOVEMBER and SIERRA" to the request. That is not CAP 413's request wording, which asks for the transit alone or "on a southerly track"; the words come from the clearance.
+- `ZoneTransit` takes `Via` points ("routing via …") or a `Track` ("on a southerly track"), `MaxFt` ("VFR not above altitude … feet"), `QNHOf` and `QNH`. `Squawk` and `ReportAt` join the squawk and "report at" to the clearance. CAP 413 gives them as calls of their own (`Squawk`, `ReportAt`). The readback says "wilco" for the report. `CheckReadback` checks the altitude, QNH and squawk.
+- `RemainOutside` takes minutes past the hour. Leave both empty where no time can be given (CAP 413 7.4). The source has a time, not "in N minutes".
+- The reports on the way are `AtPoint` ("OKABC, overhead Hampton") and `ReportAt`. To send the flight to another frequency at the exit, use `FrequencyChangeApproved` or `ContactFIS` instead of `LeavingControlledAirspace`.
+- The zones a path meets, with their station, frequency and entry and exit points, come from `airspace.Store.Zones` ([Airspaces](airspace.md#zones-on-a-path)).
+
 ## Jetbridges
 
 Jetways for our traffic are worked around with invisible ParkedATC helpers: see [Jetways](traffic-jetways.md). `types.DecodeJetwayData` reads one packed 160-byte `SIMCONNECT_JETWAY_DATA` entry (`JetwayDataSize`); the Go struct is laid out differently and must not be cast onto the wire data.

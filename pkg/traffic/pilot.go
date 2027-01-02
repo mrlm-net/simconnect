@@ -654,6 +654,10 @@ func Readback(t Transmission) (Transmission, bool) {
 			s = v
 			break
 		}
+		if v, ok := zoneTransitReadback(t); ok { // zone_transit.go
+			s = v
+			break
+		}
 		w, ok := weatherReadback(t) // radio_weather.go
 		if !ok {
 			return Transmission{}, false
@@ -701,6 +705,7 @@ var readbackKeys = map[Intent][]string{
 	IntentHeading:            {ParamHeading},
 	IntentSquawk:             {ParamSquawk},
 	IntentContact:            {ParamFreq},
+	IntentZoneTransit:        {ParamLevel, ParamQNH, ParamSquawk},
 }
 
 // CheckReadback compares what a pilot read back (heard: parameters as

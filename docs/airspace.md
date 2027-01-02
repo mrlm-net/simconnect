@@ -120,6 +120,23 @@ look := airspace.Ahead(here, trk, gs, 5*time.Minute) // no plan: a straight line
 
 `RouteNeeds` replaces these per type, for countries where the meaning differs: in the US, class C needs only two-way radio contact. The data has no activation times, so `NeedAvoid` counts every restricted area as always active, which is over-cautious. `Frequency` is filled when a record has one, and no record dumped so far does. The entries are data only, with no wording; any callout for the player belongs to the app.
 
+### Zones on a path
+
+```go
+ap := airspace.ZoneAirport{ICAO: "LKPR", Lat: 50.1008, Lon: 14.26, Station: "Ruzyne Tower", Frequency: towerFreq, Points: pts}
+zs, _ := s.Zones(path, []airspace.ZoneAirport{ap})                         // a planned route
+zs, _ = s.Zones(airspace.Straight(here, trackDeg, 20), []airspace.ZoneAirport{ap}) // 20 NM ahead on the track
+```
+
+`Zones` lists the controlled zones a path enters, in the order it enters them. Zones are class B, C and D records, from floor to ceiling, at the path's altitude. A path that leaves a zone and comes back gets two crossings. It samples the path as `Route` does (`RouteStep`) and then finds each boundary between two samples to within a metre. Each `ZoneCrossing` has:
+
+- the record (id, name, type), and `Surface` when it starts at the ground (a CTR, not a TMA above it);
+- `Entry` and `Exit`, the points where the path crosses the boundary, sideways or through the floor or ceiling, with their distances along the path. `Start` means the path starts inside. `Open` means it ends inside, and `Exit` is then its last point;
+- `FloorM` and `CeilingM` over the entry point's ground, in metres MSL;
+- `Airport`, `Station`, `Frequency` and `Points` from the `ZoneAirport` whose reference point lies inside the zone. `EntryPoint` and `ExitPoint` are its entry and exit points nearest to where the path crosses.
+
+The records name no station, and no record dumped so far has a frequency (the record's own is the fallback). So who works a zone comes from the caller. For example, the points come from `airport.VFRFor(icao)`: a `VFRPoint` maps to a `ZonePoint` with its `Entry` flag. `Straight(p, trackDeg, nm)` is the great-circle track used for a flight without a plan; `Ahead` is `Straight` at its distance. The wording of a transit is in [VFR Traffic](traffic-vfr.md#zone-transits). Not yet checked live.
+
 ## VFR minima
 
 `pkg/traffic` has the SERA VFR weather minima (Regulation (EU) No 923/2012, consolidated text of 26.01.2023):
