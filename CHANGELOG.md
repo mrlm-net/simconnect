@@ -9,6 +9,12 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.246.0] - 2027-01-02
+
+### Added
+
+- camera: saved views. `Views.Save` reads the simulator's own camera (`CAMERA STATE`, `CAMERA SUBSTATE`, `CAMERA VIEW TYPE AND INDEX:0` and `:1`, and for the drone and environment camera its place from `CameraGet`) into a `View`, plain JSON with a `Version`, still valid after a simulator restart. `Views.Restore` writes the state, then the view index. Cockpit, chase and fixed on plane go back; the drone and environment camera give `ErrViewPose` (the simulator's drone cannot be placed), with `View.Pose` to hold the place on the add-on camera instead; other states give `ErrViewState`. Not checked live ([Camera](docs/camera.md#saved-views))
+
 ## [0.245.0] - 2027-01-02
 
 ### Added
