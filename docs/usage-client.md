@@ -735,3 +735,7 @@ for msg := range client.Stream() {
 - [Client Configuration](config-client.md) — All configuration options
 - [Manager Usage](usage-manager.md) — Automatic connection lifecycle management
 - [Examples](../examples) — Working code samples
+
+## Calls from several goroutines
+
+The engine passes each call straight to SimConnect, with no lock. Send a connection's calls from one goroutine at a time. Live, `SetDataOnSimObject` from two goroutines at once on one connection dropped the pipe (exception 0xC00000B0) within 30–120 s. A helper that sends from both your goroutine and the message goroutine, such as `flight.GhostFleet`, serialises its own calls.

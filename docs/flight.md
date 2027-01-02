@@ -227,7 +227,7 @@ scene.Stop().WriteFile(id + ".traffic.jsonl.gz")
 - **Seek.** A seek is just another moment: the aircraft due then are created and the rest removed. An object that arrives after its aircraft stopped being due is removed at once.
 - **IDs.** Its requests are `IDBase+1` to `IDBase+FleetIDs-1` (`DefaultFleetBase` 0x7E00, `FleetIDs` 256, cycled); `IDBase` itself is its removals'. `Handle` takes only the objects of requests the fleet made, removing those no longer due; any other object is left alone, so two fleets on one connection do not remove each other's (#1285). Give a second fleet another `IDBase` all the same.
 - **Its aircraft.** `Owns(objectID)` and `Objects()` tell the objects it flies, for a recorder to leave the replayed traffic out.
-- **Running it.** Feed it every message (`Handle`); it brings the fleet to the present at most every frame. Call `Tick` after a seek for an immediate change.
+- **Running it.** Feed it every message (`Handle`); it brings the fleet to the present at most every frame. Call `Tick` after a seek for an immediate change. `Tick` and `Handle` may run on different goroutines: the fleet sends one call at a time, and a `Tick` counts as that frame's placement, so `Handle` does not place the fleet again before the next frame.
 
 ```go
 fleet := flight.NewGhostFleet(client, injector, scene, replay.Player(), flight.FleetOptions{Budget: 25})

@@ -9,6 +9,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.244.2] - 2027-01-02
+
+### Fixed
+
+- flight: `GhostFleet` sent to SimConnect from two goroutines at once when a host called `Tick` on its own timer while `Handle` ticked on the message goroutine. Moving ghosts dropped the pipe live (0xC00000B0) within 30–120 s. The fleet now sends one call at a time (`Tick`, `Handle`, `Stop`), and a `Tick` counts as the frame's placement, so `Handle` no longer places again within the same frame (live: about 1.25 placements per ghost per frame).
+- docs: the engine passes calls to SimConnect unlocked; send a connection's calls from one goroutine at a time (usage-client).
+
 ## [0.244.1] - 2027-01-01
 
 ### Fixed
